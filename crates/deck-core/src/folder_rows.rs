@@ -2,7 +2,8 @@
 //! [`EMPTY_ROW_GRACE_S`] lang keinen Agenten mehr hat. Reihen entstehen über das Menü der
 //! ＋-Karte für jeden Ordner neu; blieben sie leer stehen, wüchse das Deck mit jedem
 //! Ordner, den man einmal benutzt hat. Zurück kommt ein Ordner über „Angeheftet“ und
-//! „Letzte Sessions“. Die Heimat-Reihe bleibt immer.
+//! „Letzte Sessions“. Die Heimat-Reihe bleibt immer, und ohne Heimat (Repos-Ordner
+//! unbrauchbar) die letzte Reihe: sonst gäbe es keine ＋-Karte mehr.
 //!
 //! Die Frist deckt die Lücken, in denen eine Reihe kurz leer aussieht: das Fenster eines
 //! eben gestarteten Agenten ist noch nicht da, ein abgestürzter wird gleich fortgesetzt
@@ -42,6 +43,9 @@ impl RowKeeper {
                 drop.push(w.clone());
             }
         }
+        if home.is_none() && !rows.is_empty() && drop.len() == rows.len() {
+            drop.remove(0);
+        }
         for w in &drop {
             self.busy.remove(w);
         }
@@ -60,27 +64,27 @@ mod tests {
     #[test]
     fn a_row_goes_once_it_was_empty_for_the_whole_grace() {
         let mut k = RowKeeper::default();
-        assert!(k.empty_rows(&rows(&[("B", true)]), None, 100.0).is_empty());
-        assert!(k.empty_rows(&rows(&[("B", false)]), None, 110.0).is_empty());
-        assert!(k.empty_rows(&rows(&[("B", false)]), None, 129.9).is_empty());
-        assert_eq!(k.empty_rows(&rows(&[("B", false)]), None, 130.0), ["B"]);
+        assert!(k.empty_rows(&rows(&[("B", true)]), Some("H"), 100.0).is_empty());
+        assert!(k.empty_rows(&rows(&[("B", false)]), Some("H"), 110.0).is_empty());
+        assert!(k.empty_rows(&rows(&[("B", false)]), Some("H"), 129.9).is_empty());
+        assert_eq!(k.empty_rows(&rows(&[("B", false)]), Some("H"), 130.0), ["B"]);
     }
 
     #[test]
     fn an_agent_coming_back_in_time_keeps_the_row() {
         let mut k = RowKeeper::default();
-        k.empty_rows(&rows(&[("B", false)]), None, 0.0);
-        k.empty_rows(&rows(&[("B", true)]), None, 25.0);
-        assert!(k.empty_rows(&rows(&[("B", false)]), None, 50.0).is_empty());
-        assert_eq!(k.empty_rows(&rows(&[("B", false)]), None, 55.0), ["B"]);
+        k.empty_rows(&rows(&[("B", false)]), Some("H"), 0.0);
+        k.empty_rows(&rows(&[("B", true)]), Some("H"), 25.0);
+        assert!(k.empty_rows(&rows(&[("B", false)]), Some("H"), 50.0).is_empty());
+        assert_eq!(k.empty_rows(&rows(&[("B", false)]), Some("H"), 55.0), ["B"]);
     }
 
     #[test]
     fn a_fresh_row_waits_for_its_first_agent() {
         let mut k = RowKeeper::default();
         k.opened("C", 10.0);
-        assert!(k.empty_rows(&rows(&[("C", false)]), None, 39.0).is_empty());
-        assert_eq!(k.empty_rows(&rows(&[("C", false)]), None, 40.0), ["C"]);
+        assert!(k.empty_rows(&rows(&[("C", false)]), Some("H"), 39.0).is_empty());
+        assert_eq!(k.empty_rows(&rows(&[("C", false)]), Some("H"), 40.0), ["C"]);
     }
 
     #[test]
@@ -88,6 +92,14 @@ mod tests {
         let mut k = RowKeeper::default();
         k.empty_rows(&rows(&[("A", false)]), Some("A"), 0.0);
         assert!(k.empty_rows(&rows(&[("A", false)]), Some("A"), 1000.0).is_empty());
+    }
+
+    #[test]
+    fn without_a_home_the_last_row_stays() {
+        let mut k = RowKeeper::default();
+        k.empty_rows(&rows(&[("A", false), ("B", false)]), None, 0.0);
+        assert_eq!(k.empty_rows(&rows(&[("A", false), ("B", false)]), None, 30.0), ["B"]);
+        assert!(k.empty_rows(&rows(&[("A", false)]), None, 1000.0).is_empty());
     }
 
     #[test]

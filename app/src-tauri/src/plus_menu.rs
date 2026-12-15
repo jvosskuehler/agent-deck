@@ -9,12 +9,15 @@
 //! Lösen ▸                     angeheftete Ordner
 //! ```
 //!
-//! Gelesen wird beim Öffnen: Transcripts und Repos-Ordner liegen in WSL hinter
-//! `\\wsl.localhost`, also ohne die Sperre des Decks (der Takt liefe sonst nicht weiter).
+//! Transcripts und Repos-Ordner liegen in WSL hinter `\\wsl.localhost`; sie zu lesen dauert
+//! um 1 bis 2 s. Das tut ein Hintergrund-Thread alle [`REFRESH_S`], ohne die Sperre des
+//! Decks; das Menü nimmt den letzten Stand und geht sofort auf.
 //! Ausgeführt wird über `menu::handle` wie bei den anderen Menüs.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 use deck_core::claude::summary_cache::summary_dir;
 use deck_core::deck_settings::usable_repos_root;
@@ -67,11 +70,44 @@ fn disabled(app: &AppHandle, label: &str) -> tauri::Result<MenuItem<Wry>> {
     MenuItem::new(app, label, false, None::<&str>)
 }
 
+/// So oft liest der Hintergrund-Thread neu (s).
+const REFRESH_S: u64 = 30;
+
+/// Der langsame Teil des Menüs, im Voraus gelesen.
+#[derive(Clone)]
+struct Scan {
+    /// Neueste Sessions, offene eingeschlossen: die fallen erst beim Öffnen weg, so steht
+    /// eine eben geschlossene sofort im Menü.
+    sessions: Vec<RecentSession>,
+    repos: Vec<String>,
+}
+
+static SCAN: Mutex<Option<Scan>> = Mutex::new(None);
+
+fn scan(inp: &Input) -> Scan {
+    Scan {
+        sessions: recent(&inp.projects, &inp.summaries, &HashSet::new(), 2 * RECENT_MAX),
+        repos: inp.repos_root.as_deref().map(repos_in).unwrap_or_default().iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+    }
+}
+
+/// Hält [`SCAN`] frisch. Einmal beim Start.
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        let fresh = scan(&input(&app));
+        *lock(&SCAN) = Some(fresh);
+        std::thread::sleep(Duration::from_secs(REFRESH_S));
+    });
+}
+
 fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let inp = input(app);
     let l = |de: &'static str, en: &'static str| inp.lang.l(de, en);
-    let sessions: Vec<RecentSession> = recent(&inp.projects, &inp.summaries, &inp.open, RECENT_MAX);
-    let repos: Vec<String> = inp.repos_root.as_deref().map(repos_in).unwrap_or_default().iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    // Vor dem ersten Lauf des Threads (Rechtsklick gleich nach dem Start) direkt lesen.
+    let cached = lock(&SCAN).clone();
+    let Scan { sessions, repos } = cached.unwrap_or_else(|| scan(&inp));
+    let sessions: Vec<RecentSession> = sessions.into_iter().filter(|s| !inp.open.contains(&s.id)).take(RECENT_MAX).collect();
 
     let menu = Menu::new(app)?;
     for p in &inp.pins {

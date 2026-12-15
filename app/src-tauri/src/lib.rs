@@ -353,6 +353,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
             dock::start(handle);
             costs::start(handle);
             poll::start(handle);
+            plus_menu::start(handle);
             hotkey::start(handle, combo);
             hotkey::start_front(handle, front_combos);
             hotkey::start_new_agent(handle, new_agent_combo);
