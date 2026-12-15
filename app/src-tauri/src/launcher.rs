@@ -28,6 +28,7 @@ impl Launcher for ProcessLauncher {
             // jetzt und vererbt sie dann jeder Shell, die es je öffnet.
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT")
+            .env_remove(deck_core::accounts::ENV_LABEL)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
         match started {

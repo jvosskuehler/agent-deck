@@ -1,0 +1,22 @@
+{
+  "name": "focus",
+  "load": 0,
+  "before": {
+    "deck_cpu_ms": 845172.0,
+    "deck_ws_mb": 384.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 832844.0,
+    "deck_exe_ws_mb": 52.0,
+    "agent_cpu_ms": 166203.0,
+    "agent_procs": 14
+  },
+  "after": {
+    "deck_cpu_ms": 869594.0,
+    "deck_ws_mb": 385.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 857047.0,
+    "deck_exe_ws_mb": 52.0,
+    "agent_cpu_ms": 169375.0,
+    "agent_procs": 14
+  }
+}

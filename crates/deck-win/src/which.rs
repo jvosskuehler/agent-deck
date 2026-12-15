@@ -16,6 +16,17 @@ pub fn which(name: &str) -> Option<PathBuf> {
     which_in(name, &path, &pathext)
 }
 
+/// `claude` vom PATH, sonst `<home>\.local\bin\claude.exe`: dort legt der Installer von
+/// Claude Code es ab, ohne den Ordner immer in den PATH einzutragen.
+pub fn claude(home: &std::path::Path) -> Option<PathBuf> {
+    which("claude").or_else(|| claude_beside(home))
+}
+
+/// Die Stelle des Claude-Code-Installers unter `home`, falls dort eine Datei liegt.
+pub fn claude_beside(home: &std::path::Path) -> Option<PathBuf> {
+    Some(home.join(".local").join("bin").join("claude.exe")).filter(|p| p.is_file())
+}
+
 /// [`which`] über einen gegebenen PATH und PATHEXT (für Tests ohne die echte Umgebung).
 pub fn which_in(name: &str, path: &OsStr, pathext: &str) -> Option<PathBuf> {
     let exts: Vec<String> = pathext.split(';').filter(|e| !e.is_empty()).map(str::to_lowercase).collect();
@@ -44,6 +55,16 @@ mod tests {
         assert_eq!(which_in("claude", &path, ".EXE;.CMD"), Some(b.path().join("claude.exe")));
         assert_eq!(which_in("claude", &path, ".CMD"), Some(b.path().join("claude.cmd")));
         assert_eq!(which_in("fehlt", &path, ".EXE"), None);
+    }
+
+    #[test]
+    fn claude_off_the_path_is_found_where_its_installer_puts_it() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(claude_beside(home.path()), None);
+        let bin = home.path().join(".local").join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("claude.exe"), "").unwrap();
+        assert_eq!(claude_beside(home.path()), Some(bin.join("claude.exe")));
     }
 
     #[test]

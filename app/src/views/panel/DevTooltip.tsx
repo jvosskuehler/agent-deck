@@ -7,8 +7,8 @@ import { TooltipCard } from "../tooltip/TooltipCard";
 import "../../styles/tooltip.css";
 
 export function DevTooltip({ anchor }: { anchor: DOMRect | null }) {
-  const tip = useTooltip();
-  if (!tip || !anchor) return null;
+  const { tip, showing } = useTooltip();
+  if (!tip || !showing || !anchor) return null;
   return (
     <div className="dev-tip" style={{ left: anchor.left, top: anchor.bottom + 8 }}>
       <TooltipCard tip={tip} />

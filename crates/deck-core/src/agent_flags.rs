@@ -33,6 +33,22 @@ fn cli_mode(mode: &str) -> Option<&'static str> {
     }
 }
 
+/// Das Modell zum Fortsetzen: das laufende, außer es ist dieselbe Familie wie die Vorgabe
+/// neuer Agenten. Dann die Vorgabe, denn die statusLine nennt `opus[1m]` nur `claude-opus-5-5`
+/// und ein Start damit verlöre das große Kontextfenster.
+pub fn resume_model(running: Option<&str>, default: Option<&str>) -> Option<String> {
+    let base = |m: &str| m.split('[').next().unwrap_or(m).trim().to_lowercase();
+    let family = |m: &str| {
+        let b = base(m);
+        ["fable", "opus", "sonnet", "haiku"].into_iter().find(|f| b == *f || b.contains(&format!("-{f}"))).map(String::from).unwrap_or(b)
+    };
+    match (running.map(str::trim).filter(|m| !m.is_empty()), default) {
+        (Some(r), Some(d)) if family(r) == family(d) => Some(d.to_string()),
+        (Some(r), _) => Some(r.to_string()),
+        (None, d) => d.map(String::from),
+    }
+}
+
 /// Ist das eine brauchbare Session-ID (UUID, Rand-Leerraum egal)?
 pub fn valid_session(sid: &str) -> bool {
     UUID.is_match(sid.trim())

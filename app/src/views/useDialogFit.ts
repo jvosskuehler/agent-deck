@@ -1,6 +1,5 @@
 // Ein Dialog misst die Höhe seines Inhalts und meldet sie an Rust (dialog_content_size).
-// Rust setzt daraufhin die Fensterhöhe: das Fenster wächst mit dem Inhalt (z. B. jedem
-// gemerkten Glow) und schrumpft wieder, statt einen Rollbalken zu zeigen.
+// Rust setzt daraufhin die Fensterhöhe: das Fenster wächst mit dem Inhalt und schrumpft wieder, statt einen Rollbalken zu zeigen.
 
 import { useEffect, type RefObject } from "react";
 import { commands, isNative } from "../ipc";

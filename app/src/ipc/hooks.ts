@@ -4,9 +4,11 @@
 // nicht auf das erste Ereignis warten muss. Kommt ein Ereignis vor der Antwort an,
 // gewinnt das Ereignis: es ist das neuere.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { CostView } from "../bindings/CostView";
 import type { DeckView } from "../bindings/DeckView";
 import type { DockView } from "../bindings/DockView";
+import type { StandbyView } from "../bindings/StandbyView";
 import type { TicketView } from "../bindings/TicketView";
 import type { TooltipView } from "../bindings/TooltipView";
 import type { EventName, EventPayloads } from "./contract";
@@ -86,27 +88,68 @@ export function useSettings(): Live<"deck://settings"> {
   return useLive("deck://settings", commands.getSettings);
 }
 
-/** Fenster „Glow einstellen“ samt Setzer für das sofortige Zeigen beim Ziehen. */
-export function useGlow(): Live<"deck://glow"> {
-  return useLive("deck://glow", commands.getGlow);
-}
-
 /** Inhalt des Ticket-Dialogs; jedes Öffnen schickt den Slot neu. */
 export function useTicket(): TicketView | null {
   return useLive("deck://ticket", commands.getTicket)[0];
 }
 
-/** Tooltip-Inhalt; `null`, sobald Rust ihn ausblendet. */
-export function useTooltip(): TooltipView | null {
-  const [tip, setTip] = useState<TooltipView | null>(null);
+/** Standby-Ablage: was die Bühne über dem Monitor der Agentenfenster zeigt. */
+export function useStandby(): StandbyView | null {
+  return useLive("deck://standby", commands.getStandby)[0];
+}
+
+/** Kostenfenster: Tokenkosten je Ticket; null, solange der erste Lauf fehlt. */
+export function useCosts(): CostView | null {
+  return useLive("deck://costs", commands.getCosts)[0];
+}
+
+/** Kostenfenster: per Kostentaste aufgeklappt (dann mit Leiste und ×)? */
+export function useCostsPopup(): boolean {
+  return useLive("deck://costs-popup", commands.getCostsPopup)[0] ?? false;
+}
+
+/**
+ * Wie weit ein Overlay-Fenster eingeblendet ist. `waiting`: der Inhalt steht schon,
+ * aber durchsichtig, bis Rust das Fenster gezeigt hat (`deck://overlay-shown`); das erste
+ * Bild eines frisch gezeigten Fensters ist oft noch das alte. `out` blendet aus und ist
+ * zugleich der Ruhestand, das Fenster verbirgt Rust nach dem Ausblenden.
+ */
+export type OverlayPhase = "waiting" | "in" | "out";
+
+export function useOverlayPhase(label: string, wanted: boolean): OverlayPhase {
+  const [phase, setPhase] = useState<OverlayPhase>("out");
+  const want = useRef(wanted);
+  want.current = wanted;
+  useEffect(() => setPhase((p) => (wanted ? (p === "in" ? "in" : "waiting") : "out")), [wanted]);
+  useEffect(
+    () =>
+      getBackend().listen("deck://overlay-shown", (shown) => {
+        if (shown === label && want.current) setPhase("in");
+      }),
+    [label],
+  );
+  return phase;
+}
+
+/** Ist die Kontenliste der Leiste offen? Rust öffnet und schließt sie (eigenes Fenster). */
+export function useAccountListOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => getBackend().listen("deck://account-list", setOpen), []);
+  return open;
+}
+
+/** Tooltip-Inhalt und ob er gewollt ist. Nach dem Verbergen bleibt der letzte Inhalt
+ * stehen, damit er ausblenden kann. */
+export function useTooltip(): { tip: TooltipView | null; showing: boolean } {
+  const [state, setState] = useState<{ tip: TooltipView | null; showing: boolean }>({ tip: null, showing: false });
   useEffect(() => {
     const b = getBackend();
-    const offShow = b.listen("deck://tooltip", (p) => setTip(p));
-    const offHide = b.listen("deck://tooltip-hide", () => setTip(null));
+    const offShow = b.listen("deck://tooltip", (tip) => setState({ tip, showing: true }));
+    const offHide = b.listen("deck://tooltip-hide", () => setState((s) => ({ ...s, showing: false })));
     return () => {
       offShow();
       offHide();
     };
   }, []);
-  return tip;
+  return state;
 }

@@ -26,33 +26,44 @@ function Start-Deck {
     throw 'Deck-Oberfläche nicht erreichbar'
 }
 
-function Get-PanelTarget {
-    (Invoke-RestMethod http://127.0.0.1:9222/json -TimeoutSec 2) | Where-Object { $_.type -eq 'page' -and $_.url -like '*#/panel*' } | Select-Object -First 1
+function Get-PageTarget([string]$Page) {
+    (Invoke-RestMethod http://127.0.0.1:9222/json -TimeoutSec 2) | Where-Object { $_.type -eq 'page' -and $_.url -like "*#/$Page*" } | Select-Object -First 1
 }
 
+function Get-PanelTarget { Get-PageTarget 'panel' }
+
 $script:cdpId = 0
-# Einen Tauri-Befehl der Oberfläche aufrufen, z. B. Invoke-Deck 'focus_slot' @{ slot = 'A2' }.
-function Invoke-Deck([string]$Command, [hashtable]$Arguments = @{}) {
-    $target = Get-PanelTarget
+# JavaScript in einem Fenster des Decks ausführen (panel, settings …) und den Wert holen;
+# ein Promise wird abgewartet.
+function Invoke-Js([string]$Expression, [string]$Page = 'panel') {
+    $target = Get-PageTarget $Page
+    if (-not $target) { throw "Fenster $Page des Decks nicht gefunden" }
     $ws = [System.Net.WebSockets.ClientWebSocket]::new()
     $ws.ConnectAsync([Uri]$target.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait()
     $script:cdpId++
-    $js = "window.__TAURI_INTERNALS__.invoke('$Command', $($Arguments | ConvertTo-Json -Compress -Depth 5))"
-    $msg = @{ id = $script:cdpId; method = 'Runtime.evaluate'; params = @{ expression = $js; awaitPromise = $true } } | ConvertTo-Json -Compress -Depth 6
+    $msg = @{ id = $script:cdpId; method = 'Runtime.evaluate'; params = @{ expression = $Expression; awaitPromise = $true; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 6
     $bytes = [Text.Encoding]::UTF8.GetBytes($msg)
     $ws.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, [Threading.CancellationToken]::None).Wait()
     $buf = [byte[]]::new(65536)
+    $all = [IO.MemoryStream]::new()
     $text = ''
     while ($true) {
         $r = $ws.ReceiveAsync([ArraySegment[byte]]::new($buf), [Threading.CancellationToken]::None).Result
-        $text += [Text.Encoding]::UTF8.GetString($buf, 0, $r.Count)
+        $all.Write($buf, 0, $r.Count)
         if ($r.EndOfMessage) {
+            $text = [Text.Encoding]::UTF8.GetString($all.ToArray())
             if ($text -like "*`"id`":$($script:cdpId)*") { break }
-            $text = ''
+            $all.SetLength(0)
         }
     }
     $ws.Dispose()
-    if ($text -like '*exceptionDetails*') { throw "Deck-Befehl $Command gescheitert: $text" }
+    if ($text -like '*exceptionDetails*') { throw "Ausdruck im Fenster $Page gescheitert: $text" }
+    ($text | ConvertFrom-Json).result.result.value
+}
+
+# Einen Tauri-Befehl der Oberfläche aufrufen, z. B. Invoke-Deck 'focus_slot' @{ slot = 'A2' }.
+function Invoke-Deck([string]$Command, [hashtable]$Arguments = @{}) {
+    Invoke-Js "window.__TAURI_INTERNALS__.invoke('$Command', $($Arguments | ConvertTo-Json -Compress -Depth 5))"
 }
 
 # Buchstabe des Heimat-Blocks (der erste in wt_hosts.json).
@@ -83,13 +94,18 @@ function Wait-Agents([string[]]$Slots, [int]$TimeoutS = 30) {
 # Schließen vergibt das Deck den nächsten Namen hinten, A4 statt A2), alle schließen und
 # frisch anlegen: so beginnt jeder Ablauf mit denselben Namen und Farben.
 function Set-AgentCount([string]$Letter, [int]$N) {
-    $want = 1..$N | ForEach-Object { "$Letter$_" }
+    # 1..0 zählte in PowerShell rückwärts (1, 0).
+    $want = @(if ($N -gt 0) { 1..$N | ForEach-Object { "$Letter$_" } })
     $have = @((Get-Agents).Keys | Where-Object { $_ -like "$Letter*" } | Sort-Object)
     if (($have -join ',') -eq (($want | Sort-Object) -join ',')) { return }
-    foreach ($s in $have) { Invoke-Deck 'close_slot' @{ slot = $s }; Start-Sleep 3 }
+    # Auch versteckte (aus der Ablage) schließen: sie belegten sonst ihre Nummer.
+    $hidden = @(Get-ChildItem (Join-Path $DeckDir 'state') -Filter "$Letter*.wtpid" | ForEach-Object { $_.BaseName } | Where-Object { $have -notcontains $_ })
+    foreach ($s in $have + $hidden) { Invoke-Deck 'close_slot' @{ slot = $s }; Start-Sleep 3 }
     $until = (Get-Date).AddSeconds(20)
     while ((Get-ChildItem (Join-Path $DeckDir 'state') -Filter "$Letter*.wtpid").Count -gt 0 -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300 }
     for ($i = 0; $i -lt $N; $i++) { Invoke-Deck 'create_agent' @{ letter = $Letter }; Start-Sleep 4 }
+    # Wait-Agents zählt alle Fenster: die anderer Blöcke gehören zur erwarteten Menge.
+    $want += @((Get-Agents).Keys | Where-Object { $_ -notlike "$Letter*" })
     if (-not (Wait-Agents $want 40)) { throw "Agenten $($want -join ',') nicht bereit: $((Get-Agents).Keys -join ',')" }
 }
 

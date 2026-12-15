@@ -19,6 +19,7 @@ fn env_in(dir: &Path, slot: Option<&str>) -> HookEnv {
         cwd: None,
         now: 1000.5,
         wsl: None,
+        account: None,
     }
 }
 
@@ -76,13 +77,22 @@ fn live_values_keep_their_json_types_and_field_order() {
         "context_window": {"used_percentage": 41, "current_usage": {"input_tokens": 10, "output_tokens": 2.5}},
         "cost": {"total_cost_usd": 1.5}, "session_name": "Titel", "cwd": "C:/r"}));
     let rec = extract(&data, 7.0);
-    assert_eq!(Value::Object(rec.clone()), json!({"model": "Opus 5", "effort": "xhigh", "ctx_pct": 41, "ctx_tokens": 10,
+    assert_eq!(Value::Object(rec.clone()), json!({"model": "Opus 5", "model_id": "claude-opus-5", "effort": "xhigh", "ctx_pct": 41, "ctx_tokens": 10,
         "msg_tokens": 13, "cost_usd": 1.5, "session_name": "Titel", "cache_until": null, "cache_ttl": null, "pr": null,
         "cwd": "C:/r", "ts": 7.0}));
     assert_eq!(
         rec.keys().collect::<Vec<_>>(),
-        ["model", "effort", "ctx_pct", "ctx_tokens", "msg_tokens", "cost_usd", "session_name", "cache_until", "cache_ttl", "pr", "cwd", "ts"]
+        ["model", "model_id", "effort", "ctx_pct", "ctx_tokens", "msg_tokens", "cost_usd", "session_name", "cache_until", "cache_ttl", "pr", "cwd", "ts"]
     );
+}
+
+#[test]
+fn the_model_id_keeps_the_large_context_window() {
+    let id = |v: Value| extract(&obj(json!({"model": v})), 0.0)["model_id"].clone();
+    assert_eq!(id(json!({"id": "claude-opus-5-5", "display_name": "Opus 5.5 (1M context)"})), json!("claude-opus-5-5[1m]"));
+    assert_eq!(id(json!({"id": "claude-opus-5-5[1m]", "display_name": "Opus 5.5 (1M context)"})), json!("claude-opus-5-5[1m]"));
+    assert_eq!(id(json!({"id": "claude-fable-5-2", "display_name": "Fable 5.2"})), json!("claude-fable-5-2"));
+    assert_eq!(id(json!("opus")), json!(null), "nur ein Anzeigename ist keine Id");
 }
 
 #[test]

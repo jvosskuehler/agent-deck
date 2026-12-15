@@ -3,13 +3,15 @@
 //!
 //! | Label | Eigenschaften |
 //! |---|---|
-//! | `panel` | rahmenlos, transparent, immer oben, nicht in der Taskleiste, nie aktiv beim Zeigen |
+//! | `panel` | rahmenlos, deckend und auf seine Form zugeschnitten (`panel_skin`), immer oben, nicht in der Taskleiste, nie aktiv beim Zeigen |
 //! | `handle` | dasselbe, klein, nie aktiv |
 //! | `tooltip` | dasselbe, klickt durch |
+//! | `standby` | dasselbe über der ganzen Arbeitsfläche des Agentenmonitors, klickt durch außer auf Marken, Karte und Griff |
+//! | `accounts` | Kontenliste der Leiste, nimmt als einzige Überlagerung den Fokus (`account_list.rs`) |
 //! | `settings` | normales Fenster, Titelleiste folgt dem Thema (Windows oder „Hell/Dunkel“), Schließen versteckt nur |
 //! | `ticket` | kleiner Dialog „Ticket zuweisen“, Schließen versteckt nur |
 //! | `keys` | „Tastenkürzel“, nur zum Ansehen, Schließen versteckt nur |
-//! | `glow` | „Glow einstellen“ (Strg+Alt+G), Schließen versteckt nur |
+//! | `costs` | Tokenkosten je Ticket in der freien Kachel neben den Agenten bzw. per Taste aufgeklappt (`cost_window.rs`), Begleiter wie [`companion`] |
 //!
 //! Jeder Dialog (`dialog()`) ist so hoch wie sein Inhalt: die Ansicht misst sich mit
 //! `useDialogFit`, Rust setzt die Höhe (`fit_dialog`). Ein Rollbalken erscheint nur, wenn
@@ -28,8 +30,9 @@ pub const HANDLE: &str = "handle";
 pub const TOOLTIP: &str = "tooltip";
 pub const SETTINGS: &str = "settings";
 pub const TICKET: &str = "ticket";
-pub const GLOW: &str = "glow";
 pub const KEYS: &str = "keys";
+pub const STANDBY: &str = "standby";
+pub const COSTS: &str = "costs";
 
 /// Grundgerüst jedes Fensters. Nur im Messstand (`tools/probe`) gesetzt:
 /// `AGENT_DECK_DEVTOOLS_PORT` öffnet den DevTools-Port der WebView2, darüber ruft das
@@ -49,12 +52,11 @@ fn builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, taur
 /// Rahmenlose Überlagerung (Panel, Griff, Tooltip): versteckt angelegt, gezeigt wird
 /// sie über `native::show_at`.
 fn overlay(app: &AppHandle, label: &str, title: &str, size: (f64, f64)) -> tauri::Result<WebviewWindow> {
-    builder(app, label)
-        .title(title)
-        .inner_size(size.0, size.1)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
+    let base = builder(app, label).title(title).inner_size(size.0, size.1).decorations(false);
+    // Das Panel ist deckend: eine durchsichtige WebView2 glättet Schrift nur in
+    // Graustufen. Seine Form bekommt es als Fensterausschnitt (`panel_skin`).
+    let base = if label == PANEL { base.transparent(false).background_color(panel_ground()) } else { base.transparent(true) };
+    base.shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
@@ -68,6 +70,11 @@ fn overlay(app: &AppHandle, label: &str, title: &str, size: (f64, f64)) -> tauri
         // Wahl unter „Hell/Dunkel“ (`crate::appearance`).
         .theme(None)
         .build()
+}
+
+fn panel_ground() -> tauri::window::Color {
+    let (r, g, b) = deck_core::panel_skin::panel_rgb(deck_win::theme::forced().or_else(deck_win::focus::apps_use_light_theme) != Some(false));
+    tauri::window::Color(r, g, b, 255)
 }
 
 /// Ein Begleiter der Agentenfenster für Erweiterungen: rahmenlos, nicht in der
@@ -130,12 +137,17 @@ pub fn create_all(app: &AppHandle, english: bool) -> tauri::Result<()> {
     overlay(app, HANDLE, "Agent Deck Griff", (152.0, 30.0))?;
     let tip = overlay(app, TOOLTIP, "Agent Deck Tooltip", (360.0, 120.0))?;
     tip.set_ignore_cursor_events(true)?;
+    crate::account_list::create(app)?;
+    // Bühne der Standby-Ablage: über der ganzen Arbeitsfläche, klickt durch, bis der Zeiger
+    // auf einer Marke, der Karte oder dem Griff steht (`standby.rs`).
+    let stage = overlay(app, STANDBY, "Agent Deck Ablage", (1920.0, 1040.0))?;
+    stage.set_ignore_cursor_events(true)?;
     // Kompakt eine Spalte (480); „Erweitert“ zieht es auf zwei Spalten (960) auf. Die
     // Maße hier sind nur der Start, useDialogFit setzt Breite und Inhaltshöhe.
     dialog(app, SETTINGS, if english { "Settings" } else { "Einstellungen" }, (480.0, 572.0))?;
     dialog(app, TICKET, "Ticket", (380.0, 150.0))?;
     dialog(app, KEYS, if english { "Shortcuts" } else { "Tastenkürzel" }, (500.0, 250.0))?;
-    dialog(app, GLOW, if english { "Adjust glow" } else { "Glow einstellen" }, (720.0, 760.0))?;
+    companion(app, COSTS, if english { "Agent Deck token cost" } else { "Agent Deck Tokenkosten" }, (600.0, 400.0))?;
     Ok(())
 }
 
@@ -173,8 +185,34 @@ pub fn fit_dialog(w: &WebviewWindow, height: f64, width: Option<f64>) -> tauri::
 pub fn present(app: &AppHandle, label: &str) {
     if let Some(w) = get(app, label) {
         let _ = w.unminimize();
+        let _ = w.set_always_on_top(true);
         let _ = w.show();
         crate::dialog_fit::shown(&w);
         let _ = w.set_focus();
+    }
+}
+
+/// Einen Dialog aus der Reihe „immer oben“ nehmen, bis er das nächste Mal gezeigt wird
+/// ([`present`]): er verdeckte sonst ein Fenster, das er selbst geöffnet hat (Anmeldung
+/// eines Kontos im Terminal und im Browser).
+pub fn step_back(app: &AppHandle, label: &str) {
+    if let Some(w) = get(app, label) {
+        let _ = w.set_always_on_top(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ohne Eintrag in den Rechten bekommt ein Fenster seinen Startwert, aber kein Ereignis
+    /// mehr: das Kostenfenster schaltete so nie in die Ansicht der Kostentaste um.
+    #[test]
+    fn every_deck_window_may_hear_events() {
+        let caps: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let allowed: Vec<&str> = caps["windows"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        for label in [PANEL, HANDLE, TOOLTIP, SETTINGS, TICKET, KEYS, STANDBY, COSTS, crate::account_list::ACCOUNTS] {
+            assert!(allowed.contains(&label), "{label} fehlt in capabilities/default.json");
+        }
     }
 }

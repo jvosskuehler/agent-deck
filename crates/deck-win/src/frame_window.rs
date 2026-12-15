@@ -1,9 +1,8 @@
-//! Das rohe Win32-Fenster, in das der Fokus-Rahmen zeichnet ([`crate::frame_gpu_overlay`]),
-//! und die Nachrichtenpumpe seines Threads.
+//! Das rohe Win32-Fenster für Überlagerungen (Vorhang, Vorschaubilder) und die
+//! Nachrichtenpumpe seines Threads.
 //!
 //! Ein rohes Win32-Fenster, kein Tauri-Fenster: das würde beim Einblenden nach vorn
-//! geholt, und ein Rahmen, der dem Terminal den Fokus stiehlt, wäre schlimmer als
-//! keiner. Fensterprozedur ist `DefWindowProcW`; den Inhalt liefert DirectComposition,
+//! geholt und dem Terminal den Fokus stehlen. Fensterprozedur ist `DefWindowProcW`; den Inhalt liefert DirectComposition,
 //! ein `WM_PAINT` braucht es nicht.
 //!
 //! Stil-Bits und warum:

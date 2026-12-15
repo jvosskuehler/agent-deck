@@ -1,20 +1,25 @@
 //! Die Hintergrunddienste aus `crates/deck-services`, so verdrahtet, wie das Deck sie
 //! braucht: Usage, KI-Zusammenfassung samt Ticket/PR-Erkennung, git-Branches der
-//! Agenten-Ordner (gecacht), „Läuft noch ohne Fenster“.
+//! Agenten-Ordner (gecacht), Beenden der Prozesse geschlossener Chats. Usage gibt es je Konto: das
+//! Hauptkonto wie bisher, jedes weitere angemeldete mit eigenem Poller
+//! (`deck_services::usage::per_account`).
 //!
 //! Jeder Dienst ist optional: Tests bauen [`Services::inert`] ohne einen davon (nichts
 //! läuft an, nichts geht nach außen), die App [`Services::system`] mit allen.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use deck_core::claude::refs::Refs;
 use deck_core::config::{HOVER_SUMMARY, HOVER_SUMMARY_PREFETCH, TICKET_AUTODETECT};
 use deck_core::git_head::{BranchCache, GitFs, NoGit};
 use deck_core::i18n::Lang;
-use deck_core::view::{OrphanView, UsageView};
+use deck_core::view::UsageView;
 use deck_services::orphans::{OrphanWatch, Win32Source};
+use deck_services::worktree_cleanup::{RealGit, WorktreeCleanup};
 use deck_services::summary::{ChatInfo, InfoCallback, SummaryService};
+use deck_services::updater::{PowerShellLauncher, Updater, UreqReleases};
 use deck_services::usage::UsageService;
 
 use crate::app_paths::Paths;
@@ -29,9 +34,12 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub struct Services {
     usage: Option<UsageService>,
+    /// Poller der weiteren Konten, je Id ([`Services::sync_account_usage`]).
+    account_usage: BTreeMap<String, UsageService>,
+    /// Stände für Tests, die ohne Dienste Limits durchspielen.
+    #[cfg(test)]
+    pub test_usage: HashMap<String, deck_core::claude::usage::UsageSnapshot>,
     summary: Option<Arc<SummaryService>>,
-    /// „Läuft noch ohne Fenster“ (eigener Scan-Thread, `crate::orphans`).
-    orphans: Option<Arc<OrphanWatch>>,
     refs: Arc<Mutex<HashMap<String, Refs>>>,
     wake: Wake,
     /// Zusammenfassungen vorab erzeugen (kostet `claude`-Läufe).
@@ -41,6 +49,9 @@ pub struct Services {
     git: Box<dyn GitFs>,
     /// Gelesene Branches je Ordner, höchstens alle paar Sekunden neu.
     branch_cache: BranchCache,
+    /// Ticket-worktrees freier Slots, bis sie gemergt sind (`crate::worktree_cleanup`).
+    worktrees: Option<Arc<WorktreeCleanup>>,
+    updater: Option<Arc<Updater>>,
 }
 
 impl Services {
@@ -48,14 +59,18 @@ impl Services {
     pub fn inert() -> Services {
         Services {
             usage: None,
+            account_usage: BTreeMap::new(),
+            #[cfg(test)]
+            test_usage: HashMap::new(),
             summary: None,
-            orphans: None,
             refs: Arc::default(),
             wake: Arc::new(|| {}),
             prefetch_summaries: false,
             last_prefetch: f64::NEG_INFINITY,
             git: Box::new(NoGit),
             branch_cache: BranchCache::default(),
+            worktrees: None,
+            updater: None,
         }
     }
 
@@ -69,6 +84,15 @@ impl Services {
             None => SummaryService::system(&paths.state_dir),
         });
         summary.prune(SUMMARY_KEEP_DAYS);
+        summary.set_log(Arc::new(crate::applog::note));
+        if wsl.is_none() {
+            let titles = deck_services::resume_title::ResumeTitles::new(
+                deck_core::claude::summary_cache::summary_dir(&paths.state_dir),
+                paths.projects_dir.clone(),
+                deck_core::paths::claude_dir().join("sessions"),
+            );
+            deck_services::resume_title::start(titles, Arc::new(crate::applog::note));
+        }
         let cli_files = wsl.and_then(|w| {
             Some((std::path::PathBuf::from(w.claude_dir()?).join(".credentials.json"), std::path::PathBuf::from(w.claude_json()?)))
         });
@@ -76,17 +100,43 @@ impl Services {
         let w = wake.clone();
         usage.start(Box::new(move |_| w()));
         let orphans = Arc::new(OrphanWatch::new(Arc::new(Win32Source), &paths.app_dir, &paths.state_dir));
-        crate::orphans::start(orphans.clone(), wake.clone());
+        crate::orphans::start(orphans);
+        let worktrees = Arc::new(WorktreeCleanup::new(Arc::new(RealGit { wsl: Arc::new(deck_services::wsl_cli::WslExe) }), &paths.app_dir));
+        crate::worktree_cleanup::start(worktrees.clone());
         Services {
             usage: Some(usage),
+            account_usage: BTreeMap::new(),
+            #[cfg(test)]
+            test_usage: HashMap::new(),
             summary: Some(summary),
-            orphans: Some(orphans),
             refs: Arc::default(),
             wake,
             prefetch_summaries: HOVER_SUMMARY && HOVER_SUMMARY_PREFETCH,
             last_prefetch: f64::NEG_INFINITY,
             git: Box::new(deck_services::git_fs::StdGitFs),
             branch_cache: BranchCache::default(),
+            worktrees: Some(worktrees),
+            updater: None,
+        }
+    }
+
+    /// Selbst-Update starten, aber nur für das installierte Deck (nicht aus `target\`)
+    /// und nur, wenn keine Erweiterung es verbietet.
+    pub fn start_updater(&mut self, paths: &Paths, allowed: bool) {
+        let installed = paths.exe_dir.eq(&paths.app_dir.join("bin"));
+        if !allowed || !installed {
+            crate::applog::note(format!("Selbst-Update: aus ({})", if allowed { "nicht aus dem Installationsordner gestartet" } else { "von einer Erweiterung abgeschaltet" }));
+            return;
+        }
+        let updater = Arc::new(Updater::new(Arc::new(UreqReleases::new()), Arc::new(PowerShellLauncher), env!("CARGO_PKG_VERSION"), &paths.app_dir));
+        crate::updater::start(updater.clone());
+        self.updater = Some(updater);
+    }
+
+    /// Vom Takt: Selbst-Update an? Arbeitet ein Agent (dann wartet die Installation)?
+    pub fn set_update_gate(&self, enabled: bool, busy: bool) {
+        if let Some(u) = &self.updater {
+            u.set_gate(enabled, busy);
         }
     }
 
@@ -95,6 +145,13 @@ impl Services {
     pub fn set_ticket_prefix(&self, prefix: &str) {
         if let Some(s) = &self.summary {
             s.set_project_key(Some(prefix));
+        }
+    }
+
+    /// Unter welchem Konto das Lagebild `claude` fragt (`None` = Hauptkonto).
+    pub fn set_summary_account(&self, dir: Option<std::path::PathBuf>) {
+        if let Some(s) = &self.summary {
+            s.set_account_dir(dir);
         }
     }
 
@@ -115,20 +172,25 @@ impl Services {
     }
 
     pub fn set_lang(&mut self, lang: Lang) {
-        if let Some(u) = &self.usage {
+        for u in self.usage.iter().chain(self.account_usage.values()) {
             u.set_lang(lang);
         }
     }
 
-    // ── Läuft noch ohne Fenster ─────────────────────────────────────────────────
+    // ── worktrees freier Slots ─────────────────────────────────────────────
 
-    pub fn orphan_rows(&self, now: f64, lang: Lang) -> Vec<OrphanView> {
-        self.orphans.as_ref().map(|o| o.rows(now, lang)).unwrap_or_default()
+    /// Ein Slot gibt seinen Ticket-worktree frei; `wsl` = (Distro, Linux-Pfad).
+    pub fn remember_worktree(&self, path: &str, wsl: Option<(&str, &str)>, now: f64) {
+        if let Some(w) = &self.worktrees {
+            w.remember(path, wsl, now);
+        }
     }
 
-    /// Der Dienst selbst, für die Befehle „Beenden“ (laufen ohne Sperre des Decks).
-    pub fn orphan_watch(&self) -> Option<Arc<OrphanWatch>> {
-        self.orphans.clone()
+    /// Ordner der lebenden Agenten: dort wird nichts abgeräumt.
+    pub fn set_live_dirs(&self, dirs: Vec<String>) {
+        if let Some(w) = &self.worktrees {
+            w.set_live(dirs);
+        }
     }
 
     // ── Usage ────────────────────────────────────────────────────────────────────
@@ -140,6 +202,44 @@ impl Services {
     /// Der rohe Stand (Prozente, Resets) für die Hochrechnung der Info-Karte.
     pub fn usage_snapshot(&self) -> Option<deck_core::claude::usage::UsageSnapshot> {
         self.usage.as_ref().map(|u| u.snapshot())
+    }
+
+    /// Der Stand eines Kontos (`main` = Hauptkonto); `None` = kein Poller dafür.
+    pub fn account_snapshot(&self, id: &str) -> Option<deck_core::claude::usage::UsageSnapshot> {
+        #[cfg(test)]
+        if let Some(s) = self.test_usage.get(id) {
+            return Some(s.clone());
+        }
+        let service = if id == deck_core::accounts::MAIN { self.usage.as_ref() } else { self.account_usage.get(id) };
+        service.map(UsageService::snapshot)
+    }
+
+    /// Die Poller der weiteren Konten an den Bestand anpassen: `want` sind die
+    /// angemeldeten mit ihrem Konfigurationsordner. Neue starten, die übrigen enden. Ohne
+    /// Usage-Dienst (Tests) geschieht nichts.
+    pub fn sync_account_usage(&mut self, lang: Lang, want: &[(String, PathBuf)]) {
+        if self.usage.is_none() {
+            return;
+        }
+        self.account_usage.retain(|id, _| want.iter().any(|(w, _)| w == id));
+        for (id, dir) in want {
+            if !self.account_usage.contains_key(id) {
+                use deck_services::account_dirs::{CLAUDE_JSON, CREDENTIALS};
+                let service = deck_services::usage::per_account::system(lang, id, dir.join(CREDENTIALS), dir.join(CLAUDE_JSON));
+                let wake = self.wake.clone();
+                service.start(Box::new(move |_| wake()));
+                self.account_usage.insert(id.clone(), service);
+            }
+        }
+    }
+
+    /// Ein Konto ist entfernt: Poller beenden, seinen Cache löschen.
+    pub fn drop_account_usage(&mut self, id: &str) {
+        if self.usage.is_none() {
+            return;
+        }
+        self.account_usage.remove(id);
+        deck_services::usage::per_account::forget(id);
     }
 
     // ── Zusammenfassung und Bezüge ───────────────────────────────────────────────
@@ -213,6 +313,5 @@ mod tests {
         assert!(s.detected_refs(&[]).is_empty());
         assert!(s.branches(&["C:/Repos/agent-deck".into()], 100.0).is_empty(), "ohne Dateisystem kein Branch");
         s.set_ticket_prefix("ABC");
-        assert!(s.orphan_rows(100.0, Lang::German).is_empty() && s.orphan_watch().is_none());
     }
 }

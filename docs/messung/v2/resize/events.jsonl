@@ -1,0 +1,155 @@
+{"t":0,"ev":"note","data":{"sync_hwnd":4981398,"err":0}}
+{"t":10.662,"ev":"snap","h":3998582,"cls":"AgentDeckFocusFrameGpu","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":10.662,"ev":"snap","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,1,647,1039],"frame":[-7,1,647,1039],"client":[1,1,639,1031],"vis":1,"min":0}
+{"t":10.662,"ev":"snap","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,640,1032],"frame":[0,0,640,1032],"client":[0,0,640,1032],"vis":1,"min":0}
+{"t":10.662,"ev":"snap","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1273,1,1927,1039],"frame":[1273,1,1927,1039],"client":[1281,1,1919,1031],"vis":1,"min":0}
+{"t":10.662,"ev":"snap","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,0,1920,1032],"frame":[1280,0,1920,1032],"client":[1280,0,1920,1032],"vis":1,"min":0}
+{"t":10.662,"ev":"snap","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,1,1287,1039],"frame":[633,1,1287,1039],"client":[641,1,1279,1031],"vis":1,"min":0}
+{"t":10.662,"ev":"snap","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[640,0,1280,1032],"frame":[640,0,1280,1032],"client":[640,0,1280,1032],"vis":1,"min":0}
+{"t":10.662,"ev":"snap","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-30,-30,1950,1071],"frame":[-30,-30,1950,1071],"client":[-30,-30,1950,1071],"vis":1,"min":0}
+{"t":10.662,"ev":"snap","h":3474332,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"Administrator: C:\\Windows\\SYSTEM32\\cmd.exe","rect":[-32000,-32000,-31840,-31972],"frame":[-31993,-32000,-31847,-31972],"client":[-32000,-32000,-32000,-32000],"vis":1,"min":1}
+{"t":36.123,"ev":"note","data":{"utc_ticks":639321760707451086,"load":0,"name":"resize"}}
+{"t":1547.119,"ev":"mark","name":"start","color":0}
+{"t":1548.826,"ev":"sync","color":0}
+{"t":2253.909,"ev":"mark","name":"resize","color":1}
+{"t":2254.158,"ev":"sync","color":1}
+{"t":2346.951,"ev":"hide","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,640,1032],"frame":[0,0,640,1032],"client":[0,0,640,1032],"vis":0,"min":0}
+{"t":2359.953,"ev":"hide","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-30,-30,1950,1071],"frame":[-30,-30,1950,1071],"client":[-30,-30,1950,1071],"vis":0,"min":0}
+{"t":2383.737,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,0,818,1020],"frame":[0,0,818,1020],"client":[9,0,809,1011],"vis":1,"min":0}
+{"t":2384.471,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,-1,640,1032],"frame":[0,-1,640,1032],"client":[0,-1,640,1032],"vis":1,"min":0}
+{"t":2387.128,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,-1,640,1032],"frame":[0,-1,640,1032],"client":[0,-1,640,1032],"vis":1,"min":0}
+{"t":2388.465,"ev":"show","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,-1,640,1032],"frame":[0,-1,640,1032],"client":[0,-1,640,1032],"vis":1,"min":0}
+{"t":2396.179,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,0,818,1020],"frame":[0,0,818,1020],"client":[9,0,809,1011],"vis":1,"min":0}
+{"t":2396.605,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,0,818,1020],"frame":[0,0,818,1020],"client":[9,0,809,1011],"vis":1,"min":0}
+{"t":2408.019,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,0,818,1020],"frame":[0,0,818,1020],"client":[9,0,809,1011],"vis":1,"min":0}
+{"t":2419.397,"ev":"loc","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-29,-30,1950,1071],"frame":[-29,-30,1950,1071],"client":[-29,-30,1950,1071],"vis":0,"min":0}
+{"t":2424.839,"ev":"loc","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-29,-30,1950,1071],"frame":[-29,-30,1950,1071],"client":[-29,-30,1950,1071],"vis":0,"min":0}
+{"t":2427.354,"ev":"show","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-29,-30,1950,1071],"frame":[-29,-30,1950,1071],"client":[-29,-30,1950,1071],"vis":1,"min":0}
+{"t":2438.006,"ev":"hide","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,-1,640,1032],"frame":[0,-1,640,1032],"client":[0,-1,640,1032],"vis":0,"min":0}
+{"t":2439.272,"ev":"hide","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,0,1920,1032],"frame":[1280,0,1920,1032],"client":[1280,0,1920,1032],"vis":0,"min":0}
+{"t":2494.242,"ev":"hide","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-29,-30,1950,1071],"frame":[-29,-30,1950,1071],"client":[-29,-30,1950,1071],"vis":0,"min":0}
+{"t":2501.064,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1102,0,1920,1020],"frame":[1102,0,1920,1020],"client":[1111,0,1911,1011],"vis":1,"min":0}
+{"t":2501.677,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,-2,811,1013],"frame":[7,-2,811,1013],"client":[7,-2,811,1013],"vis":1,"min":0}
+{"t":2502.490,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,-2,811,1013],"frame":[7,-2,811,1013],"client":[7,-2,811,1013],"vis":1,"min":0}
+{"t":2502.935,"ev":"show","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,-2,811,1013],"frame":[7,-2,811,1013],"client":[7,-2,811,1013],"vis":1,"min":0}
+{"t":2508.496,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,-1,1920,1032],"frame":[1280,-1,1920,1032],"client":[1280,-1,1920,1032],"vis":0,"min":0}
+{"t":2510.427,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,-1,1920,1032],"frame":[1280,-1,1920,1032],"client":[1280,-1,1920,1032],"vis":0,"min":0}
+{"t":2513.333,"ev":"show","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,-1,1920,1032],"frame":[1280,-1,1920,1032],"client":[1280,-1,1920,1032],"vis":1,"min":0}
+{"t":2522.314,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1102,0,1920,1020],"frame":[1102,0,1920,1020],"client":[1111,0,1911,1011],"vis":1,"min":0}
+{"t":2524.386,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1102,0,1920,1020],"frame":[1102,0,1920,1020],"client":[1111,0,1911,1011],"vis":1,"min":0}
+{"t":2535.407,"ev":"loc","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":0,"min":0}
+{"t":2536.484,"ev":"show","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":2536.937,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1102,0,1920,1020],"frame":[1102,0,1920,1020],"client":[1111,0,1911,1011],"vis":1,"min":0}
+{"t":2545.731,"ev":"loc","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[610,-30,1949,1071],"frame":[610,-30,1949,1071],"client":[610,-30,1949,1071],"vis":0,"min":0}
+{"t":2548.479,"ev":"loc","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[610,-30,1949,1071],"frame":[610,-30,1949,1071],"client":[610,-30,1949,1071],"vis":0,"min":0}
+{"t":2549.519,"ev":"show","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[610,-30,1949,1071],"frame":[610,-30,1949,1071],"client":[610,-30,1949,1071],"vis":1,"min":0}
+{"t":2555.241,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,0,1451,1020],"frame":[633,0,1451,1020],"client":[642,0,1442,1011],"vis":1,"min":0}
+{"t":2564.714,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,0,1451,1020],"frame":[633,0,1451,1020],"client":[642,0,1442,1011],"vis":1,"min":0}
+{"t":2565.547,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,0,1451,1020],"frame":[633,0,1451,1020],"client":[642,0,1442,1011],"vis":1,"min":0}
+{"t":2576.217,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,0,1451,1020],"frame":[633,0,1451,1020],"client":[642,0,1442,1011],"vis":1,"min":0}
+{"t":2598.373,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,2,967,517],"frame":[-7,2,967,517],"client":[2,2,958,508],"vis":1,"min":0}
+{"t":2601.628,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,2,967,517],"frame":[-7,2,967,517],"client":[2,2,958,508],"vis":1,"min":0}
+{"t":2602.392,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,2,967,517],"frame":[-7,2,967,517],"client":[2,2,958,508],"vis":1,"min":0}
+{"t":2602.886,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,2,967,517],"frame":[-7,2,967,517],"client":[2,2,958,508],"vis":1,"min":0}
+{"t":2603.356,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,2,967,517],"frame":[-7,2,967,517],"client":[2,2,958,508],"vis":1,"min":0}
+{"t":2609.866,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[953,2,1927,517],"frame":[953,2,1927,517],"client":[962,2,1918,508],"vis":1,"min":0}
+{"t":2610.348,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[953,2,1927,517],"frame":[953,2,1927,517],"client":[962,2,1918,508],"vis":1,"min":0}
+{"t":2621.919,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[-7,512,967,1027],"frame":[-7,512,967,1027],"client":[2,512,958,1018],"vis":1,"min":0}
+{"t":2624.808,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[-7,512,967,1027],"frame":[-7,512,967,1027],"client":[2,512,958,1018],"vis":1,"min":0}
+{"t":2839.512,"ev":"hide","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,-2,811,1013],"frame":[7,-2,811,1013],"client":[7,-2,811,1013],"vis":0,"min":0}
+{"t":2840.353,"ev":"hide","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[640,0,1280,1032],"frame":[640,0,1280,1032],"client":[640,0,1280,1032],"vis":0,"min":0}
+{"t":2840.681,"ev":"hide","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,-1,1920,1032],"frame":[1280,-1,1920,1032],"client":[1280,-1,1920,1032],"vis":0,"min":0}
+{"t":2840.729,"ev":"hide","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[610,-30,1949,1071],"frame":[610,-30,1949,1071],"client":[610,-30,1949,1071],"vis":0,"min":0}
+{"t":2845.050,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,960,510],"frame":[0,0,960,510],"client":[0,0,960,510],"vis":0,"min":0}
+{"t":2845.494,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,960,510],"frame":[0,0,960,510],"client":[0,0,960,510],"vis":1,"min":0}
+{"t":2845.732,"ev":"show","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,960,510],"frame":[0,0,960,510],"client":[0,0,960,510],"vis":1,"min":0}
+{"t":2850.205,"ev":"loc","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[960,0,1920,510],"frame":[960,0,1920,510],"client":[960,0,1920,510],"vis":0,"min":0}
+{"t":2850.602,"ev":"loc","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[960,0,1920,510],"frame":[960,0,1920,510],"client":[960,0,1920,510],"vis":1,"min":0}
+{"t":2850.887,"ev":"show","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[960,0,1920,510],"frame":[960,0,1920,510],"client":[960,0,1920,510],"vis":1,"min":0}
+{"t":2855.809,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,510,960,1020],"frame":[0,510,960,1020],"client":[0,510,960,1020],"vis":0,"min":0}
+{"t":2857.624,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,510,960,1020],"frame":[0,510,960,1020],"client":[0,510,960,1020],"vis":1,"min":0}
+{"t":2857.664,"ev":"show","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,510,960,1020],"frame":[0,510,960,1020],"client":[0,510,960,1020],"vis":1,"min":0}
+{"t":2902.363,"ev":"loc","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-38,-38,1958,1069],"frame":[-38,-38,1958,1069],"client":[-38,-38,1958,1069],"vis":0,"min":0}
+{"t":2904.140,"ev":"loc","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-38,-38,1958,1069],"frame":[-38,-38,1958,1069],"client":[-38,-38,1958,1069],"vis":0,"min":0}
+{"t":2904.594,"ev":"show","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-38,-38,1958,1069],"frame":[-38,-38,1958,1069],"client":[-38,-38,1958,1069],"vis":1,"min":0}
+{"t":2946.439,"ev":"loc","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":2967.328,"ev":"loc","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":3003.280,"ev":"loc","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":3017.720,"ev":"loc","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":3033.650,"ev":"loc","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":3048.268,"ev":"hide","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":0,"min":0}
+{"t":3048.778,"ev":"destroy","h":3277770,"cls":"AgentDeckVeil","title":"Agent Deck Fokus"}
+{"t":7295.155,"ev":"mark","name":"resize-back","color":2}
+{"t":7295.379,"ev":"sync","color":2}
+{"t":7372.446,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1,1,959,509],"frame":[1,1,959,509],"client":[1,1,959,509],"vis":1,"min":0}
+{"t":7382.938,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1,1,959,509],"frame":[1,1,959,509],"client":[1,1,959,509],"vis":1,"min":0}
+{"t":7413.274,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,2,967,517],"frame":[-7,2,967,517],"client":[1,2,959,509],"vis":1,"min":0}
+{"t":7435.072,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,2,779,414],"frame":[0,2,779,414],"client":[8,2,771,406],"vis":1,"min":0}
+{"t":7435.902,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,2,779,414],"frame":[0,2,779,414],"client":[8,2,771,406],"vis":1,"min":0}
+{"t":7445.422,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,2,779,414],"frame":[0,2,779,414],"client":[8,2,771,406],"vis":1,"min":0}
+{"t":7463.422,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[0,512,779,924],"frame":[7,512,772,917],"client":[8,512,771,916],"vis":1,"min":0}
+{"t":7466.510,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[0,512,779,924],"frame":[7,512,772,917],"client":[8,512,771,916],"vis":1,"min":0}
+{"t":7469.403,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[0,512,779,924],"frame":[7,512,772,917],"client":[8,512,771,916],"vis":1,"min":0}
+{"t":7476.873,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[953,2,1732,414],"frame":[960,2,1725,407],"client":[961,2,1724,406],"vis":1,"min":0}
+{"t":7477.874,"ev":"hide","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,1,772,407],"frame":[7,1,772,407],"client":[7,1,772,407],"vis":1,"min":0}
+{"t":7478.902,"ev":"hide","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,510,960,1020],"frame":[0,510,960,1020],"client":[0,510,960,1020],"vis":0,"min":0}
+{"t":7479.716,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[953,2,1732,414],"frame":[960,2,1725,407],"client":[961,2,1724,406],"vis":1,"min":0}
+{"t":7480.629,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,1,772,407],"frame":[7,1,772,407],"client":[7,1,772,407],"vis":1,"min":0}
+{"t":7481.107,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,1,772,407],"frame":[7,1,772,407],"client":[7,1,772,407],"vis":1,"min":0}
+{"t":7484.375,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[953,2,1732,414],"frame":[960,2,1725,407],"client":[961,2,1724,406],"vis":1,"min":0}
+{"t":7485.484,"ev":"show","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,1,772,407],"frame":[7,1,772,407],"client":[7,1,772,407],"vis":1,"min":0}
+{"t":7486.727,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,511,960,1020],"frame":[0,511,960,1020],"client":[0,511,960,1020],"vis":1,"min":0}
+{"t":7488.196,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,511,960,1020],"frame":[0,511,960,1020],"client":[0,511,960,1020],"vis":1,"min":0}
+{"t":7491.747,"ev":"show","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,511,960,1020],"frame":[0,511,960,1020],"client":[0,511,960,1020],"vis":1,"min":0}
+{"t":7492.394,"ev":"hide","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-38,-38,1958,1069],"frame":[-38,-38,1958,1069],"client":[-38,-38,1958,1069],"vis":0,"min":0}
+{"t":7492.723,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,2,779,414],"frame":[7,2,772,407],"client":[8,2,771,406],"vis":1,"min":0}
+{"t":7493.028,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,2,779,414],"frame":[7,2,772,407],"client":[8,2,771,406],"vis":1,"min":0}
+{"t":7501.842,"ev":"hide","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[7,1,772,407],"frame":[7,1,772,407],"client":[7,1,772,407],"vis":0,"min":0}
+{"t":7502.765,"ev":"hide","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[960,0,1920,510],"frame":[960,0,1920,510],"client":[960,0,1920,510],"vis":0,"min":0}
+{"t":7503.449,"ev":"hide","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,511,960,1020],"frame":[0,511,960,1020],"client":[0,511,960,1020],"vis":0,"min":0}
+{"t":7511.954,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[6,1,773,408],"frame":[6,1,773,408],"client":[6,1,773,408],"vis":0,"min":0}
+{"t":7513.163,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[6,1,773,408],"frame":[6,1,773,408],"client":[6,1,773,408],"vis":1,"min":0}
+{"t":7513.954,"ev":"show","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[6,1,773,408],"frame":[6,1,773,408],"client":[6,1,773,408],"vis":1,"min":0}
+{"t":7545.029,"ev":"loc","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[959,1,1726,408],"frame":[959,1,1726,408],"client":[959,1,1726,408],"vis":0,"min":0}
+{"t":7548.487,"ev":"loc","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[959,1,1726,408],"frame":[959,1,1726,408],"client":[959,1,1726,408],"vis":1,"min":0}
+{"t":7549.320,"ev":"show","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[959,1,1726,408],"frame":[959,1,1726,408],"client":[959,1,1726,408],"vis":1,"min":0}
+{"t":7584.544,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[6,511,773,918],"frame":[6,511,773,918],"client":[6,511,773,918],"vis":0,"min":0}
+{"t":7594.422,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[6,511,773,918],"frame":[6,511,773,918],"client":[6,511,773,918],"vis":1,"min":0}
+{"t":7594.890,"ev":"show","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[6,511,773,918],"frame":[6,511,773,918],"client":[6,511,773,918],"vis":1,"min":0}
+{"t":7606.271,"ev":"loc","h":3343306,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":0,"min":0}
+{"t":7608.552,"ev":"show","h":3343306,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":7656.439,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,2,779,414],"frame":[0,2,779,414],"client":[8,2,771,406],"vis":1,"min":0}
+{"t":7656.749,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[0,2,779,414],"frame":[0,2,779,414],"client":[8,2,771,406],"vis":1,"min":0}
+{"t":7661.746,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[953,2,1732,414],"frame":[953,2,1732,414],"client":[961,2,1724,406],"vis":1,"min":0}
+{"t":7662.932,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[953,2,1732,414],"frame":[953,2,1732,414],"client":[961,2,1724,406],"vis":1,"min":0}
+{"t":7670.752,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[0,512,779,924],"frame":[0,512,779,924],"client":[8,512,771,916],"vis":1,"min":0}
+{"t":7671.011,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[0,512,779,924],"frame":[0,512,779,924],"client":[8,512,771,916],"vis":1,"min":0}
+{"t":7674.795,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,1,647,1039],"frame":[-7,1,647,1039],"client":[1,1,639,1031],"vis":1,"min":0}
+{"t":7675.207,"ev":"loc","h":2884644,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,1,647,1039],"frame":[-7,1,647,1039],"client":[1,1,639,1031],"vis":1,"min":0}
+{"t":7688.894,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,1,1287,1039],"frame":[633,1,1287,1039],"client":[641,1,1279,1031],"vis":1,"min":0}
+{"t":7689.550,"ev":"loc","h":5309216,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,1,1287,1039],"frame":[633,1,1287,1039],"client":[641,1,1279,1031],"vis":1,"min":0}
+{"t":7692.017,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1273,1,1927,1039],"frame":[1273,1,1927,1039],"client":[1281,1,1919,1031],"vis":1,"min":0}
+{"t":7692.297,"ev":"loc","h":5505570,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1273,1,1927,1039],"frame":[1273,1,1927,1039],"client":[1281,1,1919,1031],"vis":1,"min":0}
+{"t":7831.701,"ev":"hide","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[6,1,773,408],"frame":[6,1,773,408],"client":[6,1,773,408],"vis":0,"min":0}
+{"t":7832.162,"ev":"hide","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[959,1,1726,408],"frame":[959,1,1726,408],"client":[959,1,1726,408],"vis":0,"min":0}
+{"t":7832.533,"ev":"hide","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[6,511,773,918],"frame":[6,511,773,918],"client":[6,511,773,918],"vis":0,"min":0}
+{"t":7839.650,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,640,1032],"frame":[0,0,640,1032],"client":[0,0,640,1032],"vis":0,"min":0}
+{"t":7840.258,"ev":"loc","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,640,1032],"frame":[0,0,640,1032],"client":[0,0,640,1032],"vis":1,"min":0}
+{"t":7840.582,"ev":"show","h":5309112,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,640,1032],"frame":[0,0,640,1032],"client":[0,0,640,1032],"vis":1,"min":0}
+{"t":7846.693,"ev":"loc","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[640,0,1280,1032],"frame":[640,0,1280,1032],"client":[640,0,1280,1032],"vis":0,"min":0}
+{"t":7847.251,"ev":"loc","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[640,0,1280,1032],"frame":[640,0,1280,1032],"client":[640,0,1280,1032],"vis":1,"min":0}
+{"t":7847.652,"ev":"show","h":3146800,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[640,0,1280,1032],"frame":[640,0,1280,1032],"client":[640,0,1280,1032],"vis":1,"min":0}
+{"t":7853.989,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,0,1920,1032],"frame":[1280,0,1920,1032],"client":[1280,0,1920,1032],"vis":0,"min":0}
+{"t":7854.756,"ev":"loc","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,0,1920,1032],"frame":[1280,0,1920,1032],"client":[1280,0,1920,1032],"vis":1,"min":0}
+{"t":7854.832,"ev":"show","h":2884430,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,0,1920,1032],"frame":[1280,0,1920,1032],"client":[1280,0,1920,1032],"vis":1,"min":0}
+{"t":7886.470,"ev":"loc","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-30,-30,1950,1071],"frame":[-30,-30,1950,1071],"client":[-30,-30,1950,1071],"vis":0,"min":0}
+{"t":7887.579,"ev":"loc","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-30,-30,1950,1071],"frame":[-30,-30,1950,1071],"client":[-30,-30,1950,1071],"vis":1,"min":0}
+{"t":7888.115,"ev":"show","h":2294270,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-30,-30,1950,1071],"frame":[-30,-30,1950,1071],"client":[-30,-30,1950,1071],"vis":1,"min":0}
+{"t":7910.966,"ev":"loc","h":3343306,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":7922.345,"ev":"loc","h":3343306,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":7966.351,"ev":"loc","h":3343306,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":7991.719,"ev":"loc","h":3343306,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":8006.381,"ev":"hide","h":3343306,"cls":"AgentDeckVeil","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":0,"min":0}
+{"t":8006.747,"ev":"destroy","h":3343306,"cls":"AgentDeckVeil","title":"Agent Deck Fokus"}
+{"t":12336.611,"ev":"mark","name":"end","color":3}
+{"t":12336.922,"ev":"sync","color":3}

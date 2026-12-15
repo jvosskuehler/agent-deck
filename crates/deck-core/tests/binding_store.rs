@@ -87,7 +87,7 @@ fn an_unversioned_settings_file_is_migrated_once_and_written_back() {
     let file = dir.path().join(paths::SETTINGS_FILE);
     save_json(&file, &json!({"dock_edge": "left"})).unwrap();
     let s = BindStore::load_with_home(dir.path(), home.path());
-    assert_eq!(s.settings["auto_permission_mode"], true);
+    assert_eq!(s.settings["appearance"], "sun");
     let back = load_json(&file).unwrap();
     assert_eq!(back["settings_version"], 1);
     assert_eq!(back["model"], "opus[1m]");

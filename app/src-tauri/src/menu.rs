@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use deck_core::claude::settings::{EFFORT_CHOICES, MODEL_CHOICES};
 use deck_core::i18n::Lang;
 use deck_core::menu::{MenuAction, capitalize};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
 use crate::state::{lock, shared};
@@ -25,9 +25,9 @@ fn item(app: &AppHandle, label: &str, action: MenuAction) -> tauri::Result<MenuI
 /// Das Menü für `slot` bauen.
 fn build(app: &AppHandle, slot: &str) -> tauri::Result<Menu<Wry>> {
     let s = shared(app);
-    let (lang, current_ticket, cycle) = {
+    let (lang, current_ticket, cycle, account_rows, move_now) = {
         let mut d = lock(&s.deck);
-        (d.lang, d.store.tickets.get(slot).cloned(), d.mode_cycle())
+        (d.lang, d.store.tickets.get(slot).cloned(), d.mode_cycle(), d.account_menu(slot), d.can_move_now(slot))
     };
     let models = Submenu::with_id(app, "m-model", "Model", true)?;
     for (label, value) in MODEL_CHOICES {
@@ -47,11 +47,26 @@ fn build(app: &AppHandle, slot: &str) -> tauri::Result<Menu<Wry>> {
     for m in &cycle {
         mode.append(&item(app, &capitalize(m), MenuAction::Mode(slot.into(), m.clone()))?)?;
     }
+    // „Konto“ nur mit mehr als einem Konto: festlegen oder dem Standard folgen, mit Haken
+    // an der jetzigen Wahl.
+    let account = Submenu::with_id(app, "m-account", lang.l("Konto", "Account"), true)?;
+    for (label, id, checked) in &account_rows {
+        let action = MenuAction::Account(slot.into(), id.clone());
+        account.append(&CheckMenuItem::with_id(app, action.id(), label, true, *checked, None::<&str>)?)?;
+    }
+    // Der Umzug wartet auf das Ende der Antwort: von Hand geht er sofort.
+    if move_now {
+        account.append(&PredefinedMenuItem::separator(app)?)?;
+        account.append(&item(app, deck_core::account_wait::now_label(lang), MenuAction::AccountNow(slot.into()))?)?;
+    }
     let close = if lang.is_english() { format!("Close agent {slot}") } else { format!("Agent {slot} schließen") };
-    Menu::with_items(
-        app,
-        &[&models, &ticket, &effort, &mode, &PredefinedMenuItem::separator(app)?, &item(app, &close, MenuAction::Close(slot.into()))?],
-    )
+    let (separator, close) = (PredefinedMenuItem::separator(app)?, item(app, &close, MenuAction::Close(slot.into()))?);
+    let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&models, &ticket, &effort, &mode];
+    if !account_rows.is_empty() {
+        items.push(&account);
+    }
+    items.extend([&separator as &dyn IsMenuItem<Wry>, &close]);
+    Menu::with_items(app, &items)
 }
 
 /// Name des Blocks für die Menütexte: das Repo, sonst „Fenster A“.
@@ -115,6 +130,16 @@ pub fn handle(app: &AppHandle, id: &str) {
         MenuAction::Effort(slot, v) => d.set_slot_effort(&slot, &v),
         MenuAction::Mode(slot, v) => d.menu_set_mode(&slot, &v),
         MenuAction::Close(slot) => d.close_agent(&slot),
+        MenuAction::Account(slot, id) => {
+            if let Err(why) = d.set_agent_account(&slot, id.as_deref()) {
+                crate::applog::note(format!("Kontextmenü Konto {slot}: {why}"));
+            }
+        }
+        MenuAction::AccountNow(slot) => {
+            if let Err(why) = d.move_agent_now(&slot, crate::now()) {
+                crate::applog::note(format!("Kontextmenü Konto {slot}: {why}"));
+            }
+        }
         MenuAction::Forget(win) => d.forget_window(&win),
         MenuAction::AssignTicket(_) => {}
     }

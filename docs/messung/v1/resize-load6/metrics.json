@@ -1,0 +1,152 @@
+{
+ "info": {
+  "name": "resize",
+  "load": 6,
+  "before": {
+   "deck_cpu_ms": 1736156.0,
+   "deck_ws_mb": 456.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 1714094.0,
+   "deck_exe_ws_mb": 47.0,
+   "agent_cpu_ms": 333938.0,
+   "agent_procs": 14
+  },
+  "after": {
+   "deck_cpu_ms": 1757359.0,
+   "deck_ws_mb": 497.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 1734578.0,
+   "deck_exe_ws_mb": 56.0,
+   "agent_cpu_ms": 339281.0,
+   "agent_procs": 14
+  }
+ },
+ "events": [
+  {
+   "segment": "resize",
+   "duration_ms": 958.3,
+   "veil_on_ms": 480.08799999999974,
+   "veil_ms": 477.91499999999996,
+   "veil_count": 1,
+   "veil_total_ms": 477.9,
+   "fg_changes": 0,
+   "first_new_visible_ms": null,
+   "focus": null,
+   "windows": {
+    "A1": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 1,
+     "hidden_moves": 4
+    },
+    "A3": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 1,
+     "hidden_moves": 4
+    },
+    "A2": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 0,
+     "hidden_moves": 4
+    }
+   },
+   "ring_missing_ms": 305.7,
+   "ring_stray_ms": 35.6,
+   "ring_blinks": 6,
+   "ring_blink_ms": 241.4,
+   "visible_moves": 6,
+   "intermediate": 3,
+   "reversals": 2
+  },
+  {
+   "segment": "resize-back",
+   "duration_ms": 768.1,
+   "veil_on_ms": 376.0029999999997,
+   "veil_ms": 391.79099999999926,
+   "veil_count": 1,
+   "veil_total_ms": 391.8,
+   "fg_changes": 0,
+   "first_new_visible_ms": null,
+   "focus": null,
+   "windows": {
+    "A1": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 2,
+     "hidden_moves": 4
+    },
+    "A3": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 2,
+     "hidden_moves": 4
+    },
+    "A2": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 1,
+     "hidden_moves": 4
+    }
+   },
+   "ring_missing_ms": 264.0,
+   "ring_stray_ms": 37.8,
+   "ring_blinks": 2,
+   "ring_blink_ms": 8.1,
+   "visible_moves": 6,
+   "intermediate": 3,
+   "reversals": 5
+  }
+ ],
+ "video": {
+  "offset_ms": 6335.0,
+  "marks_found": 4,
+  "segments": [
+   {
+    "segment": "resize",
+    "frames": 305,
+    "settle_ms": 4750,
+    "windows": {
+     "A1": {
+      "positions": 8,
+      "intermediate": 6
+     },
+     "A2": {
+      "positions": 21,
+      "intermediate": 17
+     },
+     "A3": {
+      "positions": 7,
+      "intermediate": 5
+     }
+    },
+    "visible_moves": 33,
+    "intermediate": 28,
+    "hole_frames": 0
+   },
+   {
+    "segment": "resize-back",
+    "frames": 302,
+    "settle_ms": 750,
+    "windows": {
+     "A1": {
+      "positions": 7,
+      "intermediate": 5
+     },
+     "A2": {
+      "positions": 5,
+      "intermediate": 3
+     },
+     "A3": {
+      "positions": 6,
+      "intermediate": 4
+     }
+    },
+    "visible_moves": 15,
+    "intermediate": 12,
+    "hole_frames": 43
+   }
+  ]
+ }
+}

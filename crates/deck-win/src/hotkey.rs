@@ -46,14 +46,9 @@ pub enum HotkeyEvent {
     Pressed,
 }
 
-const VK_F13: u32 = 0x7C;
-const VK_F24: u32 = 0x87;
-
 /// `"ctrl+alt+space"` → [`Combo`]. Buchstaben, Ziffern, F1 bis F24 und benannte Tasten;
 /// Modifier `ctrl`/`strg`, `alt`, `shift`, `win`. Mindestens ein Modifier ist Pflicht:
-/// eine nackte globale Taste nähme sie jedem anderen Programm weg. Ausnahme F13 bis F24:
-/// die hat keine normale Tastatur, sie kommen nur von Makro-Tastaturen (das Makropad
-/// sendet F13 bis F21), und kein Programm rechnet mit ihnen. Unbrauchbar → `None`.
+/// eine nackte globale Taste nähme sie jedem anderen Programm weg. Unbrauchbar → `None`.
 pub fn parse(combo: &str) -> Option<Combo> {
     let parts: Vec<String> = combo
         .split('+')
@@ -62,8 +57,7 @@ pub fn parse(combo: &str) -> Option<Combo> {
         .collect();
     let (key, mods) = parts.split_last()?;
     if mods.is_empty() {
-        let vk = key_code(key)?;
-        return (VK_F13..=VK_F24).contains(&vk).then_some(Combo { modifiers: 0, vk });
+        return None;
     }
     let mut modifiers = 0;
     for m in mods {
@@ -89,6 +83,10 @@ fn key_code(key: &str) -> Option<u32> {
         "esc" => Some(0x1B),
         "pause" => Some(0x13),
         "insert" => Some(0x2D),
+        "left" | "links" => Some(0x25),
+        "up" | "hoch" => Some(0x26),
+        "right" | "rechts" => Some(0x27),
+        "down" | "runter" => Some(0x28),
         "home" => Some(0x24),
         "end" => Some(0x23),
         // Die Taste links neben Y auf der deutschen Tastatur (<>|), VK_OEM_102.
@@ -280,10 +278,8 @@ mod tests {
     }
 
     #[test]
-    fn f13_to_f24_work_without_a_modifier() {
-        assert_eq!(parse("f13"), Some(Combo { modifiers: 0, vk: 0x7C }));
-        assert_eq!(parse("F20"), Some(Combo { modifiers: 0, vk: 0x83 }));
-        assert_eq!(parse("f24"), Some(Combo { modifiers: 0, vk: 0x87 }));
+    fn a_key_without_a_modifier_is_refused() {
+        assert_eq!(parse("f13"), None);
         assert_eq!(parse("f12"), None);
         assert_eq!(parse("<"), None);
     }

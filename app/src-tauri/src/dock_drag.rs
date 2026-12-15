@@ -99,7 +99,10 @@ fn step(app: &AppHandle, mode: DragMode, rect: Area, zoom0: f64, delta: (i32, i3
             let (x, y) = (rect.left + delta.0, rect.top + delta.1);
             ctl.free = Some((x, y));
             // Während des Zuges ungeklemmt: das Panel darf über Monitorgrenzen wandern.
-            native::move_to(ctl.panel_hwnd(), Area::new(x, y, x + rect.width(), y + rect.height()));
+            let moved = Area::new(x, y, x + rect.width(), y + rect.height());
+            // Panel und Schattenbild legt panel_skin gemeinsam.
+            let p = ctl.place(s.desktop.as_ref());
+            crate::panel_skin::place(ctl.look(s.desktop.as_ref(), p, moved));
         }
         DragMode::Zoom => {
             ctl.zoom_user = zoom_from_drag(zoom0, (rect.width(), rect.height()), delta);

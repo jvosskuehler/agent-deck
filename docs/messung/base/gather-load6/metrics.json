@@ -1,0 +1,212 @@
+{
+ "info": {
+  "name": "gather",
+  "load": 6,
+  "before": {
+   "deck_cpu_ms": 2198078.0,
+   "deck_ws_mb": 299.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 2169016.0,
+   "deck_exe_ws_mb": 48.0,
+   "agent_cpu_ms": 56141.0,
+   "agent_procs": 10
+  },
+  "after": {
+   "deck_cpu_ms": 2198641.0,
+   "deck_ws_mb": 314.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 2169453.0,
+   "deck_exe_ws_mb": 58.0,
+   "agent_cpu_ms": 57688.0,
+   "agent_procs": 10
+  }
+ },
+ "events": [
+  {
+   "segment": "fetch",
+   "duration_ms": 312.8,
+   "veil_on_ms": 78.95199999999977,
+   "veil_ms": 233.58200000000033,
+   "veil_count": 1,
+   "veil_total_ms": 233.6,
+   "fg_changes": 0,
+   "first_new_visible_ms": null,
+   "focus": null,
+   "windows": {
+    "A1": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 0
+    },
+    "A3": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 0
+    },
+    "A2": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 0
+    }
+   },
+   "ring_missing_ms": 0.0,
+   "ring_stray_ms": 0.0,
+   "ring_blinks": 0,
+   "ring_blink_ms": 0,
+   "visible_moves": 0,
+   "intermediate": 0,
+   "reversals": 0
+  },
+  {
+   "segment": "hide",
+   "duration_ms": 283.4,
+   "veil_on_ms": 68.91600000000017,
+   "veil_ms": 214.21000000000004,
+   "veil_count": 1,
+   "veil_total_ms": 214.2,
+   "fg_changes": 0,
+   "first_new_visible_ms": null,
+   "focus": null,
+   "windows": {
+    "A1": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 3
+    },
+    "A3": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 3
+    },
+    "A2": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 3
+    }
+   },
+   "ring_missing_ms": 0.0,
+   "ring_stray_ms": 0.0,
+   "ring_blinks": 0,
+   "ring_blink_ms": 0,
+   "visible_moves": 0,
+   "intermediate": 0,
+   "reversals": 0
+  },
+  {
+   "segment": "fetch-min",
+   "duration_ms": 363.5,
+   "veil_on_ms": 40.0029999999997,
+   "veil_ms": 323.09900000000016,
+   "veil_count": 1,
+   "veil_total_ms": 323.1,
+   "fg_changes": 0,
+   "first_new_visible_ms": 363.1,
+   "focus": null,
+   "windows": {
+    "A1": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 3
+    },
+    "A3": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 3
+    },
+    "A2": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 3
+    }
+   },
+   "ring_missing_ms": 0.0,
+   "ring_stray_ms": 0.0,
+   "ring_blinks": 0,
+   "ring_blink_ms": 0,
+   "visible_moves": 0,
+   "intermediate": 0,
+   "reversals": 0
+  }
+ ],
+ "video": {
+  "offset_ms": 5569.6,
+  "marks_found": 5,
+  "segments": [
+   {
+    "segment": "fetch",
+    "frames": 121,
+    "settle_ms": 0,
+    "windows": {
+     "A1": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "A2": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "A3": {
+      "positions": 1,
+      "intermediate": 0
+     }
+    },
+    "visible_moves": 0,
+    "intermediate": 0,
+    "hole_frames": 0
+   },
+   {
+    "segment": "hide",
+    "frames": 121,
+    "settle_ms": 0,
+    "windows": {
+     "A1": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "A2": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "A3": {
+      "positions": 1,
+      "intermediate": 0
+     }
+    },
+    "visible_moves": 0,
+    "intermediate": 0,
+    "hole_frames": 0
+   },
+   {
+    "segment": "fetch-min",
+    "frames": 120,
+    "settle_ms": 0,
+    "windows": {
+     "A1": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "A2": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "A3": {
+      "positions": 1,
+      "intermediate": 0
+     }
+    },
+    "visible_moves": 0,
+    "intermediate": 0,
+    "hole_frames": 0
+   }
+  ]
+ }
+}

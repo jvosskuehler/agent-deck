@@ -37,9 +37,19 @@ impl Deck {
 
     /// „ungelesen“ → idle, in der Datei (der Merker muss über den Takt hinaus halten).
     pub fn mark_read(&mut self, slot: &str) {
-        let st = read_all(&self.paths.state_dir);
-        if st.get(slot).and_then(|s| s.get("status")).and_then(|v| v.as_str()) == Some("done") {
-            let _ = write_state(&self.paths.state_dir, slot, "idle", crate::now());
+        self.mark_read_at(slot, crate::now());
+    }
+
+    /// Wie [`Deck::mark_read`], zur Zeit `now`. Auch eine Antwort, die nur das Deck als
+    /// fertig erkannt hat (`deck_core::api_stop`): in der Datei steht dann noch die
+    /// Meldung von vorher, unverändert seit dem letzten Takt.
+    pub fn mark_read_at(&mut self, slot: &str, now: f64) {
+        let file = read_all(&self.paths.state_dir);
+        let field = |m: &std::collections::HashMap<String, deck_core::slot_state::SlotState>, k: &str| m.get(slot).and_then(|s| s.get(k)).cloned();
+        let done = Some(serde_json::Value::from("done"));
+        let shown_done = field(&self.states, "status") == done && field(&self.states, "ts") == field(&file, "ts");
+        if field(&file, "status") == done || shown_done {
+            let _ = write_state(&self.paths.state_dir, slot, "idle", now);
         }
     }
 
@@ -56,9 +66,18 @@ impl Deck {
         }
         let model = self.chosen_model();
         let args = flags(None, model.as_deref(), self.chosen_effort(), None);
-        let before = self.wt.terminals(win);
-        if self.wt.create_agent(win, model.as_deref(), Some(&args)) {
-            self.await_new = Some(AwaitNew { win: win.to_string(), before, ts: now });
+        let accounts = self.account_list();
+        let start = self.start_account(&accounts);
+        let account = self.launch_account(&start, &accounts);
+        if let Some(slot) = self.wt.create_agent(win, model.as_deref(), Some(&args), account.as_ref()) {
+            self.forget_account_traces(&slot);
+            self.note_started_in(&slot, None, win);
+            self.store.set_slot_account(&slot, deck_core::account_rules::fresh(&start));
+            // Schnelle Klicks sammeln sich: jeder kommt in den Startmodus, die Tastatur
+            // bekommt der zuletzt angeklickte (`deck_core::open_batch::arrivals`).
+            let mut slots = self.await_new.take().map(|a| a.slots).unwrap_or_default();
+            slots.push(slot.clone());
+            self.await_new = Some(AwaitNew { win: win.to_string(), slots, target: Some(slot), ts: now });
         }
     }
 
@@ -66,19 +85,23 @@ impl Deck {
     /// Block des zuletzt benutzten Agenten. Gibt es keinen, im Heimat-Block, sonst im
     /// ersten Block der Anzeige.
     pub fn create_agent_here(&mut self, now: f64) {
+        match self.block_here() {
+            Some(win) => self.create_agent(&win, now),
+            None => note("Neuer-Agent-Taste: kein Block offen, nichts gestartet"),
+        }
+    }
+
+    /// Der Block des zuletzt benutzten Agenten, sonst der Heimat-Block, sonst der erste
+    /// der Anzeige; nur ein verbundener.
+    pub(crate) fn block_here(&self) -> Option<String> {
         let of_slot = |slot: &String| slot.chars().take(1).collect::<String>();
-        let win = self
-            .active_slot
+        self.active_slot
             .iter()
             .map(of_slot)
             .chain(self.home_win.clone())
             .chain(self.shown_slots.iter().map(of_slot))
             .chain(self.wt.blocks().into_iter().map(|(w, _)| w))
-            .find(|w| self.wt.has(w));
-        match win {
-            Some(win) => self.create_agent(&win, now),
-            None => note("Neuer-Agent-Taste: kein Block offen, nichts gestartet"),
-        }
+            .find(|w| self.wt.has(w))
     }
 
     /// Vollbild-Taste (`config::FULLSCREEN_HOTKEY`): der Agent, dessen Fenster vorn ist,
@@ -145,6 +168,7 @@ impl Deck {
             return;
         }
         if self.wt.close_agent(slot) {
+            self.remember_closed(slot, crate::now());
             self.cleanup_worktrees(slot);
             if self.store.tickets.remove(slot).is_some() {
                 self.store.save_tickets();
@@ -162,8 +186,25 @@ impl Deck {
     pub fn forget_slot(&mut self, slot: &str) {
         self.slot_mode.remove(slot);
         self.mode_ts.remove(slot);
-        self.pending_auto.remove(slot);
+        self.store.set_slot_account(slot, None);
+        self.forget_account_traces(slot);
+        self.restore.started_in.remove(slot);
         clear_state(&self.paths.state_dir, slot);
+    }
+
+    /// Was das Deck sich zum Konto eines Slots im Kopf gemerkt hat (nicht den Eintrag in
+    /// `slot_account.json`): ein neuer Agent unter demselben Namen erbt nichts davon.
+    pub fn forget_account_traces(&mut self, slot: &str) {
+        // Auch ein Umzug, der noch läuft: sonst käme der Agent nach dem Schließen als
+        // „zweiter Versuch“ wieder.
+        self.acc.moves.retain(|m| m.slot != slot);
+        self.wt.finish_restart(slot);
+        self.acc.carry.remove(slot);
+        self.acc.sessions.remove(slot);
+        self.acc.blocked.remove(slot);
+        self.acc.retry_after.remove(slot);
+        self.acc.waits.clear(slot, 0.0);
+        self.acc.landed.retain(|l| l.slot != slot);
     }
 
     /// Permission-Modus eines Slots per Shift+Tab setzen. `current` = angenommener
@@ -229,6 +270,15 @@ impl Deck {
         // Die Karten liegen wie die Fenster, also zieht der Bildschirm nach. Sonst holte
         // die gemessene Lage die Karte im nächsten Takt zurück.
         self.wt.retile_in(win, &slots);
+    }
+
+    /// Ein Chat wurde im Raster umgesetzt: Karten und gespeicherte Reihenfolge folgen wie nach
+    /// dem Ziehen im Panel. `rows`: die Reihen, in denen die Fenster gleich liegen.
+    pub fn move_in_grid(&mut self, win: &str, lying: &[String], rows: Vec<Vec<String>>) {
+        let saved = self.store.order.get(win).cloned().unwrap_or_default();
+        let live = self.wt.terminals(win);
+        self.reorder_tiles(win, deck_core::grid_move::cards_after_move(lying, &saved, &live));
+        self.wt.expect_rows(win, rows);
     }
 
     /// Neue Blockreihenfolge. Gemerkt werden REPO-Namen (der Buchstabe wird beim

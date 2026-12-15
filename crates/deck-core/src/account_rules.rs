@@ -1,0 +1,115 @@
+//! Unter welchem Konto ein Agent läuft, unter welchem er laufen soll, und wann er umzieht.
+//!
+//! * Ziel = das Konto, auf das er festgelegt ist, sonst der Standard.
+//! * Läuft = das Konto, unter dem sein claude gestartet wurde (`slot_account.json`).
+//! * Weichen beide ab, zieht der Agent um: sein Fenster geht unter dem anderen Konto neu
+//!   auf und setzt die Session fort. Das geht nur, wenn er gerade nichts tut. Mitten in
+//!   einer Antwort oder vor einer Rückfrage beendet, ginge Arbeit verloren; bis dahin
+//!   steht auf der Kachel, wohin er nach der Antwort geht.
+//! * Ändert sich das Ziel zurück, bevor der Umzug lief, passiert nichts: gerechnet wird in
+//!   jedem Takt neu, gemerkt wird kein Auftrag.
+
+use crate::accounts::{Account, SlotAccount, resolve};
+use crate::agent_flags::valid_session;
+use crate::field::text;
+use crate::i18n::Lang;
+use crate::slot_state::SlotState;
+use crate::view::Status;
+
+/// Konto eines Agenten, auf Konten abgebildet, die es gibt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentAccount {
+    /// Unter diesem Konto läuft sein claude.
+    pub running: String,
+    /// Unter diesem soll er laufen.
+    pub target: String,
+    pub pinned: bool,
+}
+
+impl AgentAccount {
+    pub fn moving(&self) -> bool {
+        self.running != self.target
+    }
+}
+
+/// Läuft und Ziel eines Agenten. Ein Konto, das es nicht mehr gibt, zählt als Hauptkonto
+/// (auch als Ziel einer Festlegung).
+pub fn agent_account(entry: Option<&SlotAccount>, default: &str, accounts: &[Account]) -> AgentAccount {
+    let known = |id: &str| resolve(accounts, id).id.clone();
+    let running = known(entry.map_or(crate::accounts::MAIN, |e| e.account.as_str()));
+    let pin = entry.and_then(SlotAccount::pin);
+    AgentAccount { running, target: known(pin.unwrap_or(default)), pinned: pin.is_some() }
+}
+
+/// Ist die Antwort des Agenten zu Ende? Nur dann darf sein Fenster neu aufgehen: fertig
+/// (auch ungelesen) oder untätig; nicht, solange er denkt, auf eine Freigabe wartet oder
+/// sein Fenster getrennt ist.
+pub fn turn_over(status: Status) -> bool {
+    matches!(status, Status::Idle | Status::Done | Status::None)
+}
+
+/// Die Session, mit der ein umziehender Agent fortgesetzt wird; `None` = frisch starten.
+///
+/// Eine Session-ID steht schon nach dem Start in der Zustandsdatei, ein Transcript gibt es
+/// aber erst nach der ersten Nachricht, und `claude --resume` scheitert ohne. Darum zählt
+/// die ID nur, wenn das gemeldete Transcript Inhalt hat (`has_content`), oder, bei
+/// Meldungen ohne Transcript-Pfad (ältere Hooks), wenn schon eine Frage gestellt wurde.
+pub fn resumable_session(st: Option<&SlotState>, has_content: impl Fn(&str) -> bool) -> Option<String> {
+    let st = st?;
+    let sid = text(st.get("session_id")).filter(|s| valid_session(s))?.trim().to_string();
+    let spoken = match text(st.get("transcript")) {
+        Some(path) => has_content(path),
+        None => text(st.get("prompt")).is_some(),
+    };
+    spoken.then_some(sid)
+}
+
+/// Den Eintrag eines Slots nach einer Wahl im Menü: `pin` = festlegen auf dieses Konto,
+/// `None` = dem Standard folgen. `None` als Ergebnis = kein Eintrag nötig (Hauptkonto,
+/// nicht festgelegt).
+pub fn with_pin(entry: Option<&SlotAccount>, pin: Option<&str>) -> Option<SlotAccount> {
+    let account = entry.map_or(crate::accounts::MAIN, |e| e.account.as_str()).to_string();
+    let next = match pin {
+        Some(id) => SlotAccount { pin_to: (id != account).then(|| id.to_string()), account, pinned: true },
+        None => SlotAccount { account, pinned: false, pin_to: None },
+    };
+    keep(next)
+}
+
+/// Den Eintrag nach einem Umzug: der Agent läuft jetzt unter `account`.
+pub fn after_move(entry: Option<&SlotAccount>, account: &str) -> Option<SlotAccount> {
+    keep(SlotAccount { account: account.to_string(), pinned: entry.is_some_and(|e| e.pinned), pin_to: None })
+}
+
+/// Den Eintrag nach einem Umzug, der nie stattfand (das Deck endete, bevor die alte Shell
+/// beendet war): er läuft weiter unter `from`, eine Festlegung bleibt und gilt weiter.
+pub fn move_undone(entry: Option<&SlotAccount>, from: &str) -> Option<SlotAccount> {
+    let pin = entry.and_then(SlotAccount::pin).map(String::from);
+    keep(SlotAccount { account: from.to_string(), pinned: pin.is_some(), pin_to: pin.filter(|p| p != from) })
+}
+
+/// Den Eintrag eines neuen Agenten unter `account`.
+pub fn fresh(account: &str) -> Option<SlotAccount> {
+    keep(SlotAccount { account: account.to_string(), pinned: false, pin_to: None })
+}
+
+/// Eine Festlegung auf ein entferntes Konto lösen; der Agent folgt wieder dem Standard.
+pub fn without_pin_to(entry: &SlotAccount, removed: &str) -> Option<SlotAccount> {
+    if entry.pin() != Some(removed) {
+        return keep(entry.clone());
+    }
+    keep(SlotAccount { account: entry.account.clone(), pinned: false, pin_to: None })
+}
+
+fn keep(e: SlotAccount) -> Option<SlotAccount> {
+    (e.pinned || e.account != crate::accounts::MAIN).then_some(e)
+}
+
+/// Anstoß für einen Agenten, dessen Antwort am Limit endete und der nun unter einem anderen
+/// Konto fortgesetzt wird: ohne ihn stünde er dort still, bis jemand „weiter“ schreibt.
+pub fn after_limit_prompt(lang: Lang) -> &'static str {
+    lang.l(
+        "Dein Konto war am Limit, das Agent Deck hat die Session unter einem anderen Konto fortgesetzt. Mach dort weiter, wo du aufgehört hast.",
+        "Your account hit its limit, Agent Deck resumed the session under another account. Carry on where you left off.",
+    )
+}

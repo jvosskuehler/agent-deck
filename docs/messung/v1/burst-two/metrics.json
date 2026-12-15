@@ -1,0 +1,238 @@
+{
+ "info": {
+  "name": "burst-two",
+  "load": 0,
+  "clicks": [
+   {
+    "letter": "A",
+    "t": 2481.9,
+    "utc": 639321681628624714,
+    "slot": "A2",
+    "ready_ms": 1628.0
+   },
+   {
+    "letter": "B",
+    "t": 2897.9,
+    "utc": 639321681632784912,
+    "slot": "B2",
+    "ready_ms": 1457.0
+   },
+   {
+    "letter": "A",
+    "t": 3317.4,
+    "utc": 639321681636980109,
+    "slot": "A3",
+    "ready_ms": 1637.0
+   },
+   {
+    "letter": "B",
+    "t": 3757.1,
+    "utc": 639321681641376503,
+    "slot": "B3",
+    "ready_ms": 1423.0
+   },
+   {
+    "letter": "A",
+    "t": 4149.1,
+    "utc": 639321681645297278,
+    "slot": "A4",
+    "ready_ms": 1540.0
+   }
+  ],
+  "expect": {
+   "A": [
+    "A1",
+    "A2",
+    "A3",
+    "A4"
+   ],
+   "B": [
+    "B1",
+    "B2",
+    "B3"
+   ]
+  },
+  "settled": true,
+  "titles": [
+   "A4",
+   "B3",
+   "A3",
+   "B2",
+   "A2",
+   "A1",
+   "B1"
+  ],
+  "before": {
+   "deck_cpu_ms": 75328.0,
+   "deck_ws_mb": 1009.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 69000.0,
+   "deck_exe_ws_mb": 104.0,
+   "agent_cpu_ms": 477016.0,
+   "agent_procs": 12
+  },
+  "after": {
+   "deck_cpu_ms": 98328.0,
+   "deck_ws_mb": 1026.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 91609.0,
+   "deck_exe_ws_mb": 113.0,
+   "agent_cpu_ms": 496625.0,
+   "agent_procs": 22
+  }
+ },
+ "events": [
+  {
+   "segment": "burst-two",
+   "duration_ms": 3088.8,
+   "veil_on_ms": 329.94399999999996,
+   "veil_ms": 2758.6279999999997,
+   "veil_count": 1,
+   "veil_total_ms": 2758.6,
+   "fg_changes": 7,
+   "first_new_visible_ms": 3088.6,
+   "focus": [
+    "A4",
+    2325.1
+   ],
+   "windows": {
+    "A1": {
+     "visible_positions": 2,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 7
+    },
+    "B1": {
+     "visible_positions": 2,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 7
+    },
+    "A2": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 9
+    },
+    "B2": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 9
+    },
+    "A3": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 6
+    },
+    "B3": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 6
+    },
+    "A4": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 6
+    }
+   },
+   "ring_missing_ms": 0.0,
+   "ring_stray_ms": 0.0,
+   "ring_blinks": 0,
+   "ring_blink_ms": 0,
+   "visible_moves": 2,
+   "intermediate": 0,
+   "reversals": 0
+  }
+ ],
+ "burst": {
+  "clicks": 5,
+  "click_span_ms": 1667.2,
+  "windows": 7,
+  "duplicates": [],
+  "missing": [],
+  "extra": [],
+  "count_ok": true,
+  "order_ok": true,
+  "orders": {
+   "A": {
+    "want": [
+     "A1",
+     "A2",
+     "A3",
+     "A4"
+    ],
+    "got": [
+     "A1",
+     "A2",
+     "A3",
+     "A4"
+    ],
+    "ok": true
+   },
+   "B": {
+    "want": [
+     "B1",
+     "B2",
+     "B3"
+    ],
+    "got": [
+     "B1",
+     "B2",
+     "B3"
+    ],
+    "ok": true
+   }
+  },
+  "first_ready_ms": 1628.0,
+  "all_ready_ms": 3207.2,
+  "settled": true
+ },
+ "video": {
+  "offset_ms": 4531.5,
+  "marks_found": 3,
+  "segments": [
+   {
+    "segment": "burst-two",
+    "frames": 510,
+    "settle_ms": 5167,
+    "windows": {
+     "A1": {
+      "positions": 2,
+      "intermediate": 0
+     },
+     "A2": {
+      "positions": 26,
+      "intermediate": 23
+     },
+     "A3": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "A4": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "B1": {
+      "positions": 2,
+      "intermediate": 0
+     },
+     "B2": {
+      "positions": 26,
+      "intermediate": 23
+     },
+     "B3": {
+      "positions": 1,
+      "intermediate": 0
+     }
+    },
+    "visible_moves": 52,
+    "intermediate": 46,
+    "hole_frames": 0
+   }
+  ]
+ }
+}

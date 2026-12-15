@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use deck_core::slot_state::{read_all, write_state};
 use deck_win::console_input::Step;
@@ -14,16 +13,24 @@ use serde_json::{Value, json};
 use crate::app_paths::Paths;
 use crate::deck::Deck;
 use crate::services::Services;
-use crate::testing::{FakeConsole, FakeDesktop, FakeLauncher, FakeProcesses};
+use crate::testing::{FakeAccountDirs, FakeConsole, FakeDesktop, FakeLauncher, FakeProcesses, FakeSession};
 use crate::worker::Worker;
 use crate::wt_host::WtHost;
 use crate::wt_setup::{WtEffects, WtSetup};
 
-static CLOCK: AtomicU64 = AtomicU64::new(1_000_000);
+thread_local! {
+    // Je Test-Thread eine eigene Uhr: eine gemeinsame liefe unter parallelen Tests über
+    // Fristen hinweg, die ein Test gerade prüft.
+    static CLOCK: std::cell::Cell<u64> = const { std::cell::Cell::new(1_000_000) };
+}
 
 /// Jede Abfrage eine Sekunde später: der Lebend-Cache des WT-Hosts greift so nie.
-fn clock() -> f64 {
-    CLOCK.fetch_add(1, Ordering::SeqCst) as f64
+pub(crate) fn clock() -> f64 {
+    CLOCK.with(|c| {
+        let now = c.get();
+        c.set(now + 1);
+        now as f64
+    })
 }
 
 pub(crate) struct Rig {
@@ -33,6 +40,8 @@ pub(crate) struct Rig {
     pub(crate) procs: Arc<FakeProcesses>,
     pub(crate) console: Arc<FakeConsole>,
     pub(crate) launcher: Arc<FakeLauncher>,
+    pub(crate) accounts: Arc<FakeAccountDirs>,
+    pub(crate) session: Arc<FakeSession>,
 }
 
 pub(crate) fn rig() -> Rig {
@@ -53,8 +62,13 @@ pub(crate) fn rig() -> Rig {
     };
     let fx = WtEffects { desktop: desk.clone(), procs: procs.clone(), console: console.clone(), launcher: launcher.clone() };
     let wt = WtHost::new(setup, fx, Worker::inline(), clock);
-    let deck = Deck::new(paths, wt, desk.clone(), Services::inert());
-    Rig { _tmp: tmp, deck, desk, procs, console, launcher }
+    let mut deck = Deck::new(paths, wt, desk.clone(), Services::inert());
+    // Konto-Ordner nie auf der Platte: die echte Fassung verknüpfte in Claudes Ordner.
+    let accounts = Arc::new(FakeAccountDirs::default());
+    deck.acc.dirs = accounts.clone();
+    let session = Arc::new(FakeSession::default());
+    deck.restore.session = session.clone();
+    Rig { _tmp: tmp, deck, desk, procs, console, launcher, accounts, session }
 }
 
 impl Rig {
@@ -82,9 +96,12 @@ impl Rig {
     }
     /// Die claude-Argumente des zuletzt gestarteten Agenten (aus der `-Spec` des Starts).
     pub(crate) fn last_claude_args(&self) -> Vec<String> {
+        serde_json::from_value(self.last_spec()["args"].clone()).unwrap()
+    }
+    /// Die `-Spec` des letzten Starts, entschlüsselt.
+    pub(crate) fn last_spec(&self) -> Value {
         let argv = self.launcher.0.lock().unwrap().last().cloned().expect("kein Start");
-        let spec = deck_core::wt::decode_spec(argv.last().unwrap()).unwrap();
-        serde_json::from_value(spec["args"].clone()).unwrap()
+        deck_core::wt::decode_spec(argv.last().unwrap()).unwrap()
     }
 }
 
@@ -156,9 +173,8 @@ fn the_model_in_the_settings_window_is_exactly_what_a_new_agent_gets() {
 }
 
 #[test]
-fn a_new_agent_is_focused_once_it_appears_and_driven_into_auto_mode() {
+fn a_new_agent_is_focused_once_it_appears() {
     let mut r = rig();
-    r.deck.put("auto_permission_mode", json!(true));
     r.deck.put("model", json!("opus[1m]"));
     r.wt_block("C", "repo");
     r.wt_agent("C1", 51);
@@ -169,29 +185,12 @@ fn a_new_agent_is_focused_once_it_appears_and_driven_into_auto_mode() {
     r.desk.add_wt(Hwnd(52), "C2", Rect::new(0, 0, 800, 600), false);
     r.deck.tick(101.0);
     assert_eq!(r.deck.active_slot.as_deref(), Some("C2"));
-    assert!(r.deck.pending_auto.contains_key("C2"));
-    // Erster Hook, dann die Warmlaufzeit, dann Shift+Tab vom Startmodus bis „auto“.
+    // Erster Hook: das Deck tippt nichts, den Startmodus setzt settings.json.
     r.state("C2", json!({"slot": "C2", "status": "idle", "ts": 101.5}));
     r.deck.tick(101.6);
     r.deck.tick(103.2);
-    assert_eq!(r.typed().pop(), Some((52, "\x1b[Z".repeat(3))));
-    r.state("C2", json!({"slot": "C2", "status": "idle", "ts": 104.0, "mode": "auto"}));
-    r.deck.tick(104.1);
-    assert!(!r.deck.pending_auto.contains_key("C2"), "im Ziel angekommen");
-}
-
-#[test]
-fn without_the_switch_a_new_agent_stays_in_its_start_mode() {
-    let mut r = rig();
-    r.wt_block("C", "repo");
-    r.deck.tick(100.0);
-    r.deck.create_agent("C", 100.0);
-    r.wt_agent("C1", 52);
-    r.desk.add_wt(Hwnd(52), "C1", Rect::new(0, 0, 800, 600), false);
-    r.deck.tick(101.0);
-    assert_eq!(r.deck.active_slot.as_deref(), Some("C1"), "fokussiert wird trotzdem");
-    assert!(r.deck.pending_auto.is_empty(), "kein Shift+Tab");
-    assert_eq!(r.deck.settings_view().mode, "default", "das Fenster zeigt, was wirklich gilt");
+    assert!(r.typed().is_empty(), "kein Shift+Tab");
+    assert_eq!(r.deck.settings_view().mode, "default", "ohne Vorgabe in settings.json der Standardmodus");
 }
 
 #[test]
@@ -329,7 +328,7 @@ fn terminal_agents_open_in_their_own_window_and_take_keys_through_the_console() 
     r.deck.create_agent("A", 100.0);
     let argv = r.launcher.0.lock().unwrap().last().cloned().unwrap();
     // Geht gleich an seinem Platz auf: leerer Block = ganze Arbeitsfläche der Hauptanzeige.
-    assert_eq!(&argv[..7], ["wt.exe", "-w", "deck-A1", "--focus", "--pos=1,1", "--size=188,46", "new-tab"]);
+    assert_eq!(&argv[..7], ["wt.exe", "-w", "deck-A1", "--focus", "--pos=0,-1", "--size=188,46", "new-tab"]);
     assert!(argv.contains(&"--suppressApplicationTitle".to_string()));
 
     r.wt_agent("A1", 4242);
@@ -463,16 +462,13 @@ fn a_dead_shell_frees_its_slot_and_its_pid_file() {
 }
 
 #[test]
-fn without_a_usable_repos_folder_there_is_no_home_block_until_one_is_chosen() {
+fn without_a_repos_folder_there_is_no_home_block_until_one_is_chosen() {
     let mut r = rig();
     r.deck.ensure_home_terminal();
     assert_eq!(r.deck.home_win, None);
     assert_eq!(r.deck.settings_view().repos_state, deck_core::deck_settings::ReposState::Unset);
-    let empty = r._tmp.path().join("leer");
-    fs::create_dir_all(&empty).unwrap();
-    r.deck.set_setting("reposRoot", &json!(empty.to_string_lossy())).unwrap();
-    assert_eq!(r.deck.home_win, None, "ohne git-Repo darin kein Heimat-Block");
-    assert_eq!(r.deck.settings_view().repos_state, deck_core::deck_settings::ReposState::NoRepos);
+    r.deck.set_setting("reposRoot", &json!(r._tmp.path().join("fehlt").to_string_lossy())).unwrap();
+    assert_eq!(r.deck.home_win, None, "einen Ordner, den es nicht gibt, nimmt das Deck nicht");
     let repos = r._tmp.path().join("src");
     fs::create_dir_all(repos.join("api").join(".git")).unwrap();
     r.deck.store.settings.insert("terminal_home".into(), json!("C:/alt"));
@@ -483,6 +479,16 @@ fn without_a_usable_repos_folder_there_is_no_home_block_until_one_is_chosen() {
 }
 
 #[test]
+fn an_empty_repos_folder_still_gets_a_home_block_to_start_the_first_repo_from() {
+    let mut r = rig();
+    let empty = r._tmp.path().join("leer");
+    fs::create_dir_all(&empty).unwrap();
+    r.deck.set_setting("reposRoot", &json!(empty.to_string_lossy())).unwrap();
+    assert_eq!(r.deck.home_win.as_deref(), Some("A"));
+    assert_eq!(r.deck.settings_view().repos_state, deck_core::deck_settings::ReposState::NoRepos, "der Hinweis in den Einstellungen bleibt");
+}
+
+#[test]
 fn settings_go_to_the_right_file_and_take_effect_at_once() {
     let mut r = rig();
     use crate::settings::Effect;
@@ -490,8 +496,7 @@ fn settings_go_to_the_right_file_and_take_effect_at_once() {
     assert_eq!(r.deck.set_setting("effort", &json!("Ultracode")), Ok(Effect::None));
     assert_eq!(r.deck.set_setting("model", &json!("fable")), Ok(Effect::None));
     assert_eq!(r.deck.set_setting("language", &json!("english")), Ok(Effect::Language));
-    r.deck.set_setting("autoPermissionMode", &json!(true)).unwrap();
-    assert!(r.deck.set_setting("autoCompact", &json!("ja")).is_err());
+    assert!(r.deck.set_setting("autoCompact", &json!(true)).is_err(), "kein Schalter mehr");
     let edge = r.deck.set_setting("dockEdge", &json!("bottom")).unwrap();
     assert_eq!(edge, Effect::Edge(deck_core::dock::Edge::Bottom));
     assert!(r.deck.set_setting("nonsense", &json!(1)).is_err());
@@ -502,8 +507,16 @@ fn settings_go_to_the_right_file_and_take_effect_at_once() {
     let v = r.deck.settings_view();
     assert_eq!((v.model.as_str(), v.effort.as_str(), v.language.as_str()), ("fable", "Ultracode", "english"));
     assert_eq!(v.dock_edge.as_str(), "bottom");
-    assert!(v.auto_permission_mode);
-    let file = deck_core::paths::load_json(&r.deck.paths.app_dir.join(deck_core::paths::SETTINGS_FILE)).unwrap();
-    assert_eq!(file["auto_permission_mode"], json!(true));
     assert!(r.deck.lang.is_english());
+}
+
+#[test]
+fn the_self_update_is_on_until_switched_off_in_the_settings() {
+    let mut r = rig();
+    assert!(r.deck.settings_view().auto_update);
+    assert_eq!(r.deck.settings_view().version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(r.deck.set_setting("autoUpdate", &json!(false)), Ok(crate::settings::Effect::None));
+    assert_eq!(r.deck.store.settings["auto_update"], json!(false));
+    assert!(!r.deck.settings_view().auto_update);
+    assert!(r.deck.set_setting("autoUpdate", &json!("off")).is_err());
 }

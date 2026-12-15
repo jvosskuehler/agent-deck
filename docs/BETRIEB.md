@@ -9,7 +9,7 @@ Neben `agent-deck.exe` müssen `deck-console`, `deck-report`, `deck-statusline` 
 `app/src-tauri/binaries/` (nicht eingecheckt). `pnpm tauri dev` und `pnpm tauri build`
 rufen das selbst auf (`beforeDevCommand`/`beforeBuildCommand`). `pnpm tauri build` baut nur
 die Exe; das Installationspaket macht `pnpm bundle` (zusätzlich `tauri.bundle.conf.json`
-mit `externalBin`). `wt_agent.ps1`, `wt_agent.sh` (immer mit LF) und `agent-taskbar.ico` (in `resources/`)
+mit `externalBin`). `wt_agent.ps1`, `wt_login.ps1`, `wt_agent.sh` (immer mit LF) und `agent-taskbar.ico` (in `resources/`)
 sind in die Exe eingebaut und werden beim Start in den App-Ordner geschrieben.
 
 ## Paket
@@ -48,8 +48,8 @@ Ablauf:
    `--source winget`: auf einem frischen Server 2025 scheitert die msstore-Quelle am
    Zertifikat (0x8a15005e).
 2. Nur wenn es `deck_settings.json` noch nicht gibt: Fragen nach Repos-Ordner und
-   Autostart; daraus eine neue Datei mit `settings_version: 1`, `repos_root`,
-   `auto_permission_mode: false` und `auto_compact: true`. Jede Frage ist eine eigene
+   Autostart; daraus eine neue Datei mit `settings_version: 1` und `repos_root`. Jede
+   Frage ist eine eigene
    Funktion (`Resolve-ReposRoot`, `Resolve-Autostart`), gesammelt in
    `Get-FirstRunAnswers`; eine neue Frage kommt dort dazu. Eine vorhandene Datei wird nie
    überschrieben, ein Update fragt nichts.
@@ -63,6 +63,22 @@ Ablauf:
 5. Deck starten und prüfen, dass es läuft.
 
 `-StatusLine keep` (nicht in der Hilfe) lässt eine fremde Infozeile allein stehen.
+
+### Selbst-Update
+
+Das installierte Deck (nur aus `%LOCALAPPDATA%\claude-agent-deck\bin`, nie aus `target\`)
+fragt 2 Minuten nach dem Start und dann alle 6 Stunden `api.github.com/repos/<repo>/releases/latest`
+(`deck_core::update::RELEASE_REPO`; offline: nach 1 Stunde wieder). Ist das Release neuer
+und bringt `agent-deck-<v>-win-x64.zip` und `install.ps1` mit, lädt es beide und startet,
+sobald kein angezeigter Agent `thinking`/`running` meldet, unsichtbar
+`powershell.exe -Command "& install.ps1 -Package <zip> -NonInteractive *> update.log"`.
+Der Installer beendet das Deck, tauscht die Programme und startet es neu; die Agenten in
+ihren Terminalfenstern laufen weiter. Klappt es nicht, höchstens drei Versuche, einen Tag
+auseinander; danach steht im Log „aufgegeben, bitte install.ps1 von Hand ausführen“.
+Zeilen im Log beginnen mit `Selbst-Update:`. Abschalten: Einstellungen > Updates
+(`auto_update`). Eine Ausgabe mit eigener Binärdatei schaltet es über
+`DeckExtension::self_update` ab, sonst ersetzte das Update sie durch die Team-Ausgabe.
+Wer noch 0.3.1 oder älter hat, aktualisiert einmal von Hand; ab dann geht es von selbst.
 
 `tools\uninstall.ps1` (liegt nach der Installation in `bin`, gestartet meist über
 „Apps“): liegt es in `bin`, kopiert es sich nach `%TEMP%` und läuft dort weiter (mit
@@ -84,7 +100,7 @@ schreibt in Tests nur unter `HKCU\Software\AgentDeckTest`.
 |---|---|
 | `install --bin <ordner> --wsl <distro>` | dasselbe in Claudes `settings.json` der WSL-Distro (`deck_services::install_wsl`), Programme über ihren Linux-Pfad, Sicherung einer fremden Infozeile in `statusline.before.wsl.json`, verzeichnet unter `wsl` in `installed.json` |
 | `wsl-distros`, `wsl-probe --wsl <distro>` | für den Installer: Distros als JSON; Home, Einhängepunkt und Pfad von `claude` einer Distro |
-| `install --bin <ordner> [--statusline replace\|keep]` | sieben Hooks (`deck_core::claude::hook_setup::HOOKS`, mit `PermissionRequest`; ein Update trägt ihn nach, `uninstall` nimmt ihn mit heraus) und die Infozeile (`statusLine`) in Claudes `settings.json` (`CLAUDE_CONFIG_DIR`, sonst `~\.claude`). Eine fremde Infozeile kommt vorher nach `%LOCALAPPDATA%\claude-agent-deck\statusline.before.json`; `deck-statusline` ruft sie weiter auf und hängt ihre Ausgabe an (`deck_hooks::chain`: Git Bash wie Claude Code, sonst `cmd`, höchstens 1 s, Fehler fallen still weg). `keep` lässt sie allein stehen. Fehlen Modus oder Effort: Bypass und high, verzeichnet. Vor jeder Änderung `settings.json.bak-<zeit>` daneben. |
+| `install --bin <ordner> [--statusline replace\|keep]` | acht Hooks (`deck_core::claude::hook_setup::HOOKS`, mit `PermissionRequest` und `StopFailure`; ein Update trägt sie nach, `uninstall` nimmt sie mit heraus) und die Infozeile (`statusLine`) in Claudes `settings.json` (`CLAUDE_CONFIG_DIR`, sonst `~\.claude`). Eine fremde Infozeile kommt vorher nach `%LOCALAPPDATA%\claude-agent-deck\statusline.before.json`; `deck-statusline` ruft sie weiter auf und hängt ihre Ausgabe an (`deck_hooks::chain`: Git Bash wie Claude Code, sonst `cmd`, höchstens 1 s, Fehler fallen still weg). `keep` lässt sie allein stehen. Fehlen Modus oder Effort: Bypass und high, verzeichnet. Vor jeder Änderung `settings.json.bak-<zeit>` daneben. |
 | `check --bin <ordner>` | Befunde: fehlende Einträge, `cmd /c`, Pfade ins Leere |
 | `look --from <ordner> [--remove]` | Papier-Look (`deck_services::look`): IBM Plex Mono nach `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, angemeldet unter `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` und in der Sitzung geladen (`AddFontResource`, `WM_FONTCHANGE`); übersprungen, wenn es die Datei oder den Namen beim Benutzer oder im System schon gibt. `themes\papier.json` und `agent-deck-wt.settings.json` in Claudes Ordner, `wt-faint-hell.hlsl` im App-Ordner. Eine vorhandene Datei, die nicht vom Deck stammt oder geändert wurde, bleibt. |
 | `shortcut [--bin <ordner>] [--remove]` | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Agent Deck.lnk` auf `bin\agent-deck.exe`, Arbeitsordner `bin`, Symbol aus der Exe, `System.AppUserModel.ID` = `de.idm.agentdeck` |
@@ -166,8 +182,110 @@ ist damit belegt. `install.ps1` benennt eine belegte Exe in `bin` um
 (`deck-wsl.exe.old-<ticks>`) und legt die neue daneben; laufende Agenten behalten die alte,
 neue nehmen die neue. Der nächste Lauf räumt Reste weg, die niemand mehr benutzt.
 
-**Was nicht geht:** „Läuft noch ohne Fenster“ sieht nur Windows-Prozesse; Dev-Server, die
-ein WSL-Agent startet, tauchen dort nicht auf.
+**Was nicht geht:** Das Beenden der Prozesse geschlossener Chats sieht nur
+Windows-Prozesse; Dev-Server, die ein WSL-Agent startet, laufen weiter.
+
+## Mehrere Konten
+
+Mehrere Claude-Konten sind zugleich angemeldet; eines ist der Standard. Neue Agenten
+starten darunter, ein Klick wechselt ihn, und jeder Agent lässt sich auf ein Konto
+festlegen. Alle Konten teilen dieselbe Umgebung (Einstellungen, Hooks, Skills, Plugins,
+Memory, Transcripts), nur die Anmeldung ist je Konto eine andere. Regeln:
+`deck_core::accounts`, `account_rules`, `account_limit`; App: `accounts.rs`,
+`account_moves.rs`; Dateien: `docs/DATEIEN.md` („Konten“).
+
+**Wie es geht.** Claude Code hält je Konfigurationsordner eine Anmeldung. Ein weiteres
+Konto ist ein Ordner unter `%LOCALAPPDATA%\claude-agent-deck\accounts\<id>`, dessen
+Einträge auf die von `~/.claude` zeigen (Junctions und Links nach fester Liste); eigen
+sind nur `.credentials.json`, `.claude.json` und was Claude Code sonst je Konto schreibt.
+Das Startskript setzt für einen Agenten unter diesem Konto `CLAUDE_CONFIG_DIR` auf den
+Ordner. Weil `settings.json`, `agent-deck-wt.settings.json`, `themes` und `projects`
+Verknüpfungen sind, gelten Hooks, Infozeile, Aussehen und die Suche nach Transcripts für
+jedes Konto, ohne dass je Konto etwas installiert wird.
+
+**Konto hinzufügen.** Einstellungen › Konten › „Konto hinzufügen“ (`add_account`): das
+Deck legt den Ordner an, trägt das Konto ein und öffnet ein sichtbares Fenster von
+Windows Terminal, in dem `claude auth login` für diesen Ordner läuft
+(`resources/wt_login.ps1`, der Browser geht auf). Bis die Anmeldung durch ist, steht das
+Konto als nicht angemeldet in der Liste und kann nicht Standard werden; das Deck sieht
+alle 2 s nach (`.credentials.json` da und lesbar). „Anmelden“ öffnet das Fenster erneut.
+
+**Umzug.** Soll ein Agent unter einem anderen Konto laufen (Standard gewechselt, neu
+festgelegt), geht sein Fenster im selben Slot unter dem Zielkonto neu auf und setzt die
+Session mit `claude --resume` fort (`projects` ist geteilt, das Gespräch ist also da).
+Das geschieht erst, wenn seine Antwort zu Ende ist (Kachel idle oder ungelesen), nie von
+selbst mitten in einer Antwort oder vor einer Rückfrage; bis dahin steht „nach Antwort →
+<Konto>“ auf der Kachel. Zu Ende ist auch eine Antwort, die an der API scheiterte: ein
+Chat, der in sein Limit lief, zieht um (Kachel ungelesen mit „Limit erreicht“;
+`docs/DATEIEN.md`, `stop_error`). Ein Hintergrundbefehl des Agenten hält den Umzug nicht
+auf, es zählt nur der Status. Wer nicht warten will, wählt in der Liste an der Pille oder
+im Kontextmenü der Kachel „Jetzt wechseln“ (`move_agent_now`): der Agent zieht sofort um,
+die laufende Antwort geht verloren, alles andere bleibt wie bei jedem Umzug. Geht das
+Ziel vorher zurück, passiert nichts. Ein Agent ohne Gespräch startet schlicht neu.
+Endete seine letzte Antwort am Limit (Fehler `rate_limit` oder Claudes Hinweis „Usage limit
+reached · set to continue automatically …“), bekommt er beim Fortsetzen einen Anstoß und
+arbeitet unter dem neuen Konto weiter (`api_stop::ended_at_limit`); das angekündigte
+Weitermachen gehörte dem alten Prozess und fällt mit dem Umzug weg.
+Sonst steht claude unter dem neuen Konto an der Eingabezeile, die Kachel ist darum idle (eine
+ungelesene Antwort bleibt ungelesen). Endet claude dort sofort wieder (Konto nicht
+zugelassen, Session nicht gefunden), bleibt die Shell unter dem Zielkonto am Prompt
+stehen, mit dem Grund im Fenster und einer Zeile im Log. Slot, Ticket, Effort, Reihenfolge und Platz auf dem Bildschirm
+bleiben, die Zustandsdatei auch (`account_moves.rs` sagt, warum jedes davon hält). Höchstens
+ein Umzug beginnt je Takt, und erst, wenn das Ziel des Agenten 2 s lang dasselbe war:
+wer den Standard schnell hin und her stellt, zieht ihn nur einmal um, auf den letzten
+Stand (`deck_core::account_settle`; „Jetzt wechseln“ wartet nicht). Ein Fortsetzen nach einem Absturz (`crash_resume`) startet
+unter dem Konto, unter dem der Agent lief. Wer einen Agenten mitten im Umzug schließt,
+bekommt ihn nicht zurück; endet das Deck mitten im Umzug, öffnet das nächste ihn nach
+20 s unter dem Zielkonto wieder (Log: „Neustart beim Ende des letzten Decks
+unterbrochen“, Marke `<slot>.restart` in `docs/DATEIEN.md`).
+
+**Limit.** Voll ist ein Konto, wenn Session oder Woche bei 100 % steht (ein Limit hinter
+seinem Reset zählt nicht). Ist das Standardkonto voll, zeigt das Panel einen Hinweis mit
+dem freien Konto der kleinsten Auslastung, und das Deck setzt den Standard selbst
+dorthin, einmal je vollem Konto: wer danach von Hand zurückstellt, bleibt dort (der
+Hinweis bleibt dann stehen). Eine Wahl dazu gibt es nicht mehr (seit 09.12.2026).
+
+**Abgemeldet.** Verliert das Standardkonto seine Anmeldung (`.credentials.json` weg),
+zeigt das Panel denselben Hinweis („Privat ist nicht angemeldet.“, Knopf auf das freie
+Konto der kleinsten Auslastung). Neue Agenten starten dann unter dem Hauptkonto statt in
+die Anmeldung und ziehen zum Standard, sobald er wieder angemeldet ist
+(`AccountsInput::start_account`); laufende warten so lange („das Konto ist nicht angemeldet“).
+
+**Im Log** (Ids, Namen, Slots; nie E-Mail-Adressen): „Konten: main, a2 (Standard a2)“
+beim Start, „Konto a2 (Privat) angelegt: verknüpft: projects (Junction), …“, „Konto a2
+(Privat): angemeldet“, „Konto: Standard von main auf a2 (Privat) gesetzt“, „Konto: Limit
+von … erreicht, Standard von selbst auf … gesetzt“, „Agent B3: zieht von Arbeit (main)
+auf Privat (a2) um, Session 1a2b3c4d wird fortgesetzt“ (hatte er gewartet, mit „, wartete
+184 s“), und je Slot und Grund einmal, wenn ein Umzug wartet oder scheitert: „Agent B3:
+Umzug auf Privat (a2) wartet, der Agent arbeitet noch“ (ebenso „vor dem Agenten steht eine
+Rückfrage“, „sein Fenster ist getrennt“, „das Konto ist nicht angemeldet“), „… von Hand
+sofort, die laufende Antwort geht verloren“, „… gescheitert, er ließ sich nicht beenden
+…“, „… kein Fenster, zweiter Versuch“, „… läuft in seinem Fenster kein claude, das
+Fortsetzen ist gescheitert“. Dazu „Agent B3: Antwort endete mit einem API-Fehler
+(rate_limit), gilt als fertig (ohne Hook, aus dem Transcript)“.
+
+**Bekannte Grenzen.**
+
+- `.claude.json` wird beim Anlegen einmal kopiert. Was danach hineinkommt, gilt je Konto:
+  das Vertrauen in einen Ordner (die Rückfrage kommt unter dem neuen Konto noch einmal)
+  und MCP-Server mit Geltung „user“.
+- Connectors von claude.ai gehören zum Konto, nicht zum Rechner: ein Agent sieht nach dem
+  Umzug die des Zielkontos.
+- Schreibt ein Programm eine geteilte Datei neu, indem es sie ersetzt statt überschreibt,
+  wird aus dem Link im Konto-Ordner eine eigene Datei; das Deck lässt Vorhandenes stehen.
+  Ohne Entwicklermodus (harter Link oder Kopie statt Symlink) passiert das eher. Abhilfe:
+  die Datei im Konto-Ordner löschen, der nächste Start verknüpft neu.
+- Das Hauptkonto ist immer ein Ziel, auch wenn es als „nicht angemeldet“ erscheint (wer
+  über einen API-Schlüssel arbeitet, hat keine `.credentials.json`).
+- Nach dem Umzug gilt das Modell aus den Einstellungen des Decks, wie nach einem
+  Fortsetzen nach Absturz; ein nur per `/model` gewähltes geht dabei verloren.
+- Wird das Deck aus dem Fenster eines Agenten gestartet, erbt es dessen
+  `CLAUDE_CONFIG_DIR`. Zeigt der in den Ordner eines weiteren Kontos, übernimmt das Deck
+  ihn nicht (Zeile im Log), sonst hielte es dieses Konto für das Hauptkonto.
+- **Agenten in WSL:** nur das Hauptkonto. Junctions und das Setzen von
+  `CLAUDE_CONFIG_DIR` im Startskript sind der Windows-Weg; mit `agent_env` = `wsl` lehnen
+  die Konto-Befehle mit einem Satz ab, die Ansicht trägt keine Konten, und Einträge in
+  `accounts` bleiben unbeachtet liegen.
 
 ## Diagnose
 
@@ -178,7 +296,11 @@ Protokoll: `%LOCALAPPDATA%\claude-agent-deck\agent-deck.log`. Erste Stellen je F
 | Leiste weg, Neustart tut nichts | „Oberfläche hängt: …“ (sagt Hauptthread oder Webview), „Vorgänger-Deck … hing“ |
 | Agentenfenster plötzlich zu | „… ohne das Deck beendet …“; schweigt das Log, im Ereignisprotokoll nachsehen (AppXDeploymentServer/Operational, „Application Hang pwsh.exe … was closed“) |
 | Kachel steht auf „Rückfrage“, obwohl der Agent an der Eingabezeile steht | „Rückfrage A2 abgelehnt (ohne Hook, aus dem Transcript)“ fehlt: dann stand im Transcript nach der Rückfrage weder Ablehnung noch Abbruch noch Compact, oder die Meldung trug noch kein `transcript` (Hook einer älteren Fassung). Gemessen 24.11.2026 (2.1.331, WSL): Rückfrage 0,2 s nach dem Werkzeugaufruf (`PermissionRequest`, vorher 6,2 s über `Notification`), Ablehnung 0,2 s nach Esc im Transcript |
+| Agent startet unter dem falschen Konto, zieht nicht um, ein Konto bleibt „nicht angemeldet“ | Zeilen mit „Konto“ bzw. „zieht von … um“ und „Umzug auf … wartet, <Grund>“ (oben, „Mehrere Konten“); welches Konto ein Slot hat, steht in `slot_account.json`. Fehlt die Zeile „wartet“, läuft schon ein Umzug oder der Slot pausiert nach einem gescheiterten Versuch (60 s) |
+| Kachel bleibt blau, obwohl der Chat mit „You've hit your … limit“ steht | „Antwort endete mit einem API-Fehler …“ fehlt: dann trug die Meldung kein `transcript`, das Ende des Transcripts war keine Fehlermeldung der API, oder nach ihr kam noch eine Meldung (Unteragent, neue Frage) |
+| Kacheln ohne Lagebild oder Titel, oder das Deck startet laufend `claude`-Prozesse | „Lagebild: claude-Aufruf gescheitert (<Grund>) …“ steht beim ersten Fehlschlag, „Lagebild: claude antwortet wieder (nach n Fehlschlägen)“ bei der Erholung. Dazwischen ruht jede betroffene Session mit wachsender Pause (`try_fails` in `summaries\<session>.json`). Der Aufruf läuft unter dem Standardkonto; ist das voll oder abgemeldet, unter dem ersten nutzbaren (`AccountsInput::service_account`) |
 | Agent ging auf oder zu | „Agent A2: wird geöffnet“, „Agent A2 läuft (pid …, 1.8 s nach dem Öffnen)“, „Agent A2: wird geschlossen“, „Agent A2 beendet (vom Deck geschlossen)“, beim Start „Agenten beim Start: …“; ein Ende ohne das Deck steht in der Zeile von `crash_resume` |
+| Nach dem Neustart des Rechners fehlen Chats oder kommen doppelt | „Neue Sitzung von Windows …“ bzw. „Keine neue Sitzung …“ mit den Gründen je Chat („nicht: …“); fehlt die Zeile „Sitzung von Windows“, war `restore.json` leer. „Sitzungsende gemeldet“ fehlt = Windows hat die Meldung nicht geschickt, dann zählt die Frist (oben, „Chats nach einem Neustart“) |
 | Neuer Agent braucht wieder Sekunden, Fenster blitzt beim Nichtstun auf (nur mit einer Erweiterung, die den Reserve-Agenten will) | „Reserve-Agent …“: wird angelegt / bereit nach / übernommen / beendet: Grund; „nicht angelegt, es war nicht mehr ruhig“ und „Eingabe während des Anlegens“ = der Schutz vor verlorenen Tasten hat gegriffen; „unfertig vom letzten Lauf“ = das vorige Deck endete mitten im Anlegen (Update, Absturz), seine halbe Reserve wird beendet; „zeigte sich wieder“ = Windows Terminal hat das versteckte Fenster nochmal gezeigt (`app/src-tauri/src/wt_reserve.rs`) |
 
 ### Hängendes Deck (11.11.2026)
@@ -227,8 +349,7 @@ nächster Wechsel 2026-11-18 06:50:12Z`), ein Fehler beim ersten Mal und bei der
   von Windows (`deck_win::time_zone::current`, Tabelle Zeitzonen-Schlüssel → Ort in
   `deck_core::sun_zone`; unbekannte Zone: Längengrad aus dem UTC-Abstand, Breite 45°).
   Innerhalb einer Zone verschiebt sich der Sonnenuntergang um höchstens eine halbe
-  Stunde, eine Ortsfrage wäre das nicht wert. Eine Erweiterung kann den Ort ersetzen
-  (`sun_place`). Geschaltet werden
+  Stunde, eine Ortsfrage wäre das nicht wert. Geschaltet werden
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
   `AppsUseLightTheme` und `SystemUsesLightTheme` (nur wenn einer abweicht), dann
   `WM_SETTINGCHANGE` „ImmersiveColorSet“ an alle Fenster (5 s, hängende übersprungen).
@@ -245,6 +366,32 @@ nächster Wechsel 2026-11-18 06:50:12Z`), ein Fehler beim ersten Mal und bei der
   bekommt dann das Paar des Profils.
 - **Deinstallieren:** nichts zurückzustellen, Windows bleibt im letzten Stand.
 
+## Neue Agenten öffnen
+
+Jeder Klick auf ＋ (oder Strg+Alt+N) startet sofort; gelegt wird unter dem Vorhang
+(`wt_open.rs`, `deck_core::open_batch`). Klickt jemand schnell hintereinander, nimmt ein
+Vorhang alle Klicks an, die kommen, solange er steht (höchstens 4 s ab dem ersten), und
+legt den Block einmal, wenn alle Fenster da sind: die schon offenen in ihrer Lage, die
+neuen in Klickreihenfolge dahinter. Kommt ein Klick, während schon gelegt wird oder Ringe
+nachziehen, bleibt der Vorhang für eine weitere Runde stehen, statt kurz zu lüften
+(`under_curtain_rounds`). Ist alles gelegt, bleibt er bis 0,45 s nach dem letzten Klick
+stehen (`open_batch::FOLLOW_S`): so kommt ein zweiter Klick nach einer schnell
+übernommenen Reserve noch darunter. Ein Agent, dessen Fenster länger braucht, wartet auf
+niemanden. Die Tastatur bekommt der zuletzt angeklickte. Im Log steht dann „Neue
+Agenten A3, A4, A5 unter einem Vorhang geöffnet (2.4 s, 2 Runden)“; kam ein Fenster nicht
+binnen 5 s, „Neue Agenten ohne Fenster nach … s“.
+
+Schließen (`wt_close.rs`) versteckt das Fenster sofort und legt die übrigen unter dem
+Vorhang zusammen; die Shell beendet danach ein eigener Arbeiter (`wt-close`), denn
+`taskkill /T` braucht rund 750 ms. Geht das Beenden nicht, kommt das Fenster wieder. Wer
+schließt, solange der Vorhang steht oder bis 0,45 s nach dem letzten Klick, kommt unter
+denselben („Agenten … unter einem Vorhang geschlossen“).
+
+Aufträge des Arbeiter-Threads (Nachkacheln, Umsortieren, Schließen) entscheiden erst,
+wenn sie laufen, wen sie kacheln (`deck_core::arrange::tile_set`): alles, was dann im
+Block offen steht, ohne die weggelegten. Gemessen mit `tools/probe`, Abläufe `burst*`
+und `*-open` (`tools/probe/README.md`).
+
 ## Reserve-Agent
 
 Der Kern kann einen Agenten versteckt vorwärmen, damit ein neuer (＋, Strg+Alt+N) sofort
@@ -259,12 +406,117 @@ des Anlegens doch eine Eingabe kam (24.11.2026; vorher reichten 5 s Ruhe, und Ge
 landete im versteckten Agenten). Bei Agenten in WSL startet die Reserve wie jeder Agent
 über `deck-wsl.exe` in der eingestellten Distro.
 
+## Standby-Ablage
+
+Immer an (seit 09.12.2026; der alte Schalter `standby_shelf` zählt nicht mehr). Ein
+Agentenfenster lässt sich am Griff oben oder per
+Taste an den linken Rand (Langläufer) oder den rechten (Brachliegende) weglegen
+(`docs/DESIGN.md`, „Standby-Ablage“; Dateien und Tasten in `docs/DATEIEN.md`). Zurück
+kommt es per Doppelklick auf Marke oder Karte und per Taste als letzte Kachel seines
+Blocks, beim Ziehen an den Platz, an dem es losgelassen wird. Die Marken fahren erst aus,
+wenn der Zeiger 0,4 s am Rand ruht (`deck_core::standby_hover::DWELL_S`), oder bei einem
+Klick auf eine Marke.
+
+Ein weggelegtes Fenster ist versteckt (`SW_HIDE`), der Agent läuft weiter. Es steht nicht
+mehr als Kachel im Deck, sondern als Marke am Rand, und das Raster rückt ohne es zusammen:
+der Host kachelt keinen Slot aus `standby.json`. Für die Vorschau neben der Karte und
+beim Ziehen zeigt das Deck das Fenster kurz außerhalb aller Monitore, weil die DWM von
+einem versteckten Fenster kein Live-Bild liefert.
+
+**Fenster verschwunden?** Doppelklick auf seine Marke am Rand oder `ctrl+alt+up` holt den
+zuletzt Weggelegten zurück. Stürzt das Deck mitten im Ziehen oder in der Vorschau ab, räumt der nächste
+Start auf: ein geparktes Fenster wird wieder versteckt, ein nicht geparktes gekachelt.
+
+Zieht ein weggelegter Chat gerade auf ein anderes Konto um (sein Fenster geht neu auf),
+lehnt die Ablage Zurückholen und Ziehen ab („zieht gerade auf ein anderes Konto um“). Ob
+das neue Fenster versteckt wird, entscheidet der Stand der Ablage im Moment, in dem es
+aufgeht, nicht der beim Beginn des Umzugs (`wt_restart.rs`, `follow_parking`). Windows
+Terminal zeigt ein neues Fenster beim Aufgehen mehr als einmal: das Deck sieht nach dem
+Verstecken noch 1,5 s nach und versteckt es wieder (Log „zeigte das neue Fenster noch
+n-mal“); so auch beim Wiederherstellen nach einem Neustart.
+
+Im Log beginnen alle Zeilen dazu mit „Ablage“: der Bestand beim Start („Ablage aktiv:
+links […], rechts […]“), jedes Weglegen und Zurückholen mit Slot und Seite bzw. Platz
+(„zurück im Raster (hinten, Platz 4)“), ein Doppelklick, ein abgebrochenes Ziehen, ein
+Fenster, das zum Zurückholen fehlt, ein Fehler beim Speichern.
+
+Von Hand durchspielen im Messstand: `tools/probe/guest/standby.ps1` (Schritte und Fotos
+stehen im Kopf des Skripts).
+
+## Chats nach einem Neustart des Rechners
+
+Immer an. Das Deck hält in `restore.json` fest, welche Chats offen sind (Block, Platz,
+Seite der Ablage, Konto, Session; `docs/DATEIEN.md`). Startet es nach einem Neustart oder
+nach Herunterfahren und Einschalten, öffnet es diese Chats wieder mit `claude --resume`:
+im selben Block und in derselben Reihenfolge, möglichst unter dem alten Slot-Namen, unter
+ihrem Konto, Weggelegte gleich wieder versteckt auf ihrer Seite. Wer mitten in der Arbeit
+war (oder auf eine Rückfrage wartete), bekommt einen Anstoß, die übrigen nur das Fenster.
+Auch nach Stromausfall oder Absturz von Windows (`deck_core::restore_plan`).
+
+- **Nicht zurück** kommt, was über die Kachel geschlossen wurde, und was einzeln per
+  Fensterkreuz zuging, während jemand am Rechner war, wenn das länger als 45 s vor dem
+  Absturz bzw. 15 s vor dem Herunterfahren war. Gehen mehrere Fenster im selben Takt zu
+  (so schließt Windows sie, nicht der Nutzer) oder stirbt eine Shell, ohne dass sie
+  fortgesetzt wird (niemand am Rechner, aber kein Gespräch, Block weg, zu oft), bleibt der
+  Chat bis zum nächsten Start im Abbild (`kept`); so kommen auch frische Chats nach einem
+  nächtlichen Update zurück.
+- **Herunterfahren:** Windows meldet das Sitzungsende (`WM_QUERYENDSESSION`, eigenes
+  verstecktes Fenster, `deck_win::session`). Ab da friert das Abbild ein, und
+  `crash_resume` setzt nichts fort: die Fenster schließt Windows, nicht der Nutzer.
+  Windows Terminal geht dabei oft vor der Meldung ans Deck zu (in der VM in derselben
+  Sekunde); schon eingeplante Fortsetzungen warten darum, bis die Sitzung doch
+  weiterläuft. Hält ein anderes Programm das Herunterfahren auf, kann die Meldung Minuten
+  später kommen: die zugleich geschlossenen Fenster stehen dann noch im Abbild (oben).
+  Eingefroren taut das Abbild nach 120 s nur auf, wenn wieder ein Agent lebt, und wer
+  während des Einfrierens starb, bleibt gemerkt, auch nach „Abbrechen“. Ein Umzug auf ein
+  anderes Konto beginnt in dieser Zeit nicht, und ein laufender versucht es nicht noch einmal.
+  In der VM gemessen (06.12.2026, `tools/probe/guest/blocker.ps1`): auch wenn ein Programm
+  das Herunterfahren aufhält, sind Konsolen, Terminals und Deck nach gut einer Sekunde zu;
+  Windows bricht nach 60 s ohne Klick auf „Trotzdem herunterfahren“ ab. Das Abbild bleibt
+  dann eingefroren, und ein Deck, das in derselben Sitzung wieder startet, öffnet diese
+  Chats wieder (Selbstgeschlossene nicht).
+- **Ruhig:** ein Fenster nach dem anderen (erstes nach 4 s, dann je 1,5 s nach dem
+  Aufgehen des vorigen), unter dem Vorhang. Kommt eines nicht, wartet die Reihe 60 s und
+  versucht es später ein zweites Mal; kommt das erste Fenster in der Zwischenzeit doch
+  noch, gilt es als wiederhergestellt, ein zweites geht nicht auf. Ein Start, den Windows
+  Terminal gar nicht annahm, hält die Reihe nicht auf. Die Fristen hier und beim
+  Fortsetzen nach Absturz laufen auf einer Uhr ohne Sprünge (`deck_core::steady`):
+  stellt Windows nach der Anmeldung die Uhr vor, gilt kein Fenster vorzeitig als
+  ausgeblieben.
+- **Namen:** solange ein Chat wartet (Wiederherstellen oder Fortsetzen nach Absturz), ist
+  sein Slot-Name vergeben (`WtHost::set_held`); ein neuer Agent (＋, Reserve) bekommt einen
+  Namen dahinter. Geht ein Chat doch unter anderem Namen auf (Log „Name vergeben, geht als
+  … auf“), ziehen Konto und Abbild-Eintrag mit, und eine Session steht im Abbild nie bei
+  zwei Slots.
+- **Schon offen:** hat Windows Terminal (oder Windows) ein Fenster selbst wiederhergestellt
+  und meldet sich seine Shell unter dem Slot-Namen, bevor das Deck es öffnet, gilt der Chat
+  als wiederhergestellt (Log „… war schon offen“); ein Weggelegter wird dann versteckt.
+  Kommt das Fenster von Windows Terminal erst nach dem eigenen Start, stehen beide offen.
+- **Gescheitertes Fortsetzen** (claude endet sofort, etwa weil die Session fehlt): die
+  Kachel sagt „Fortsetzen gescheitert“, bis wieder etwas kommt; kein zweiter Versuch.
+- **Nur das Deck neu gestartet:** lebende Fenster bleiben, wie sie sind; Chats, deren
+  Shell in dieser Sitzung starb, bleiben zu.
+- **WSL:** ein Chat kommt nur in der Umgebung zurück, in der er lief (`agent_env`).
+- **Ordner:** ein Chat geht in dem Ordner wieder auf, in dem seine Session startete, auch
+  wenn Claude inzwischen woanders arbeitet (etwa in einem worktree): Projektregeln und
+  Projekt-Gedächtnis hängen daran. Erkannt am Projektordner des Transcripts
+  (`projects\<Ordnername>\…`), den das Deck gegen den Startordner des Fensters, den
+  gemerkten und den gemeldeten samt Elternordnern prüft (`deck_core::start_dir`); ohne
+  Treffer (WSL) gilt der Ordner, mit dem das Deck das Fenster öffnete, sonst der zuerst
+  gemeldete. Ebenso beim Fortsetzen nach Absturz und beim Umzug auf ein anderes Konto.
+
+Im Log: „Sitzung von Windows: Start …, Anmeldung … (Abbild von …)“, dann „Neue Sitzung von
+Windows seit dem letzten Lauf: n Chats werden wiederhergestellt (…)“ samt übersprungenen
+mit Grund, je Chat „B4 wiederhergestellt (Session …, vorher B4)“ oder „nicht
+wiederhergestellt: …“. Beim Herunterfahren „Sitzungsende gemeldet: Abbild mit n Chats
+eingefroren“ und „Sitzungsende: … beendet, bleiben für das Wiederherstellen gemerkt“.
+
 ## Im Betrieb noch zu prüfen
 
 Nur gegen Attrappen getestet:
 
 - Hell/Dunkel echt: Sonnenstand schaltet Windows um (und nach dem Aufwachen); fest dunkel bei hellem Windows: Panel, Dialoge,
-  Rahmen, Glow und ein neuer Agent dunkel, offene Agenten erst nach Neustart.
+  Fensterrand und ein neuer Agent dunkel, offene Agenten erst nach Neustart.
 
 - Strg+< springt zum Wartenden, Klick auf eine Karte holt das richtige Terminal, ＋ legt
   einen Agenten an.
@@ -276,6 +528,16 @@ Nur gegen Attrappen getestet:
   Deinstallieren aus dem eigenen Fenster samt Rückfrage und Enter am Ende, eine geladene
   Schrift verschwindet nach dem nächsten Anmelden.
 - `crash_resume` bei einem echten Absturz.
+- Chats nach einem Neustart (06.12.2026 in der VM mit der Attrappe geprüft: `shutdown /r`,
+  `shutdown /s`, hartes Ausschalten, nur das Deck neu gestartet, über Kachel und Alt+F4
+  geschlossen; `tools/probe/guest/restore.ps1`): mit echtem Claude, auf echter Hardware mit
+  Schnellstart von Windows und Ruhezustand, nach einem Windows-Update, mit Agenten in WSL.
+- Mehrere Konten im echten Deck (27.11.2026 der Mechanismus von Hand geprüft: zweiter
+  Ordner mit Verknüpfungen, `claude auth login` darin, `--resume` unter dem anderen Konto;
+  das Deck selbst nur gegen Attrappen und mit echten Junctions in einem Wegwerf-Ordner):
+  „Konto hinzufügen“ samt Anmeldefenster, Umzug eines Agenten unter dem Vorhang (bleibt
+  das Fenster an seinem Platz, schließt das alte rechtzeitig), Statuszeile mit Kontoname,
+  Usage je Konto, Entfernen eines Kontos.
 - Agenten in WSL mit angemeldetem Claude (24.11.2026 nur mit einer claude-Attrappe in der
   Distro und mit nachgestellten Hook-Aufrufen geprüft): echte Hook-Ereignisse samt
   Notification, Auto-Compact und Shift+Tab an die TUI, Ticket-Prompt mit Marker unter
@@ -286,13 +548,14 @@ Nur gegen Attrappen getestet:
   unter dem Vorhang, verstecken, Fokus zurück, Übernahme in 0,1 bis 0,5 s, Neustart des
   Decks übersteht die Reserve): ob Claudes Oberfläche nach dem Größenwechsel beim
   Übernehmen sauber neu zeichnet; Reserve in WSL.
-- „Ohne Fenster“ echt (startet node/pwsh/cmd versteckt):
+- Prozesse geschlossener Chats echt beenden (startet node/pwsh/cmd versteckt):
   `cargo test -p deck-services --test orphans_real -- --ignored --nocapture`.
+- worktree-Aufräumen mit einem echten PR (die git-Abfragen am 15.12.2026 an einem
+  Wegwerf-Repo mit Squash-Merge geprüft, der Dienst selbst nur gegen eine Attrappe):
+  Ticket zuweisen, PR mergen, Agent schließen; spätestens nach einigen Minuten steht
+  „worktrees: … entfernt“ im Protokoll.
 
 ## Offen
 
 - **Taskleisten-Abzeichen:** der dringlichste Status als Overlay auf dem Agenten-Knopf
   (`ITaskbarList3::SetOverlayIcon`, wirkt auch auf fremde Fenster, gemessen 09.11.2026).
-- **Makropad:** 6 Tasten mit Drehregler und ARGB je Taste (Taste = Agent, Licht = Status,
-  Druck = zum Agenten springen, Halten = Aufnahme mit Claude `/voice`). Die Tasten
-  (F13 bis F21 ohne Modifier) kommen schon an; ARGB-Licht je Status fehlt.

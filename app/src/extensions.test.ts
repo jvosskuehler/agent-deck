@@ -10,11 +10,12 @@ describe("Erweiterungen", () => {
 
   it("finden angemeldete Ansichten, Abschnitte und Mock-Befehle unter ihrem Namen", () => {
     const View = () => null;
+    const render = () => null;
     registerView("info", View);
-    registerSettingsSection("info", { advancedOnly: true, render: () => null });
+    registerSettingsSection("info", { render });
     registerMockCommands({ get_info: () => 42 });
     expect(viewFor("info")).toBe(View);
-    expect(settingsSection("info")?.advancedOnly).toBe(true);
+    expect(settingsSection("info")?.render).toBe(render);
     expect(mockCommand("get_info")?.({})).toBe(42);
     expect(viewFor("panel")).toBeUndefined();
   });

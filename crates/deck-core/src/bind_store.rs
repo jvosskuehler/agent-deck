@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use crate::accounts::{SLOT_FILE, SlotAccount};
 use crate::deck_settings;
 use crate::paths::{
     BINDINGS_FILE, EFFORT_FILE, ORDER_FILE, SETTINGS_FILE, TICKETS_FILE, WIN_ORDER_FILE, load_json, save_json,
@@ -36,6 +37,9 @@ pub struct BindStore {
     /// Gezogene Reihenfolge der Repo-Blöcke, als REPO-Namen (der Buchstabe wird beim
     /// Schließen frei und neu vergeben). Darf mehr Repos nennen, als offen sind.
     pub win_order: Vec<String>,
+    /// Slot → Konto, unter dem sein claude läuft, und ob er darauf festgelegt ist
+    /// (`slot_account.json`, `deck_core::accounts`). Kein Eintrag = Hauptkonto.
+    pub slot_accounts: BTreeMap<String, SlotAccount>,
 }
 
 impl BindStore {
@@ -55,6 +59,10 @@ impl BindStore {
         s.settings = s.load_settings(home);
         s.order = s.load_order();
         s.win_order = s.load_win_order();
+        s.slot_accounts = match load_json(&s.path(SLOT_FILE)) {
+            Some(Value::Object(m)) => m.into_iter().filter_map(|(k, v)| serde_json::from_value(v).ok().map(|a| (k, a))).collect(),
+            _ => BTreeMap::new(),
+        };
         s
     }
 
@@ -161,6 +169,24 @@ impl BindStore {
             .map(|(w, seq)| (w.clone(), Value::from(seq.clone())))
             .collect();
         self.save(ORDER_FILE, Value::Object(m));
+    }
+
+    pub fn save_slot_accounts(&self) {
+        let m: Map<String, Value> =
+            self.slot_accounts.iter().filter_map(|(s, a)| serde_json::to_value(a).ok().map(|v| (s.clone(), v))).collect();
+        self.save(SLOT_FILE, Value::Object(m));
+    }
+
+    /// Den Eintrag eines Slots setzen (`None` = entfernen) und speichern, wenn sich etwas
+    /// geändert hat.
+    pub fn set_slot_account(&mut self, slot: &str, entry: Option<SlotAccount>) {
+        let changed = match entry {
+            Some(e) => self.slot_accounts.insert(slot.to_string(), e.clone()) != Some(e),
+            None => self.slot_accounts.remove(slot).is_some(),
+        };
+        if changed {
+            self.save_slot_accounts();
+        }
     }
 
     pub fn save_win_order(&self) {

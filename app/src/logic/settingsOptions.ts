@@ -62,6 +62,15 @@ export function edgeOptions(lang: Lang): Option[] {
   ];
 }
 
+/** Selbst-Update an oder aus. */
+export function updateOptions(lang: Lang): Option[] {
+  const de = lang !== "en";
+  return [
+    { value: "on", label: de ? "Automatisch" : "Automatic" },
+    { value: "off", label: de ? "Aus" : "Off" },
+  ];
+}
+
 /** Hell/Dunkel: wie Windows, fest hell, fest dunkel oder Windows nach dem Sonnenstand. */
 export function appearanceOptions(lang: Lang): Option[] {
   const de = lang !== "en";
@@ -69,24 +78,15 @@ export function appearanceOptions(lang: Lang): Option[] {
     { value: "system", label: "System" },
     { value: "light", label: de ? "Hell" : "Light" },
     { value: "dark", label: de ? "Dunkel" : "Dark" },
-    { value: "sun", label: de ? "Sonnenstand" : "Sunrise/sunset" },
+    { value: "sun", label: de ? "Sonne" : "Sun" },
   ];
 }
 
-/** Ein Schalter als zwei Segmente (Schalter selbst gibt es im Fenster nicht mehr). */
 /** Wo neue Agenten laufen: Windows (PowerShell) oder WSL. */
 export function agentEnvOptions(): Option[] {
   return [
     { value: "windows", label: "Windows" },
     { value: "wsl", label: "WSL" },
-  ];
-}
-
-export function onOffOptions(lang: Lang): Option[] {
-  const de = lang !== "en";
-  return [
-    { value: "on", label: de ? "An" : "On" },
-    { value: "off", label: de ? "Aus" : "Off" },
   ];
 }
 

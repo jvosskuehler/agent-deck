@@ -316,3 +316,34 @@ fn the_digest_keeps_every_typed_message_the_latest_answers_and_the_recent_tool_c
     let tight = briefing::build_digest(&records, 80);
     assert_eq!(tight.lines().collect::<Vec<_>>(), ["User: Reparier den Login", "…", "Tools: Edit login.rs", "User: Danke, bitte committen"]);
 }
+
+#[test]
+fn a_failed_run_rests_the_session_twice_as_long_each_time_and_at_most_an_hour() {
+    let projects = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    write_transcript(projects.path(), "C:/r", "s1", &[("user", "Baue das Deck neu"), ("assistant", "ok")]);
+    let plan = |now: f64| plan_summary(projects.path(), cache.path(), "s1", Some("C:/r"), "german", now, SummaryGates::default());
+    let fail = |output: Option<&str>, now: f64| finish_summary(cache.path(), "s1", output, 0, "german", now, None);
+    assert!(matches!(plan(1000.0), SummaryPlan::Generate { .. }));
+
+    fail(None, 1000.0);
+    assert_eq!(plan(1059.0), SummaryPlan::Cached(None), "auch ohne alten Wert wird gewartet");
+    assert!(matches!(plan(1060.0), SummaryPlan::Generate { .. }));
+    fail(Some("Es geht ums Deck."), 1060.0);
+    assert_eq!(plan(1179.0), SummaryPlan::Cached(None), "eine Antwort im falschen Format zählt wie ein Fehlschlag");
+    assert!(matches!(plan(1180.0), SummaryPlan::Generate { .. }));
+    for _ in 0..20 {
+        fail(None, 2000.0);
+    }
+    assert_eq!(plan(5599.0), SummaryPlan::Cached(None));
+    assert!(matches!(plan(5600.0), SummaryPlan::Generate { .. }));
+
+    // Ein gelungener Lauf räumt auf: der nächste Fehlschlag wartet wieder nur kurz.
+    let answer = "Ziel: Deck neu bauen\nStand: Noch nichts.\nWartet auf dich: nichts\nNächster Schritt: Agent baut.";
+    assert!(finish_summary(cache.path(), "s1", Some(answer), 0, "german", 6000.0, None).is_some());
+    let english = |now: f64| plan_summary(projects.path(), cache.path(), "s1", Some("C:/r"), "english", now, SummaryGates::default());
+    assert!(matches!(english(6001.0), SummaryPlan::Generate { .. }));
+    finish_summary(cache.path(), "s1", None, 0, "english", 6001.0, None);
+    assert!(matches!(english(6060.0), SummaryPlan::Cached(Some(_))));
+    assert!(matches!(english(6061.0), SummaryPlan::Generate { .. }));
+}

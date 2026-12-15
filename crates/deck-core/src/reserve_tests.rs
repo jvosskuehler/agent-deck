@@ -3,11 +3,11 @@ use serde_json::json;
 use super::*;
 
 fn recipe(model: &str) -> Recipe {
-    Recipe { win: "B".into(), folder: r"C:\Repos".into(), argv: vec!["--model".into(), model.into()], scheme: None, wsl: None }
+    Recipe { win: "B".into(), folder: r"C:\Repos".into(), argv: vec!["--model".into(), model.into()], scheme: None, wsl: None, account: None }
 }
 
 fn reserve(since: f64, ready: bool) -> Reserve {
-    Reserve { slot: "B9".into(), recipe: recipe("opus"), since, ready }
+    Reserve { slot: "B9".into(), recipe: recipe("opus"), since, ready, spoiled: false }
 }
 
 fn sit<'a>(want: Option<&'a Recipe>, current: Option<&'a Reserve>) -> Situation<'a> {
@@ -44,17 +44,31 @@ fn no_reserve_is_opened_when_none_is_wanted_or_after_a_failure() {
 }
 
 #[test]
-fn a_reserve_with_other_settings_is_retired_at_once() {
-    let cur = reserve(990.0, true);
+fn a_reserve_with_other_settings_is_retired_once_claude_has_started() {
     let want = recipe("fable");
+    let young = reserve(1000.0 - CLAUDE_BOOT_S + 1.0, true);
+    assert_eq!(decide(&sit(Some(&want), Some(&young))), Step::Keep, "Claude startet noch");
+    assert_eq!(decide(&sit(None, Some(&young))), Step::Keep);
+    let cur = reserve(1000.0 - CLAUDE_BOOT_S, true);
     let busy = Situation { idle_s: 0.0, ..sit(Some(&want), Some(&cur)) };
     assert_eq!(decide(&busy), Step::Retire("Einstellungen geändert"));
     assert_eq!(decide(&sit(None, Some(&cur))), Step::Retire("abgeschaltet"));
 }
 
 #[test]
+fn a_spoiled_reserve_is_retired_once_claude_has_started_never_as_left_over() {
+    let want = recipe("opus");
+    let young = Reserve { spoiled: true, ..reserve(1000.0 - CLAUDE_BOOT_S + 1.0, false) };
+    let after_restart = Situation { spawning: false, ..sit(Some(&want), Some(&young)) };
+    assert_eq!(decide(&after_restart), Step::Keep);
+    let started = Reserve { spoiled: true, ..reserve(1000.0 - CLAUDE_BOOT_S, false) };
+    assert_eq!(decide(&Situation { spawning: false, ..sit(Some(&want), Some(&started)) }), Step::Retire(SPOILED));
+    assert!(!fits(Some(&started), &want));
+}
+
+#[test]
 fn a_reserve_for_another_environment_does_not_fit() {
-    let cur = reserve(990.0, true);
+    let cur = reserve(970.0, true);
     let mut in_wsl = recipe("opus");
     in_wsl.wsl = Some("Ubuntu".into());
     assert_eq!(decide(&sit(Some(&in_wsl), Some(&cur))), Step::Retire("Einstellungen geändert"));

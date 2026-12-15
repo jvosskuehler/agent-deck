@@ -19,16 +19,6 @@ pub const JIRA_PROJECT_KEY: &str = "";
 pub const MODE_CYCLE: [&str; 4] = ["manual", "accept", "plan", "auto"];
 /// Modus, in dem ein frischer Chat startet.
 pub const MODE_START: &str = "manual";
-/// Startmodus für NEU per ＋ angelegte Agenten, einmalig nach dem ersten Hook-Event
-/// angefahren. Nur mit dem Schalter `auto_permission_mode` (neue Installationen: aus).
-pub const NEW_AGENT_MODE: &str = "auto";
-/// Sekunden nach dem ersten Hook warten, bevor getippt wird: der SessionStart-Hook
-/// feuert, bevor die TUI Shift+Tab sicher annimmt.
-pub const AUTO_READY_GRACE: f64 = 1.5;
-/// So oft nachtreiben, wenn ein Hook zeigt, dass der Modus kurz vor dem Ziel hängt.
-pub const AUTO_MAX_TRIES: u32 = 3;
-/// Sekunden, die auf den ersten Hook eines neuen Agenten gewartet wird.
-pub const PENDING_AUTO_TTL: f64 = 300.0;
 
 /// Abfrage-Takt der Nutzung in Sekunden (Untergrenze 30); schont das enge Rate-Limit.
 pub const USAGE_POLL_SECONDS: u32 = 120;
@@ -52,10 +42,9 @@ pub const TICKET_AUTODETECT_ON_CARD: bool = true;
 pub const JUMP_HOTKEY: &str = "ctrl+<";
 
 /// Alle nach vorn (`front.rs`): Strg+Shift+< liegt auf denselben Tasten wie die
-/// Sprung-Taste (ohne Shift einer, mit Shift alle), F20 ist der gedrückte Drehregler am
-/// Makropad. Nicht Strg+Alt+<: das ist auf der deutschen Tastatur AltGr+< und tippt den
+/// Sprung-Taste (ohne Shift einer, mit Shift alle). Nicht Strg+Alt+<: das ist auf der deutschen Tastatur AltGr+< und tippt den
 /// senkrechten Strich. Überschreibbar per `front_hotkeys` (Text oder Liste), leer = aus.
-pub const FRONT_HOTKEYS: [&str; 2] = ["ctrl+shift+<", "f20"];
+pub const FRONT_HOTKEYS: [&str; 1] = ["ctrl+shift+<"];
 
 /// Fenster-Buchstaben, bewusst mit Reserve: ist keiner mehr frei, erscheint ein neues
 /// Fenster still nicht im Deck.
@@ -65,18 +54,6 @@ pub const WINDOWS: [&str; 15] = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J
 pub const POLL_MS: u64 = 400;
 /// So lange (s) ohne Meldung gilt „denkt“ als eingeschlafen (idle).
 pub const STALE_S: f64 = 900.0;
-/// So lange (s) darf ein worktree-Marker ohne lebenden Agenten verwaisen, bevor der
-/// worktree abgeräumt wird (Puffer gegen kurze Terminal-Listen-Aussetzer).
-pub const WT_ORPHAN_GRACE_S: f64 = 20.0;
-/// So oft (s) werden die `<repo>.wt`-Ordner direkt auf der Platte abgesucht.
-pub const WT_DISK_SWEEP_INTERVAL_S: f64 = 60.0;
-/// So lange (s) muss ein `.wt`-worktree ununterbrochen ohne Agenten gesehen werden,
-/// bevor er fällt (bei 60 s Takt: zwei unabhängige Sichtungen).
-pub const WT_DISK_ORPHAN_GRACE_S: f64 = 90.0;
-
-/// Fenster „Glow einstellen“ (`glow.rs`): G wie Glow. Strg+Alt ist auf der deutschen
-/// Tastatur AltGr, AltGr+G tippt aber nichts. Überschreibbar per `glow_hotkey`, leer = aus.
-pub const GLOW_HOTKEY: &str = "ctrl+alt+g";
 
 /// Neuer Agent (`actions.rs`, `create_agent_here`): N wie neu, wie das ＋ im Deck.
 /// AltGr+N tippt auf der deutschen Tastatur nichts. Überschreibbar per `new_agent_hotkey`,
@@ -87,4 +64,22 @@ pub const NEW_AGENT_HOTKEY: &str = "ctrl+alt+n";
 /// seinen Monitor, nochmal = zurück an seinen Platz. AltGr+F tippt auf der deutschen
 /// Tastatur nichts. Überschreibbar per `fullscreen_hotkey`, leer = aus.
 pub const FULLSCREEN_HOTKEY: &str = "ctrl+alt+f";
+
+/// Kostenfenster (`cost_window.rs` in der App): klappt die Tokenkosten je Ticket mitten
+/// auf dem Monitor unter dem Zeiger auf, auch ohne freie Kachel; nochmal = wieder weg.
+/// AltGr+D tippt auf der deutschen Tastatur nichts. Überschreibbar per `costs_hotkey`,
+/// leer = aus.
+pub const COSTS_HOTKEY: &str = "ctrl+alt+d";
+
+/// Zuletzt geschlossenen Chat wieder öffnen (`closed_chats.rs`), wie im Browser. Gilt nur,
+/// solange ein Agentenfenster oder das Deck vorn ist; überall sonst bleibt die Taste beim
+/// Programm vorn. Überschreibbar per `reopen_closed_hotkey`, leer = aus.
+pub const REOPEN_CLOSED_HOTKEY: &str = "ctrl+shift+t";
+
+/// Standby-Ablage (`standby.rs`): den Agenten vorn nach links (Langläufer) bzw. rechts
+/// (Brachliegend) weglegen, und den zuletzt Weggelegten zurückholen. Überschreibbar per
+/// `standby_left_hotkey`, `standby_right_hotkey`, `standby_back_hotkey`, leer = aus.
+pub const STANDBY_LEFT_HOTKEY: &str = "ctrl+alt+left";
+pub const STANDBY_RIGHT_HOTKEY: &str = "ctrl+alt+right";
+pub const STANDBY_BACK_HOTKEY: &str = "ctrl+alt+up";
 

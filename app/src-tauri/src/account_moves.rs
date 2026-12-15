@@ -1,0 +1,275 @@
+//! Einen Agenten auf ein anderes Konto umziehen: sein Fenster geht im selben Slot unter
+//! dem Zielkonto neu auf und setzt die Session mit `claude --resume` fort. Wann das sein
+//! darf, rechnet `deck_core::account_rules`; das Fenster öffnet `WtHost::restart_agent`.
+//!
+//! Was dabei erhalten bleibt und warum:
+//! * **Der Slot** und damit alles, was an seinem Namen hängt (Ticket, Effort, gezogene
+//!   Reihenfolge, `refs.json`, worktree-Marker): der Umzug ruft weder `close_agent` noch
+//!   `forget_slot`.
+//! * **Die Zustandsdatei** (`Deck::drop_inherited` und `AccountsState::carry`): die neue
+//!   Shell ist jünger als die letzte Meldung, die Datei gälte sonst als die des Vorgängers
+//!   und würde gelöscht. Nach einem Fortsetzen meldet aber kein Hook die Session neu.
+//! * **Der Platz auf dem Bildschirm**: das neue Fenster geht an der Stelle des alten auf,
+//!   der Block wird in seiner alten Reihenfolge gelegt, und die Kachel bleibt solange an
+//!   ihrem Platz ([`Move::screen`]).
+//! * **Kein Absturz**: der Tod der alten Shell gilt als vom Deck gewollt
+//!   (`wt_restart.rs`), `crash_resume` fasst den Slot nicht an.
+//!
+//! Ein Agent ohne Gespräch (frisch, nie etwas gefragt) hat nichts fortzusetzen und startet
+//! schlicht neu; seine alte Zustandsdatei verfällt dann wie bei jedem neuen Agenten.
+//!
+//! Wartet ein Umzug, steht der Grund einmal im Protokoll (`deck_core::account_wait`); von
+//! Hand geht er auch mitten in einer Antwort (`account_menu.rs`, „Jetzt wechseln“), auf
+//! demselben Weg. Scheitert das Fortsetzen (claude endet sofort), steht die Shell unter
+//! dem Zielkonto am Prompt, der Eintrag stimmt also; [`Deck::check_landed`] sagt es einmal.
+
+use deck_core::account_rules::{after_limit_prompt, after_move, agent_account, move_undone, resumable_session};
+use deck_core::account_wait::{MoveWait, waited_text};
+use deck_core::accounts::{self, Account, SlotAccount};
+use deck_core::agent_flags::flags;
+use deck_core::api_stop::{TAIL_BYTES, ended_at_limit, read_tail};
+use deck_core::claude::summary_cache::transcript_path;
+use deck_core::crash_resume::{LAUNCH_WAIT_S, MAX_TRIES};
+use deck_core::field::text;
+use deck_core::view::DeckView;
+
+use crate::applog::note;
+use crate::deck::Deck;
+use crate::wt_host::Restart;
+
+/// Ein Umzug, dessen neues Fenster sich noch nicht gemeldet hat.
+#[derive(Debug, Clone)]
+pub struct Move {
+    pub slot: String,
+    pub from: String,
+    /// Zielkonto; der Eintrag in `slot_account.json` nennt es schon.
+    pub to: String,
+    /// Wann zuletzt gestartet (Unix-Sekunden).
+    since: f64,
+    tries: u32,
+    cwd: Option<String>,
+    args: String,
+    /// Anstoß zum Weitermachen, wenn die letzte Antwort am Limit endete.
+    prompt: Option<&'static str>,
+    /// Der Eintrag vor dem Umzug: gilt wieder, wenn die alte Shell sich nicht beenden ließ.
+    before: Option<SlotAccount>,
+    /// Lage der Fenster des Blocks beim Start: so bleibt die Kachel an ihrem Platz, bis
+    /// das neue Fenster da ist.
+    pub screen: (Vec<Vec<String>>, u32),
+}
+
+/// Ein Umzug, dessen neue Shell lebt: gleich wird nachgesehen, ob claude darin läuft.
+#[derive(Debug, Clone)]
+pub struct Landed {
+    pub slot: String,
+    to: String,
+    at: f64,
+}
+
+/// Ließ sich ein Agent nicht beenden, so lange (s) kein neuer Versuch.
+const RETRY_FAILED_S: f64 = 60.0;
+/// So lange (s) nach dem Start der neuen Shell hat ein claude, das nicht fortsetzen kann,
+/// längst aufgegeben; eines, das läuft, steht dann als Kindprozess da.
+pub const LANDED_CHECK_S: f64 = 8.0;
+
+fn short(sid: &str) -> &str {
+    sid.get(..8).unwrap_or(sid)
+}
+
+impl Deck {
+    /// Je Takt, nach dem Bauen der Ansicht (sie sagt, wessen Antwort zu Ende ist):
+    /// höchstens einen neuen Umzug beginnen. Jeder kostet einen Vorhang und einen Start von
+    /// Claude Code.
+    pub fn drive_moves(&mut self, view: &DeckView, now: f64) {
+        // Beim Herunterfahren schließt Windows die Fenster; ein Umzug öffnete eins neu.
+        if !self.accounts_enabled() || self.session_ending() {
+            return;
+        }
+        let list = self.account_list();
+        if !accounts::several(&list) {
+            return;
+        }
+        let default = self.default_account(&list);
+        let held = self.held_for_resume();
+        let shown = &self.shown_slots;
+        self.acc.waits.keep(|slot| shown.iter().any(|s| s == slot));
+        self.acc.settle.keep(|slot| shown.iter().any(|s| s == slot));
+        for tile in view.blocks.iter().flat_map(|b| b.tiles.iter()) {
+            let slot = tile.slot.as_str();
+            // Beim Schließen ist der Eintrag des Slots schon vergessen, die Kachel aber noch
+            // einen Takt da: ohne das zöge der Agent „vom Hauptkonto“ um und käme zurück.
+            if self.wt.is_closing(slot) {
+                continue;
+            }
+            let a = agent_account(self.store.slot_accounts.get(slot), &default, &list);
+            if !a.moving() {
+                self.acc.settle.forget(slot);
+                self.acc.blocked.remove(slot);
+                self.acc.retry_after.remove(slot);
+                self.acc.waits.clear(slot, now);
+                continue;
+            }
+            let busy = self.acc.moves.iter().any(|m| m.slot == slot) || held.iter().any(|h| h == slot);
+            let paused = self.acc.retry_after.get(slot).is_some_and(|t| now < *t);
+            // Auch während er wartet: hielt das Ziel so lange, ist die Frist dann schon um.
+            let settled = self.acc.settle.settled(slot, &a.target, now);
+            if busy || paused {
+                continue;
+            }
+            // Das Hauptkonto ist die Einrichtung des Rechners selbst und immer ein Ziel,
+            // auch ohne `.credentials.json` (Anmeldung über einen API-Schlüssel).
+            let signed_out = a.target != accounts::MAIN && !self.acc.status.get(&a.target).is_some_and(|s| s.signed_in);
+            let resting = self.acc.resting.contains(slot);
+            let why = resting.then_some(MoveWait::Resting).or_else(|| signed_out.then_some(MoveWait::SignedOut)).or_else(|| MoveWait::of(tile.status));
+            if let Some(why) = why {
+                if self.acc.waits.note(slot, why, now) {
+                    note(why.line(slot, &accounts::resolve(&list, &a.target).label, &a.target));
+                }
+                continue;
+            }
+            if !settled {
+                continue;
+            }
+            if self.start_move(slot, &a.running, &a.target, &list, now) {
+                break;
+            }
+        }
+    }
+
+    /// Ein Hindernis je Slot einmal protokollieren, nicht in jedem Takt.
+    fn block_once(&mut self, slot: &str, line: String) {
+        if self.acc.blocked.insert(slot.to_string()) {
+            note(line);
+        }
+    }
+
+    /// Den Umzug beginnen. `false` = nicht gestartet (steht einmal im Protokoll).
+    pub(crate) fn start_move(&mut self, slot: &str, from: &str, to: &str, list: &[Account], now: f64) -> bool {
+        let st = self.states.get(slot);
+        let has_content = |path: &str| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
+        let session = resumable_session(st, has_content).or_else(|| self.acc.sessions.get(slot).cloned());
+        let field = |k: &str| st.and_then(|s| text(s.get(k))).map(String::from);
+        let running = self.running_state(slot);
+        let flag = |k: &str| running.as_ref().and_then(|s| text(s.get(k))).map(String::from);
+        let (model, effort, mode) = (flag("model"), flag("effort"), field("mode"));
+        let at_limit = session.is_some() && field("transcript").and_then(|p| read_tail(std::path::Path::new(&p), TAIL_BYTES)).is_some_and(|t| ended_at_limit(&t));
+        let prompt = at_limit.then(|| after_limit_prompt(self.lang));
+        let shell = self.wt.shell_of(slot).map(|(pid, created)| deck_core::restore::Shell { pid, created });
+        let cwd = self.start_dir_of(slot, shell);
+        let copy = session.as_deref().and_then(|sid| self.copy_for_target(slot, sid, field("transcript").as_deref(), cwd.as_deref(), to, list));
+        let session = copy.clone().or(session);
+        let args = match &session {
+            Some(sid) => self.resume_flags(sid, model.as_deref(), effort.as_deref(), mode.as_deref()),
+            None => flags(None, self.chosen_model().as_deref(), self.chosen_effort(), None),
+        };
+        let account = self.launch_account(to, list);
+        let win = Deck::letter(slot);
+        let screen = self.wt.screen_rows(&win);
+        if !self.wt.restart_agent(slot, cwd.as_deref(), &args, prompt, account.as_ref(), from) {
+            self.block_once(slot, format!("Agent {slot}: Umzug auf Konto {to} nicht gestartet (Fenster nicht bereit)"));
+            return false;
+        }
+        self.acc.blocked.remove(slot);
+        self.note_started_in(slot, cwd.as_deref(), &win);
+        let before = self.store.slot_accounts.get(slot).cloned();
+        self.store.set_slot_account(slot, after_move(before.as_ref(), to));
+        let how = match &session {
+            Some(sid) => {
+                self.acc.carry.insert(slot.to_string());
+                self.acc.sessions.insert(slot.to_string(), sid.clone());
+                let nudge = if prompt.is_some() { ", am Limit stehengeblieben: mit Anstoß" } else { "" };
+                let copied = if copy.is_some() { " als eigene Kopie für das Zielkonto" } else { "" };
+                format!("Session {} wird{copied} fortgesetzt{nudge}", short(sid))
+            }
+            None => {
+                self.acc.carry.remove(slot);
+                self.acc.sessions.remove(slot);
+                "noch kein Gespräch, startet frisch".to_string()
+            }
+        };
+        let label = |id: &str| accounts::resolve(list, id).label.clone();
+        let waited = waited_text(self.acc.waits.clear(slot, now));
+        note(format!("Agent {slot}: zieht von {} ({from}) auf {} ({to}) um, {how}{waited}", label(from), label(to)));
+        self.acc.moves.push(Move { slot: slot.into(), from: from.into(), to: to.into(), since: now, tries: 1, cwd, args, prompt, before, screen });
+        true
+    }
+
+    /// Die Session-Id einer Kopie im Besitz des Zielkontos, wenn das Deck sie selbst anlegt
+    /// (`deck_core::claude::session_copy`); `None` = die Session selbst fortsetzen.
+    fn copy_for_target(&self, slot: &str, sid: &str, transcript: Option<&str>, cwd: Option<&str>, to: &str, list: &[Account]) -> Option<String> {
+        let reported = transcript.map(std::path::PathBuf::from).filter(|p| p.file_stem().is_some_and(|s| s == sid) && p.is_file());
+        let transcript = reported.or_else(|| transcript_path(&self.paths.projects_dir, sid, cwd))?;
+        let (_, claude_json) = self.account_files(accounts::resolve(list, to));
+        match deck_services::session_copy::copy_for_account(&transcript, sid, &claude_json) {
+            Ok(copy) => copy,
+            Err(e) => {
+                note(format!("Agent {slot}: Session {} nicht kopiert ({e}), claude fragt beim Fortsetzen selbst nach dem Konto", short(sid)));
+                None
+            }
+        }
+    }
+
+    /// Je Takt, vor dem Bauen der Ansicht. Laufende Umzüge: fertig (neue Shell lebt), gescheitert (alte ließ sich nicht
+    /// beenden: der Eintrag gilt wieder wie vorher) oder überfällig (noch ein Versuch wie
+    /// beim Fortsetzen nach einem Absturz, dann aufgeben). Jeder Ausgang einmal im Protokoll.
+    pub fn settle_moves(&mut self, now: f64) {
+        // Endete das vorige Deck, bevor es die alte Shell beendete, nannte der Eintrag schon
+        // das Ziel; er läuft aber noch unter dem alten Konto.
+        for (slot, from) in self.wt.drain_undone_restarts() {
+            let entry = move_undone(self.store.slot_accounts.get(&slot), &from);
+            self.store.set_slot_account(&slot, entry);
+        }
+        self.check_landed(now);
+        for mut m in std::mem::take(&mut self.acc.moves) {
+            match self.wt.restart_state(&m.slot) {
+                Restart::Done => {
+                    self.wt.finish_restart(&m.slot);
+                    self.acc.landed.push(Landed { slot: m.slot, to: m.to, at: now });
+                }
+                Restart::Failed => {
+                    self.wt.finish_restart(&m.slot);
+                    self.acc.carry.remove(&m.slot);
+                    self.store.set_slot_account(&m.slot, m.before.clone());
+                    self.acc.retry_after.insert(m.slot.clone(), now + RETRY_FAILED_S);
+                    let line = format!("Agent {}: Umzug auf Konto {} gescheitert, er ließ sich nicht beenden und läuft weiter unter {}", m.slot, m.to, m.from);
+                    self.block_once(&m.slot, line);
+                }
+                Restart::Running | Restart::None if now - m.since < LAUNCH_WAIT_S || self.session_ending() => self.acc.moves.push(m),
+                Restart::Running | Restart::None if m.tries < MAX_TRIES => {
+                    let list = self.account_list();
+                    let account = self.launch_account(&m.to, &list);
+                    let started = self.wt.resume_agent(&Deck::letter(&m.slot), &m.slot, m.cwd.as_deref(), &m.args, m.prompt, account.as_ref());
+                    note(format!("Agent {}: nach dem Umzug kein Fenster, {}", m.slot, if started.is_some() { "zweiter Versuch" } else { "zweiter Versuch nicht gestartet" }));
+                    m.tries += 1;
+                    m.since = now;
+                    self.acc.moves.push(m);
+                }
+                Restart::Running | Restart::None => {
+                    self.wt.finish_restart(&m.slot);
+                    self.acc.carry.remove(&m.slot);
+                    note(format!("Agent {}: nach dem Umzug auf Konto {} kam auch beim {}. Versuch kein Fenster, aufgegeben", m.slot, m.to, m.tries));
+                }
+            }
+        }
+    }
+
+    /// Je Takt: lief das Fortsetzen unter dem Zielkonto an? Ein claude, das nicht fortsetzen
+    /// kann (Konto dort nicht zugelassen, Session nicht gefunden), endet sofort und lässt
+    /// die Shell am Prompt stehen. Das Deck ändert daran nichts, sagt es aber einmal.
+    pub fn check_landed(&mut self, now: f64) {
+        for l in std::mem::take(&mut self.acc.landed) {
+            if now - l.at < LANDED_CHECK_S {
+                self.acc.landed.push(l);
+            } else if self.wt.shell_has_child(&l.slot) == Some(false) {
+                self.acc.failed_resumes += 1;
+                note(format!("Agent {}: nach dem Umzug auf Konto {} läuft in seinem Fenster kein claude, das Fortsetzen ist gescheitert (der Grund steht im Fenster)", l.slot, l.to));
+            }
+        }
+    }
+
+    /// Die Fensterlage eines Blocks, solange einer seiner Agenten umzieht: die vom Beginn
+    /// des Umzugs, damit seine Kachel nicht für zwei Sekunden ans Ende springt.
+    pub fn screen_during_move(&self, win: &str) -> Option<(Vec<Vec<String>>, u32)> {
+        self.acc.moves.iter().find(|m| Deck::letter(&m.slot) == win).map(|m| m.screen.clone())
+    }
+}

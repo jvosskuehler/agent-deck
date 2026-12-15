@@ -10,7 +10,7 @@ Einzelheiten. Wer ein Feld ändert, ändert beide Seiten und diese Datei.
 Feldnamen snake_case, `ts` Unix-Sekunden als Float. Immer atomar schreiben (`.tmp` +
 ersetzen, kompaktes UTF-8-JSON über serde), nie mit Sperre lesen. Gelesen wird tolerant:
 ein Feld mit falschem Typ gilt als fehlend (`deck_core::field`), kein Hook scheitert
-daran. Ebenso `<slot>.live.json`, `.ticket`, `.worktree`, `.wtpid`.
+daran. Ebenso `<slot>.live.json`, `.ticket`, `.worktree`, `.wtpid`, `.restart`.
 
 `transcript` ist der Pfad des Transcripts aus dem Hook-Eingang, als
 Windows-Pfad. Das Deck braucht ihn für eine Rückfrage, die ohne Hook endet: lehnt man
@@ -22,6 +22,19 @@ Datei bleibt, wie der Hook sie schrieb, bis zur nächsten Meldung.
 `waiting` melden zwei Hooks: `PermissionRequest` sofort, wenn Claude Code fragen will,
 `Notification` (`permission_prompt`) rund 6 s später; Rückfragen ohne Berechtigung
 (MCP-Eingaben) kommen nur über `Notification`.
+
+`stop_error`: die Antwort scheiterte an der API (Limit erreicht, Anmeldung, Serverfehler).
+Claude Code ruft dann nicht `Stop` auf, sondern `StopFailure`; `deck-report` schreibt
+`done` und die Fehlerart aus dem Hook-Eingang (`rate_limit`, `server_error` …, sonst
+`unknown`). Das Feld gilt nur für diese Meldung, die nächste trägt es nicht fort. Die
+Kachel ist dann ungelesen wie nach jeder Antwort und nennt den Grund („Limit erreicht“
+bzw. „API-Fehler“). Agenten, die den Hook noch nicht kennen (vor dem Update gestartet,
+ältere Fassung von Claude Code), blieben auf `thinking`: für sie liest das Deck das Ende
+des Transcripts (`deck_core::api_stop`, höchstens 256 KB) und zeigt `done` mit
+`stop_error`, wenn der letzte Eintrag des Gesprächs im Hauptverlauf eine Fehlermeldung
+der API ist (`"type":"assistant"`, `"isApiErrorMessage":true`, `error`) und ihr
+`timestamp` nicht vor dem `ts` der letzten Meldung liegt. Auch das nur in der Anzeige; ein
+Blick auf den Agenten schreibt wie sonst `idle` in die Datei.
 
 Laufzeitdateien der App (Bindungen, Reihenfolge, Einstellungen, Tickets, WT-Hosts,
 `orphans.json`, `ui-alive.json`, `heartbeat.json` …) liegen in
@@ -84,20 +97,188 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 | `repos_root` | Pfad | fehlt | `terminal_home`, sonst `~/Repos`, wenn es ihn gibt | Heimat-Block, Ticket-Prompt; ohne brauchbaren Ordner (fehlt, kein Unterordner mit `.git`) kein Heimat-Block, das Einstellungsfenster geht beim Start auf |
 | `terminal_home` | Pfad | – | wird nach `repos_root` kopiert | alter Name, nur noch Rückfall; „Ändern…“ nimmt ihn heraus |
 | `model` | Text | fehlt | `opus[1m]` | `--model` neuer Agenten; fehlt = Claude Codes eigene Wahl |
-| `auto_permission_mode` | bool | `false` | `true` | neue Agenten per Shift+Tab in Auto |
-| `auto_compact` | bool | `true` | `true` | `/compact` vor Ablauf des Prompt-Caches |
-| `appearance` | Text | fehlt = `system` | `sun` | Hell/Dunkel (`deck_core::appearance`): `system` Deck und Agenten folgen Windows; `light`/`dark` nur Deck und Agenten fest (Webviews per `AppHandle::set_theme`, Rahmen und Glow per `deck_win::theme::force`, neue Agenten mit `--colorScheme papier-ebenen` bzw. `papier-ebenen-nacht`; offene Agentenfenster wechseln erst beim nächsten Start); `sun` das Deck schaltet Windows selbst bei Sonnenauf- und -untergang (`deck_services::sun_switch`). Unbekannt = `system` |
+| `appearance` | Text | fehlt = `system` | `sun` | Hell/Dunkel (`deck_core::appearance`): `system` Deck und Agenten folgen Windows; `light`/`dark` nur Deck und Agenten fest (Webviews per `AppHandle::set_theme`, Fensterränder per `deck_win::theme::force`, neue Agenten mit `--colorScheme papier-ebenen` bzw. `papier-ebenen-nacht`; offene Agentenfenster wechseln erst beim nächsten Start); `sun` das Deck schaltet Windows selbst bei Sonnenauf- und -untergang (`deck_services::sun_switch`). Unbekannt = `system` |
 | `agent_env` | Text | Installer: `wsl` | fehlt = `windows` | Wo neue Agenten laufen (`deck_core::wsl::AgentEnv`): `windows` (PowerShell, `wt_agent.ps1`) oder `wsl` (`deck-wsl.exe`, `wt_agent.sh`). `repos_root` ist dann ein Linux-Pfad. Ein Wechsel gilt ab dem nächsten Start des Decks |
 | `wsl_distro` | Text | Installer | – | Distro der Agenten; ohne sie gilt `windows` |
 | `wsl_home`, `wsl_mount_root` | Text | Installer | – | `$HOME` und Einhängepunkt der Laufwerke (`/mnt/`) in der Distro; fehlen sie, fragt das Deck beim Start die Distro (`agent_env.rs`) und trägt sie ein |
+| `accounts` | Liste | fehlt | – | Weitere Claude-Konten, je `{id, label, dir}` (unten, „Konten“). Das Hauptkonto steht nicht darin; ein Eintrag mit der Id `main` trägt nur dessen Namen |
+| `default_account` | Text | fehlt = `main` | – | Konto neuer Agenten und Ziel aller nicht festgelegten. Unbekannte Id = `main`. Ist es voll, setzt das Deck selbst ein freies |
 
 Dazu wie bisher ohne Version: `dock_edge`, `dock_along`, `panel_pos`, `panel_zoom`, die
-Tastenkürzel (`jump_hotkey` …), `glow`, `group_shadow`, `frame_season`.
+Tastenkürzel (`jump_hotkey` …), `middle_scroll` (`false` = kein Scrollen mit der mittleren
+Maustaste), `auto_update` (`false` = kein Selbst-Update). Frühere Schlüssel (`glow`, `border`, `group_shadow`, `frame_season`) liest
+diese Fassung nicht mehr; sie bleiben unberührt in der Datei.
+
+Ebenfalls ohne Version und ohne Migration, die Tasten der Standby-Ablage (Vorgaben in
+`deck_core::config`). Das Deck liest sie nur beim Start:
+
+| Schlüssel | Art | fehlt = | Wirkung |
+|---|---|---|---|
+| `standby_left_hotkey` | Text | `ctrl+alt+left` | Agent vorn nach links weglegen (Langläufer); leer = aus |
+| `standby_right_hotkey` | Text | `ctrl+alt+right` | Agent vorn nach rechts weglegen (Brachliegend); leer = aus |
+| `standby_back_hotkey` | Text | `ctrl+alt+up` | Den zuletzt Weggelegten zurückholen, als letzte Kachel seines Blocks; leer = aus |
 
 Schlüssel, die diese Ausgabe nicht kennt (etwa die einer Erweiterung, `extension.rs`),
 bleiben in der Datei stehen und werden nie angefasst; so verliert niemand Einstellungen,
-der zwischen Ausgaben wechselt. Der Ort für den Sonnenstand ist keine Einstellung, er
-kommt aus der Zeitzone von Windows (`docs/BETRIEB.md`, „Hell/Dunkel“).
+der zwischen Ausgaben wechselt. Das gilt auch für die Schalter, die es bis 09.12.2026 gab
+(`auto_permission_mode`, `auto_compact`, `restore_chats`, `standby_shelf`,
+`account_limit_action`): sie bleiben stehen und werden nicht mehr gelesen. Der Ort für
+den Sonnenstand ist keine Einstellung, er kommt aus der Zeitzone von Windows
+(`docs/BETRIEB.md`, „Hell/Dunkel“).
+
+`standby_stats.jsonl` (App-Ordner): eine Zeile je Rückkehr aus der Ablage mit `ts`, `slot`,
+`side`, `lain_s` (Liegezeit in Sekunden) und `cache` (Cache-Stand der Kachel in dem
+Moment). Nur zum Auswerten, das Deck liest sie nie.
+
+## `standby.json`: die Standby-Ablage
+
+Liegt im App-Ordner neben `wt_hosts.json`. Nur die App schreibt sie (`deck_core::standby::Parked`,
+`app/src-tauri/src/standby.rs`), bei jedem Weglegen, Zurückholen und beim ersten Blick auf
+eine Karte; die Hooks kennen sie nicht. Fehlt sie oder ist sie unlesbar, liegt nichts in
+der Ablage.
+
+| Feld | Inhalt |
+|---|---|
+| `left` | Slots am linken Rand (Langläufer), nach Nummer sortiert (`A3` vor `B7` vor `A10`) |
+| `right` | Slots am rechten Rand (Brachliegende), ebenso sortiert. Steht ein Slot auf beiden Seiten, gilt links |
+| `since` | je Slot die Unix-Sekunden des Weglegens; Umlegen auf die andere Seite ändert sie nicht |
+| `seen` | Slots, deren „fertig“ oder „Rückfrage“ schon angesehen wurde (Zeiger auf der Marke): ihre Marke blinkt nicht mehr. Erneutes Weglegen nimmt den Slot heraus |
+
+Wer in `left` oder `right` steht, dessen Fenster ist versteckt, und der Host kachelt ihn
+nicht (`WtHost::set_parked`), auch nicht, solange das Fenster für Vorschau oder Ziehen
+kurz gezeigt ist. Ein Slot ohne lebenden Agenten fliegt im Betrieb von selbst heraus.
+
+## `restore.json`: Abbild der offenen Chats
+
+Liegt im App-Ordner. Nur die App schreibt sie (`deck_core::restore`, `app/src-tauri/src/restore.rs`),
+atomar und nur, wenn sich etwas geändert hat; die Hooks kennen sie nicht. Unlesbar oder
+andere `version`: leer, ein einzelner kaputter Chat fällt allein heraus.
+
+| Feld | Inhalt |
+|---|---|
+| `version` | heute `1` |
+| `session` | `{boot, logon}`: Start von Windows und Anmeldung der Sitzung (Unix-Sekunden, `deck_win::session`; `logon` 0 = nicht zu sagen) |
+| `frozen_at` | Sitzungsende gemeldet (`WM_QUERYENDSESSION`): ab da wird nichts mehr ausgetragen. Fehlt = läuft |
+| `chats` | je Chat: `slot`, `session_id` (leer = ohne Gespräch, geht frisch auf), `cwd` (der Ordner, in dem die Session startete, nicht der zuletzt gemeldete: `deck_core::start_dir`), `block`, `pos` (Platz im Block), `side` (`left`/`right` = in der Ablage), `account` (wie in `slot_account.json`), `effort`, `mode`, `env` (`windows`/`wsl`), `status` (nur `working` = lief oder wartete auf eine Freigabe, `idle` = ruhte; der genaue Status wechselt bei jedem Werkzeugaufruf und schriebe die Datei laufend neu. Ältere Abbilder mit genauem Status werden weiter gelesen), `shell` (`{pid, created}` wie in `.wtpid`), `closed_at` (per Fensterkreuz geschlossen), `restoring` (wird gerade wiederhergestellt), `kept` (starb ohne den Nutzer: bleibt bis zum nächsten Start, `deck_core::restore::after_end`) |
+
+Beim Start entscheidet `deck_core::restore_plan::decide` je Chat:
+
+1. Seine Shell lebt: nichts zu tun (nur das Deck wurde neu gestartet).
+2. Wiederhergestellt wird nur nach einem Neustart von Windows: `session` weicht ab (Start
+   um mehr als 120 s oder Anmeldung um mehr als 5 s), oder die Shell ging vor dieser
+   Anmeldung auf, oder `restoring` (das Deck endete mitten im Wiederherstellen). Der
+   Schnellstart von Windows behält die Startzeit, die Anmeldung nicht; darum beides.
+   Starb die Shell in dieser Sitzung, bleibt der Chat zu (das regelt `crash_resume`).
+3. `closed_at` mit `frozen_at`: zu, wenn er mehr als 15 s vor dem Sitzungsende geschlossen
+   wurde (näher dran schloss ihn Windows). Ohne `frozen_at` gilt die Frist (unten).
+4. Andere Umgebung (`agent_env`) oder Block nicht mehr da: zu.
+
+Ausgetragen wird ein Chat, sobald er weder offen noch gehalten ist: über die Kachel
+geschlossen sofort, einzeln über das Fensterkreuz erst nach 45 s (`closed_at`). Fährt
+Windows in dieser Zeit herunter und kam die Meldung nicht an, steht er noch drin und kommt
+zurück. Was zugleich mit anderen, während des Einfrierens oder ohne Nutzer starb, steht bis
+zum nächsten Start drin (`kept`); der nächste Lauf entscheidet darüber und löscht die Marke.
+Die Reserve (`wt_reserve.json`) hat keine Kachel und steht nie im Abbild.
+
+## `closed_chats.json`: zuletzt geschlossene Chats
+
+Liegt im App-Ordner. Nur die App schreibt sie (`deck_core::closed_chats`,
+`app/src-tauri/src/closed_reopen.rs`). Ein Chat mit Gespräch, den der Nutzer über die
+Kachel oder einzeln per Fensterkreuz schließt, kommt mit seinem Eintrag aus dem Abbild
+(`restore.json`, ohne `shell` und `side`, `closed_at` = Zeitpunkt des Schließens) ans Ende
+von `chats`; dieselbe Session steht nur einmal drin, höchstens 20 Einträge. Die Taste
+`reopen_closed_hotkey` (Vorgabe Strg+Shift+T, nur wenn ein Agentenfenster oder das Deck vorn ist) nimmt den letzten heraus und öffnet ihn mit
+`--resume` im alten Block unter altem Namen und Konto; eine schon wieder offene Session
+fällt dabei heraus. Unlesbar oder andere `version` (heute `1`): leer.
+
+## `<slot>.progress`: angesagter Fortschritt
+
+`state\<slot>.progress`, JSON. Der Agent selbst schreibt sie über
+`deck-report progress …` (`deck_hooks::progress`), die App liest sie für Balken und
+Restzeit der Standby-Ablage (`deck_core::standby_progress`: `parse`, `view`). Bewusst
+nicht `.json`: `slot_state::read_all` hielte sie sonst für den Zustand eines Slots.
+`slot_state::clear_state` löscht sie mit der Zustandsdatei.
+
+| Feld | Inhalt |
+|---|---|
+| `started` | Unix-Sekunden, als der Plan angesagt wurde |
+| `updated` | Unix-Sekunden der letzten Änderung |
+| `steps` | höchstens 12 Schritte: `name` (höchstens 60 Zeichen), `weight` (erwarteter Zeitanteil, > 0), `done`, `done_at` (Unix-Sekunden oder `null`) |
+| `current` | Index (ab 0) des Schritts, den der Agent als aktuell genannt hat, sonst `null`: dann gilt der erste offene |
+
+| Aufruf | Wirkung |
+|---|---|
+| `deck-report progress plan "<Name>:<Gewicht>" …` | neuer Plan, alle Schritte offen; ohne Gewicht zählt ein Schritt 1 |
+| `deck-report progress done <Nummer oder Name> …` | Schritte abhaken (Nummern ab 1, Name ohne Groß/klein); Unbekanntes wird übergangen |
+| `deck-report progress now <Nummer oder Name>` | aktuellen Schritt nennen |
+| `deck-report progress clear` | Datei löschen |
+
+Jeder Aufruf endet mit Exit 0 und einer Zeile auf stdout; ohne `AGENT_SLOT` wird nichts
+geschrieben, bei unverständlicher Eingabe bleibt die Datei, wie sie ist.
+
+Die Regel dazu bekommt der Agent beim `SessionStart`: liegt die (leere) Datei
+`%LOCALAPPDATA%\claude-agent-deck\standby_rule.on` im App-Ordner (die App legt sie an),
+gibt `deck-report` für einen Deck-Agenten
+`{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "…"}}`
+aus (`deck_hooks::session_rule`), bei jedem anderen Event weiterhin nichts. Der Ordner
+`bin` liegt nicht auf dem PATH der Agenten: die Regel nennt darum den ganzen Pfad des
+Programms, das gerade läuft.
+## Konten: `slot_account.json`, Konto-Ordner, Usage-Cache
+
+Claude Code hält je Konfigurationsordner (`CLAUDE_CONFIG_DIR`, sonst `~/.claude`) genau
+eine Anmeldung. Das Hauptkonto (Id `main`) ist dieser Ordner. Jedes weitere Konto bekommt
+einen eigenen unter `%LOCALAPPDATA%\claude-agent-deck\accounts\<id>` (Ids `a2`, `a3` …,
+nur Kleinbuchstaben und Ziffern), dessen Einträge auf die des Hauptkontos zeigen
+(`deck_services::account_dirs`):
+
+| Eintrag | Im Konto-Ordner |
+|---|---|
+| Ordner `projects hooks scripts skills plugins themes file-history sessions session-env shell-snapshots paste-cache ide jobs downloads backups agents commands todos output-styles` | Junction auf den des Hauptkontos |
+| Dateien `CLAUDE.md settings.json keybindings.json history.jsonl agent-deck-wt.settings.json` | symbolischer Link, ohne Entwicklermodus harter Link, zuletzt Kopie (welche Art, steht im Log) |
+| `.credentials.json` | eigen: die Anmeldung dieses Kontos |
+| `.claude.json` | eigen: einmal aus der des Hauptkontos kopiert, ohne `oauthAccount` |
+| `.agent-deck-account` | Marke: diesen Ordner hat das Deck angelegt; ohne sie löscht es nichts |
+| alles andere (`policy-limits.json`, `statsig`, `cache`, `telemetry` …) | eigen, von Claude Code je Konto angelegt |
+
+Verknüpft wird nach dieser festen Liste, nie „alles außer“, und nur, was es im Hauptkonto
+gibt. Nachgepflegt wird beim Start des Decks und vor jedem Start eines Agenten unter dem
+Konto (was später entstanden ist, kommt so nach; Vorhandenes bleibt, wie es ist).
+**Entfernt wird nie durch eine Verknüpfung hindurch:** jede Junction und jeder Link wird
+selbst weggenommen, gelöscht wird nur, was dem Konto gehört.
+
+`slot_account.json` (App-Ordner, nur die App schreibt): `{"<slot>": {"account": "<id>",
+"pinned": true|false, "pin_to": "<id>"}}`. `account` ist das Konto, unter dem der
+claude-Prozess des Agenten gestartet wurde. `pinned` heißt festgelegt (folgt dem Standard
+nicht); `pin_to` steht nur, solange der Umzug auf das festgelegte Konto noch aussteht.
+Kein Eintrag = `main`, nicht festgelegt. Der Eintrag entsteht beim Anlegen des Agenten,
+übersteht Absturz-Fortsetzen und Umzug und verschwindet beim Schließen. In der
+Zustandsdatei des Hooks kann das nicht stehen: der Hook baut sie bei jeder Meldung neu.
+
+`state\<slot>.restart` (nur die App, atomar): `{"launched": false|true, "old_pid": <pid>,
+"old_account": "<id>"}`, solange ein Umzug läuft (`WtHost::restart_agent`); `launched`
+wird wahr, sobald das neue Fenster gestartet ist. Weg, sobald die neue Shell lebt, der
+Umzug scheitert oder der Agent geschlossen wird. Lebt beim Start des nächsten Decks noch
+die alte Shell (`old_pid`), fand der Umzug nie statt: der Eintrag in `slot_account.json`
+nennt dann wieder `old_account` (eine Festlegung bleibt), und der Umzug beginnt von vorn.
+Findet ein frisch gestartetes Deck die Marke und keine lebende Shell,
+war das alte Deck mitten im Umzug zu Ende: der Agent gilt dann nicht als „beim Start
+tot“, `crash_resume` öffnet ihn nach der üblichen Wartezeit unter dem Konto aus
+`slot_account.json` (dem Ziel) wieder, auch wenn gerade jemand am Rechner sitzt. War das
+Fenster schon gestartet, wartet es erst auf dessen Shell (sonst stünde die Session
+doppelt offen). Wird ein Agent mitten im Umzug geschlossen, startet kein neues Fenster
+mehr, und eine schon gestartete Shell wird beendet, sobald sie sich meldet.
+
+Das Startskript bekommt das Konto in der Spec (`deck_core::wt_spec`): `config_dir` (nur
+für ein weiteres Konto, wird `CLAUDE_CONFIG_DIR`) und `account` (der Name, wird
+`AGENT_DECK_ACCOUNT`, nur wenn es mehr als ein Konto gibt). `deck-statusline` hängt den
+Namen an die zweite Zeile (`…  ·  Privat`). Das Rezept der Reserve (`wt_reserve.json`,
+`recipe.account`) trägt dasselbe, damit eine Reserve eines anderen Kontos nie übergeben wird.
+
+Usage je Konto: das Hauptkonto wie bisher (`%LOCALAPPDATA%\claude-usage\usage.json`,
+Mutex `claude_usage_poller_v1`, geteilt mit dem Tray-Poller, Token von Claude Desktop
+beigemischt). Jedes weitere angemeldete Konto hat `…\claude-usage\accounts\<id>\usage.json`
+(samt eigenem `poller.log`) und den Mutex `claude_usage_poller_v1_<id>`, Tokens nur aus
+seinem Ordner (`deck_services::usage::per_account`). Format und Backoff sind dieselben.
 
 ## Chat-Titel: `summaries\<session>.json`, `areas.json`
 
@@ -110,9 +291,22 @@ Titel, die Kopfzeile zeigt beide schon.
 
 Die Statuszeile (`deck-statusline`) liest `title` und trägt ihn als `session_name` in
 `<slot>.live.json` ein, solange Claude Code keinen eigenen Namen meldet (`/rename` geht
-vor). So kommt er in die Kopfzeile und auf die Kachel. An Claude Code geht er bewusst
-nicht (`hookSpecificOutput.sessionTitle`): ein Sessionname steht dort oben rechts im
-Eingabefeld.
+vor). So kommt er in die Kopfzeile und auf die Kachel.
+
+Für `/resume` hängt das Deck ihn als `{"type":"ai-title","aiTitle":…,"sessionId":…}` an das
+Transcript eines geschlossenen Chats (`deck_services::resume_title`, alle 30 s). Geschlossen
+heißt: keine Datei in `~\.claude\sessions\` nennt die Session. Nicht als `sessionTitle` über
+einen Hook, das wäre ein `custom-title` und stünde oben rechts im Eingabefeld. Ein laufendes
+Claude Code schreibt seinen eigenen `ai-title` laufend neu ans Ende, beim Fortsetzen liest es
+den letzten ein. Steht im Transcript ein `custom-title` (`/rename`, Abzweigung), schreibt das
+Deck nichts.
+
+Scheitert ein Lauf (kein `claude`, Limit erreicht, Zeitlimit, Antwort ohne Lagebild), zählt die
+App das in `try_fails` und merkt den Zeitpunkt in `try_ts`. Bis zum nächsten Versuch ruht die
+Session doppelt so lange wie zuvor, höchstens eine Stunde; ein gelungener Lauf setzt
+`try_fails` auf 0, ebenso ein Wechsel des Kontos, unter dem das Deck fragt (die Pause galt
+dem alten). Ohne diese Pause startete das Deck bei erreichtem Limit alle paar Sekunden
+einen neuen `claude`-Prozess.
 
 `summaries\areas.json`: Bereich → zuletzt benutzt (Unix-Sekunden). Das Modell bekommt die
 Bereiche der letzten 30 Tage, damit derselbe Bereich gleich heißt; es darf neue bilden.
@@ -136,11 +330,34 @@ in die Windows-Programme reicht:
 | `AGENT_DECK_STATE` | Zustandsordner (Windows-Pfad); die Hooks nehmen ihn vor `LOCALAPPDATA` |
 | `AGENT_DECK_CLAUDE_DIR` | setzt `wt_agent.sh` mit `/p` (WSL übersetzt ihn in `\\wsl.localhost\…`): Claudes Ordner in der Distro, für die Sprache der Statuszeile |
 
+Nur unter Windows (`wt_agent.ps1`): `AGENT_DECK_ACCOUNT`, der Name des Kontos für die
+Statuszeile (oben, „Konten“). In WSL gibt es nur das Hauptkonto.
+
 Der worktree-Marker `<slot>.worktree` enthält bei WSL-Agenten einen Linux-Pfad; das Deck
-rechnet ihn beim Lesen um (`Deck::read_files`, `WorktreeSweeper`). Der Ticket-Prompt nennt
+rechnet ihn beim Lesen um (`Deck::read_files`). Der Ticket-Prompt nennt
 dem Agenten den Marker unter `/mnt/c/…` und den Heimat-Block mit seinem Linux-Pfad.
 Ein `gitdir:` mit Linux-Pfad (worktree von git in WSL) liest `git_head` über
 `deck_core::wsl::beside`.
+
+## `worktrees.json`: Ticket-worktrees freier Slots
+
+Schreibt das Deck (atomar), wenn ein Slot mit `<slot>.worktree` frei wird (Agent zu,
+neues Ticket): je worktree `{"path", "distro", "git_path", "released_at", "next_look",
+"looks", "kept_because"}`. `path` ist der Windows-Pfad, `git_path` bei Agenten in WSL
+der Linux-Pfad für git in der Distro `distro`. Der Aufräum-Thread
+(`deck_services::worktree_cleanup`) sieht jeden nach 20 s an, dann mit wachsender Pause
+(5 Minuten bis 1 Stunde), und entfernt ihn erst, wenn die Regeln aus
+`deck_core::worktree_cleanup` alle erfüllt sind (CLAUDE.md, Vertrag 5). Ein Eintrag fällt
+weg, wenn der worktree entfernt ist, sein Ordner fehlt oder er 30 Tage nicht gemergt wurde.
+
+## Selbst-Update: `update.json`, `update\<tag>\`, `update.log`
+
+`deck_services::updater` lädt Paket und `install.ps1` des neuesten Releases nach
+`update\<tag>\` (vorher wird `update\` geleert) und prüft die Größe gegen die Angabe von
+GitHub. Vor dem Start des Installers schreibt es `update.json` (atomar):
+`{"tag", "tries", "last_try"}`. Der Installer schreibt seine Ausgabe nach `update.log`.
+Startet danach ein Deck mit genau dieser Version, löscht es `update.json` und `update\`;
+sonst bleibt der Eintrag und bremst den nächsten Versuch (`deck_core::update::may_try`).
 
 ## `<slot>.wtpid` und die Herkunftsmarke
 
@@ -155,7 +372,8 @@ Prozessbaums nimmt `wsl.exe` mit.
 Werten. Jeder Nachkomme erbt sie, auch wenn das Zwischenglied sofort endet (Claudes
 Werkzeug-Shell mit `Start-Process npm run dev`).
 
-„Läuft noch ohne Fenster“ ordnet über die Eltern-Kette zu und, wo die gerissen ist, über
+Das Beenden der Prozesse geschlossener Chats (30 s nach dem Ende der Shell, wenn im selben
+Slot keine neue Shell läuft) ordnet über die Eltern-Kette zu und, wo die gerissen ist, über
 die Marke in der Umgebung des Prozesses (`deck_core::orphans::marker`, gelesen von
 `deck_win::proc_env`, je Prozess einmal, nur für Prozesse jünger als die älteste bekannte
 Shell). Das Deck nimmt die Marke beim Start aus seiner eigenen Umgebung, damit nichts,

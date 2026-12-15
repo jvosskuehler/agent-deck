@@ -35,8 +35,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use deck_core::i18n::Lang;
-use deck_core::orphans::{Key, ProcDetails, ProcRow, parse_row_id, row_id};
+use deck_core::orphans::{END_AFTER_S, Key, ProcDetails, ProcRow, kill_order, roots};
 use deck_services::orphans::{OrphanWatch, ProcSource, Win32Source, read_shells};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -274,7 +273,7 @@ fn orphans_of_a_closed_agent_shell_are_found_and_killed_and_nothing_else_is_touc
         let k = keys[n];
         println!("({n}) PID {}: Marke {:?}", k.0, src.real.marker(k.0, k.1));
     }
-    assert!(watch.rows(now(), Lang::German).is_empty(), "Fenster offen: keine Waisen");
+    assert!(roots(&watch.tracker()).is_empty(), "Fenster offen: keine Waisen");
     let shell_key = watch.tracker().live_shells().first().copied().expect("Shell aus der .wtpid erkannt");
     assert_eq!(shell_pid, shell_key.0, "pwsh selbst ist die Shell der .wtpid");
     *src.allowed.lock().unwrap() = keys.values().copied().collect();
@@ -289,31 +288,28 @@ fn orphans_of_a_closed_agent_shell_are_found_and_killed_and_nothing_else_is_touc
     assert!(woke_ms < 1500, "Ende der Shell sofort bemerkt ({woke_ms} ms)");
     scan();
 
-    let rows = watch.rows(now(), Lang::German);
-    println!("Zeilen nach dem Schließen:");
-    for r in &rows {
-        println!("  {:<9} {:<6} {:<36} {}  [{}]", r.port_text, r.program, r.command, r.origin, r.id);
-    }
-    let row_of = |k: Key| rows.iter().find(|r| parse_row_id(&r.id) == Some(k));
+    let tracker = watch.tracker();
+    let found = roots(&tracker);
+    let target_of = |k: Key| found.iter().find_map(|r| kill_order(&tracker, *r).filter(|o| o.contains(&k)).map(|_| *r));
     let expected = ["a", "grand", "c", "d", "grand2", "sim", "e", "f"];
     for name in expected {
-        let r = row_of(keys[name]).unwrap_or_else(|| panic!("({name}) fehlt in den Waisen"));
-        assert!(r.origin.starts_with(&format!("{SLOT} · ")), "{}", r.origin);
+        let root = target_of(keys[name]).unwrap_or_else(|| panic!("({name}) fehlt in den Waisen"));
+        let shell = tracker.get(root).and_then(|t| tracker.shell(t.shell_key())).expect("Shell der Wurzel");
+        assert_eq!(shell.slot, SLOT);
     }
-    for name in ["a", "e", "f"] {
-        assert_eq!(row_of(keys[name]).unwrap().ports, vec![ports[name]], "({name}) mit Port");
-    }
-    assert_eq!(row_of(keys["c"]).unwrap().port_text, "kein Port");
-    assert!(row_of(keys["u"]).is_none(), "fremder node steht nicht in der Liste");
+    assert!(target_of(keys["u"]).is_none(), "fremder node ist kein Ziel");
     assert!(watch.tracker().tracked().all(|t| t.key() != keys["u"]), "fremder node wird nicht einmal gemerkt");
-    let blind = watch_blind.rows(now(), Lang::German);
-    let blind_found: Vec<&str> = ["e", "f"].into_iter().filter(|n| blind.iter().any(|r| parse_row_id(&r.id) == Some(keys[n]))).collect();
+    let blind = watch_blind.tracker();
+    let blind_found: Vec<&str> =
+        ["e", "f"].into_iter().filter(|n| roots(&blind).iter().any(|r| kill_order(&blind, *r).is_some_and(|o| o.contains(&keys[n])))).collect();
     println!("Ohne Marke (nur Eltern-Kette) erkannt von (e), (f): {blind_found:?}");
     assert!(blind_found.is_empty(), "ohne Marke findet die Eltern-Kette (e) und (f) nicht; sonst prüft der Test nichts");
 
-    // Beenden über den Weg der Oberfläche, Zeile für Zeile.
-    for name in expected {
-        watch.kill(&row_id(keys[name]), now(), Lang::German).unwrap_or_else(|e| panic!("({name}) nicht beendet: {e}"));
+    // Beenden wie im Betrieb: nach der Wartezeit von selbst.
+    assert!(watch.end_abandoned(now()).is_empty(), "vor der Wartezeit bleibt alles stehen");
+    for e in watch.end_abandoned(now() + END_AFTER_S) {
+        println!("  {} {} PIDs {:?} Ports {:?}: {:?}", e.slot, e.program, e.pids, e.ports, e.result);
+        assert_eq!(e.result, Ok(()), "{} nicht beendet", e.program);
     }
     for name in expected {
         let (pid, start) = keys[name];
@@ -327,7 +323,7 @@ fn orphans_of_a_closed_agent_shell_are_found_and_killed_and_nothing_else_is_touc
     assert!(src.violations.lock().unwrap().is_empty(), "nur Testprozesse beendet: {:?}", src.violations.lock().unwrap());
     assert!(src_blind.terminated.lock().unwrap().is_empty());
     scan();
-    let left: Vec<String> = watch.rows(now(), Lang::German).iter().map(|r| r.id.clone()).collect();
+    let left = roots(&watch.tracker());
     println!("Nach dem Beenden übrig: {left:?}");
     assert!(left.is_empty(), "nichts bleibt übrig");
 

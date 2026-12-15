@@ -4,9 +4,12 @@
 //
 // Startwerte über die Adresse: ?lang=en, ?edge=left, ?phase=closed, ?mode=bypassPermissions,
 // ?still=1 (keine Zustandswechsel, für Screenshots), ?blocks=3 (dritter Block), ?zoom=0.8,
-// ?orphans=0 (keine Prozesse ohne Fenster), ?orphanError=1 (eine Zeile mit Fehler vom
-// letzten Beenden), ?rows=4,1&cols=4 (Fensterreihen des Heimat-Blocks und Fenster je
-// Monitorreihe), ?blocks=1 (nur der Heimat-Block).
+// ?rows=4,1&cols=4 (Fensterreihen des Heimat-Blocks und Fenster je
+// Monitorreihe), ?blocks=1 (nur der Heimat-Block), ?standby=left (Szene der Standby-Ablage
+// unter #/standby: rest, grip, left, right, drag, drop; `mockStandby.ts`), ?accounts=1 (nur
+// ein Konto: das Panel bleibt wie ohne Konten), ?full=1 (Limit des Standardkontos erreicht),
+// ?popup=1 (Kostenfenster unter #/costs wie per Kostentaste aufgeklappt, `mockCosts.ts`).
+// Die Konten und ihre Befehle stehen in `mockAccounts.ts`.
 // Playwright steuert über window.__deckMock. Befehle einer Erweiterung bedient, was sie
 // mit `registerMockCommands` angemeldet hat (`extensions.ts`); ihre Ereignisse sendet sie
 // über `window.__deckMock.emit`.
@@ -14,19 +17,24 @@
 import type { DeckView } from "../../bindings/DeckView";
 import type { DockView } from "../../bindings/DockView";
 import type { SettingsView } from "../../bindings/SettingsView";
+import type { StandbyView } from "../../bindings/StandbyView";
 import type { Status } from "../../bindings/Status";
 import type { TileView } from "../../bindings/TileView";
 import { langFromSetting, type Lang } from "../../logic/i18n";
 import type { Backend, CommandName, Commands, EventName, EventPayloads, ScreenRect, Unlisten } from "../contract";
-import type { OrphanView } from "../../bindings/OrphanView";
 import { mockCommand } from "../../extensions";
-import { freshSettings, initialBlocks, initialGlow, initialSettings, orphans as mockOrphans, statusText, SUMMARIES, urgentOf, usage } from "./mockData";
+import { mockCosts } from "./mockCosts";
+import { standbyScene, standbyView, type StandbyScene } from "./mockStandby";
+import { createMockAccounts } from "./mockAccounts";
+import { freshSettings, initialBlocks, initialSettings, statusText, SUMMARIES, urgentOf } from "./mockData";
 
 type Handler = (payload: unknown) => void;
 
 interface MockControl {
   setDock(dock: Partial<DockView>): void;
   setStatus(slot: string, status: Status): void;
+  /** Standby-Ablage: eine Szene beim Namen oder ein ganz eigener Stand. */
+  setStandby(next: StandbyScene | StandbyView): void;
   emit<E extends EventName>(event: E, payload: EventPayloads[E]): void;
   /** Ereignis einer Erweiterung (nicht im Vertrag). */
   emitAny(event: string, payload: unknown): void;
@@ -62,7 +70,7 @@ export function createMockBackend(): Backend {
   if (params.get("lang") === "en") settings.language = "english";
   if (params.get("mode")) settings.mode = params.get("mode")!;
   if (params.get("edge")) settings.dockEdge = params.get("edge")!;
-  // `?fresh=1`: eine neue Installation (kein Repos-Ordner, Automatik aus).
+  // `?fresh=1`: eine neue Installation (kein Repos-Ordner).
   if (params.get("fresh") === "1") Object.assign(settings, freshSettings());
   // `?appearance=sun`: Hell/Dunkel vorgewählt (system, light, dark, sun).
   if (params.get("appearance")) settings.appearance = params.get("appearance")!;
@@ -72,17 +80,20 @@ export function createMockBackend(): Backend {
   const blocks = initialBlocks(lang, now() - 600, params.get("blocks") === "3", homeRows, Number(params.get("cols") ?? 3), params.get("blocks") === "1");
   let dock: DockView = { edge: settings.dockEdge, phase: params.get("phase") ?? "open", zoom: Number(params.get("zoom") ?? 1) };
 
-  let orphans: OrphanView[] = params.get("orphans") === "0" ? [] : mockOrphans(lang, params.get("orphanError") === "1");
-  const view = (): DeckView => ({ blocks, usage: usage(lang), urgent: urgentOf(blocks), lang, orphans });
-  // Beenden wie im echten Deck: erst „beendet…“, dann verschwindet die Zeile.
-  const killOrphans = (ids: string[]) => {
-    orphans = orphans.map((o) => (ids.includes(o.id) ? { ...o, busy: true, error: null } : o));
-    pushView();
-    window.setTimeout(() => {
-      orphans = orphans.filter((o) => !ids.includes(o.id));
-      pushView();
-    }, 700);
-  };
+  const accounts = createMockAccounts({
+    single: params.get("accounts") === "1",
+    full: params.get("full") === "1",
+    lang: () => lang,
+    blocks,
+    pushView: () => pushView(),
+    pushSettings: () => emit("deck://settings", settingsNow()),
+  });
+  const view = (): DeckView => ({
+    blocks, usage: accounts.usage(), urgent: urgentOf(blocks), lang,
+    accounts: accounts.views(), accountNotice: accounts.notice(),
+  });
+  /** Die Einstellungen samt Kontenliste, wie Rust sie schickt. */
+  const settingsNow = (): SettingsView => ({ ...settings, accounts: accounts.settingsViews() });
 
   const emitAny = (event: string, payload: unknown) => {
     handlers.get(event)?.forEach((h) => h(structuredClone(payload)));
@@ -102,24 +113,37 @@ export function createMockBackend(): Backend {
     const t = findTile(slot);
     if (!t || t.status === status) return;
     t.status = status;
-    t.statusLabel = statusText(status, lang);
     t.statusChangedAt = now();
+    // Statustext und Konto: eine zu Ende gegangene Antwort gibt einen wartenden Umzug frei.
+    accounts.sync();
     pushView();
   };
 
-  const relabel = () => {
-    for (const b of blocks) for (const t of b.tiles) t.statusLabel = statusText(t.status, lang);
-  };
+  const relabel = () => accounts.sync();
 
-  let glow = initialGlow();
-  const glowView = () => ({ glow, night: params.get("night") === "1", lang });
+  let scene = standbyScene(params.get("standby"));
+  // Ein von außen gesetzter Stand gilt, bis wieder eine Szene gewählt wird.
+  let standbyOverride: StandbyView | null = null;
+  const standby = (): StandbyView =>
+    standbyOverride ?? standbyView(scene, lang, { width: window.innerWidth, height: window.innerHeight });
+  const pushStandby = () => emit("deck://standby", standby());
+  // Die Lagen der Szenen hängen an der Fenstergröße des Browsers.
+  window.addEventListener("resize", pushStandby);
+
   let nextSlotNo = 6;
   let tipSlot: string | null = null;
+  // Kontenliste der Leiste: im Browser eine Überlagerung (DevAccountList.tsx), auf und zu wie in Rust.
+  let accountListOpen = false;
+  const setAccountList = (open: boolean) => {
+    if (accountListOpen === open) return;
+    accountListOpen = open;
+    emit("deck://account-list", open);
+  };
   let summaryTimer = 0;
   const commands: { [K in CommandName]: (args: Commands[K]["args"]) => Commands[K]["ret"] } = {
     get_view: () => view(),
     get_dock: () => ({ ...dock }),
-    get_settings: () => ({ ...settings }),
+    get_settings: () => settingsNow(),
     panel_content_size: (a) => {
       control.contentSize = { width: a.width, height: a.height };
     },
@@ -132,6 +156,7 @@ export function createMockBackend(): Backend {
     },
     close_slot: ({ slot }) => {
       for (const b of blocks) b.tiles = b.tiles.filter((t) => t.slot !== slot);
+      accounts.forget(slot);
       pushView();
     },
     create_agent: ({ letter }) => {
@@ -141,8 +166,11 @@ export function createMockBackend(): Backend {
       b.tiles.push({
         slot, status: "thinking", statusLabel: statusText("thinking", lang), model: "Opus 5.5", effort: "xhigh",
         mode: "auto", title: lang === "en" ? "New session" : "Neue Sitzung",
-        ticket: null, pr: null, cache: null, selected: false, statusChangedAt: now(),
+        ticket: null, pr: null, cache: null, selected: false, statusChangedAt: now(), account: null,
       });
+      // Ein neuer Agent startet unter dem Standardkonto.
+      accounts.forget(slot);
+      accounts.sync();
       pushView();
     },
     show_tile_menu: ({ slot }) => console.info("[mock] Kontextmenü für", slot),
@@ -183,25 +211,36 @@ export function createMockBackend(): Backend {
       const ext = mockCommand(`set_setting:${key}`);
       if (ext) {
         ext({ value, settings });
-        emit("deck://settings", { ...settings });
-        return { ...settings };
+        emit("deck://settings", settingsNow());
+        return settingsNow();
       }
       (settings as Record<string, unknown>)[key] = value;
       if (key === "language") {
         lang = langFromSetting(String(value));
         relabel();
-        const keep = new Set(orphans.map((o) => o.id));
-        orphans = mockOrphans(lang, params.get("orphanError") === "1").filter((o) => keep.has(o.id));
         pushView();
+        pushStandby();
       }
       if (key === "reposRoot") settings.reposState = String(value) === "" ? "unset" : "ok";
       if (key === "dockEdge") {
         dock = { ...dock, edge: String(value) };
         emit("deck://dock", { ...dock });
       }
-      emit("deck://settings", { ...settings });
-      return { ...settings };
+      emit("deck://settings", settingsNow());
+      return settingsNow();
     },
+    set_default_account: ({ id }) => accounts.setDefault(id),
+    set_agent_account: ({ slot, id }) => accounts.setAgent(slot, id),
+    move_agent_now: ({ slot }) => accounts.moveNow(slot),
+    add_account: () => accounts.add(),
+    sign_in_account: ({ id }) => accounts.signIn(id),
+    rename_account: ({ id, label }) => accounts.rename(id, label),
+    remove_account: ({ id }) => accounts.remove(id),
+    account_list_toggle: () => setAccountList(!accountListOpen),
+    // Im Browser steht die Liste immer unter dem Panel, die Einzelheiten rechts daneben.
+    account_list_size: () => ({ above: false, tipLeft: false }),
+    account_list_ready: () => emit("deck://overlay-shown", "accounts"),
+    account_list_close: () => setAccountList(false),
     restart_panel: () => console.info("[mock] Panel neu starten"),
     pick_folder: ({ start }) => {
       console.info("[mock] Ordner-Dialog ab", start);
@@ -211,20 +250,19 @@ export function createMockBackend(): Backend {
     panel_hold: () => undefined,
     panel_drag: ({ mode }) => console.info("[mock] Panel ziehen", mode),
     focus_block: ({ letter }) => console.info("[mock] Fenster nach vorn", letter),
-    tooltip_content_size: () => undefined,
+    tooltip_content_size: () => {
+      if (tipSlot) emit("deck://overlay-shown", "tooltip");
+    },
     dialog_content_size: () => undefined,
     get_ticket: () => ({ slot: "B3", current: "", lang }),
     submit_ticket: ({ ticket }) => console.info("[mock] Ticket", ticket),
-    kill_orphan: ({ id }) => killOrphans([id]),
-    kill_all_orphans: () => killOrphans(orphans.map((o) => o.id)),
+    get_standby: () => standby(),
+    standby_grab: ({ slot, origin }) => console.info("[mock] Standby greifen", slot, origin),
     ui_pong: () => undefined,
-    get_glow: () => glowView(),
-    set_glow: (a) => {
-      glow = a.glow;
-      return glowView();
-    },
-    open_glow: () => console.info("[mock] Glow einstellen öffnen"),
     open_keys: () => console.info("[mock] Tastenkürzel öffnen"),
+    get_costs: () => mockCosts(Math.floor(Date.now() / 1000)),
+    get_costs_popup: () => params.get("popup") === "1",
+    close_costs_popup: () => emit("deck://costs-popup", false),
   };
 
   function originOf(slot: string): string[] {
@@ -241,6 +279,15 @@ export function createMockBackend(): Backend {
       emit("deck://dock", { ...dock });
     },
     setStatus,
+    setStandby: (next) => {
+      if (typeof next === "string") {
+        scene = standbyScene(next);
+        standbyOverride = null;
+      } else {
+        standbyOverride = next;
+      }
+      pushStandby();
+    },
     emit,
     emitAny,
     contentSize: null,

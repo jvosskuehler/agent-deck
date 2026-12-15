@@ -1,0 +1,76 @@
+{
+  "name": "burst",
+  "load": 0,
+  "clicks": [
+    {
+      "letter": "A",
+      "t": 2297.6,
+      "utc": 639321642105963149,
+      "slot": "A1",
+      "ready_ms": 1418.0
+    },
+    {
+      "letter": "A",
+      "t": 2699.1,
+      "utc": 639321642109978495,
+      "slot": "A2",
+      "ready_ms": 1798.0
+    },
+    {
+      "letter": "A",
+      "t": 3109.9,
+      "utc": 639321642114086313,
+      "slot": "A3",
+      "ready_ms": 2491.0
+    },
+    {
+      "letter": "A",
+      "t": 3563.1,
+      "utc": 639321642118618036,
+      "slot": "A4",
+      "ready_ms": 3448.0
+    },
+    {
+      "letter": "A",
+      "t": 3970.8,
+      "utc": 639321642122695529,
+      "slot": "A5",
+      "ready_ms": 3924.0
+    }
+  ],
+  "expect": {
+    "A": [
+      "A1",
+      "A2",
+      "A3",
+      "A4",
+      "A5"
+    ]
+  },
+  "settled": true,
+  "titles": [
+    "A2",
+    "A5",
+    "A4",
+    "A1",
+    "A3"
+  ],
+  "before": {
+    "deck_cpu_ms": 3012062.0,
+    "deck_ws_mb": 453.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 2972391.0,
+    "deck_exe_ws_mb": 49.0,
+    "agent_cpu_ms": 4297.0,
+    "agent_procs": 4
+  },
+  "after": {
+    "deck_cpu_ms": 3031156.0,
+    "deck_ws_mb": 481.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 2990906.0,
+    "deck_exe_ws_mb": 62.0,
+    "agent_cpu_ms": 25906.0,
+    "agent_procs": 14
+  }
+}

@@ -1,7 +1,7 @@
 //! Restlaufzeit des Prompt-Caches und automatisches Compact (Python
 //! `test_domain_prompt_cache.py`, Teil Regel von `test_ui_auto_compact.py`).
 
-use deck_core::auto_compact::{CompactMemo, LIVE_STALE_S, due, enabled};
+use deck_core::auto_compact::{CompactMemo, LIVE_STALE_S, due};
 use deck_core::config::STALE_S;
 use deck_core::prompt_cache::*;
 use deck_core::slot_state::SlotState;
@@ -127,12 +127,4 @@ fn the_memo_sends_once_per_cache_state() {
     assert!(memo.already("A1", NOW + 120.0));
     assert!(!memo.already("A1", NOW + 3720.0), "neuer Stand: wieder");
     assert!(!memo.already("B1", NOW + 120.0));
-}
-
-#[test]
-fn the_switch_is_on_unless_turned_off() {
-    // Neue Installation: an (Jorrits Wahl vom 17.11.2026, `deck_settings::Switch::default_on`).
-    assert!(enabled(&obj(json!({}))));
-    assert!(enabled(&obj(json!({"auto_compact": true}))));
-    assert!(!enabled(&obj(json!({"auto_compact": false}))));
 }

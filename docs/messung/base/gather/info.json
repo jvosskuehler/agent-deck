@@ -1,0 +1,22 @@
+{
+  "name": "gather",
+  "load": 0,
+  "before": {
+    "deck_cpu_ms": 2183547.0,
+    "deck_ws_mb": 306.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 2155844.0,
+    "deck_exe_ws_mb": 35.0,
+    "agent_cpu_ms": 51469.0,
+    "agent_procs": 10
+  },
+  "after": {
+    "deck_cpu_ms": 2184234.0,
+    "deck_ws_mb": 341.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 2156375.0,
+    "deck_exe_ws_mb": 61.0,
+    "agent_cpu_ms": 53172.0,
+    "agent_procs": 10
+  }
+}

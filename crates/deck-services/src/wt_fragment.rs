@@ -176,6 +176,7 @@ pub fn remove(path: &Path, m: &mut Installed) -> Report {
             r.push(Grade::Ok, format!("Windows-Terminal-Fragment entfernt: {}", path.display()));
             // Der Ordner gehört nur uns; ist er leer, geht er mit.
             if let Some(dir) = path.parent() {
+                let _ = std::fs::remove_file(dir.join(crate::wt_sharp::FILE));
                 let _ = std::fs::remove_dir(dir);
             }
         }

@@ -1,9 +1,8 @@
-//! Das Fenster für den Gruppenschatten (`deck_core::group_shadow`): ein durchklickbares,
-//! nie aktives Fenster, das direkt HINTER dem untersten Agentenfenster einer Gruppe liegt
-//! und dort ein fertiges Bild mit Deckung je Pixel zeigt (`UpdateLayeredWindow`).
+//! Ein durchklickbares, nie aktives Fenster, das ein fertiges Bild mit Deckung je Pixel
+//! zeigt (`UpdateLayeredWindow`): Schatten des Panels, Ankerzeichen beim Mittelklick-Scrollen.
 //!
-//! Wie der Fokus-Rahmen ein rohes Win32-Fenster ([`crate::frame_window`]) und an den
-//! Thread gebunden, der es anlegt; dessen Schleife ruft `pump_messages`.
+//! Ein rohes Win32-Fenster ([`crate::frame_window`]) und an den Thread gebunden, der es
+//! anlegt; dessen Schleife ruft `pump_messages`.
 
 use std::marker::PhantomData;
 
@@ -13,7 +12,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW,
+    DestroyWindow, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW,
     SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WINDOW_EX_STYLE,
 };
 use windows::core::w;
@@ -39,6 +38,12 @@ impl ShadowWindow {
     /// Das Bild `bgra` (vormultipliziert, Zeilen von oben, genau `area` groß) auf die
     /// Fläche `area` legen und das Fenster direkt hinter `below` zeigen.
     pub fn show(&mut self, area: Rect, bgra: &[u8], below: Hwnd) -> Result<()> {
+        self.show_resting(area, area, bgra, below)
+    }
+
+    /// Wie [`ShadowWindow::show`], aber zugeschnitten, als läge es schon auf `rest` (gleich
+    /// groß): für ein Bild, das danach nur noch dorthin gleitet ([`crate::glide`]).
+    pub fn show_resting(&mut self, area: Rect, rest: Rect, bgra: &[u8], below: Hwnd) -> Result<()> {
         guard::check("shadow_window")?;
         let (w, h) = (area.width(), area.height());
         if w <= 0 || h <= 0 || bgra.len() != (w as usize) * (h as usize) * 4 {
@@ -101,9 +106,14 @@ impl ShadowWindow {
         };
         done?;
         // Der Schatten ragt unter dem Terminal hervor; die Taskleiste bleibt frei.
-        clip_to_work_areas(self.hwnd, area);
+        clip_to_work_areas(self.hwnd, rest);
         self.shown = true;
         self.restack(below)
+    }
+
+    /// Wie [`ShadowWindow::show`], aber über allen Fenstern (Ankerzeichen des Scrollens).
+    pub fn show_on_top(&mut self, area: Rect, bgra: &[u8]) -> Result<()> {
+        self.show(area, bgra, Hwnd(HWND_TOPMOST.0 as isize))
     }
 
     /// Das gezeigte Bild unverändert nach `area` schieben (gleiche Größe wie beim letzten

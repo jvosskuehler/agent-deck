@@ -1,6 +1,6 @@
 //! Unsere Einträge in Claudes settings.json: eintragen, prüfen, entfernen.
 //!
-//! Warum Code und keine Anleitung: sieben Einträge mit absolutem Pfad sind genau die
+//! Warum Code und keine Anleitung: acht Einträge mit absolutem Pfad sind genau die
 //! Stelle, an der drei Fallen sitzen, die das Projekt schon Stunden gekostet haben. Ein
 //! fehlendes `|| exit 0` blockiert den Agenten (Exit ≠ 0 gilt bei UserPromptSubmit und
 //! PreToolUse als Veto), ein `cmd /c` davor lässt die Kacheln STILL grau, und ein Pfad
@@ -26,7 +26,11 @@ use serde_json::{Map, Value, json};
 /// PermissionRequest (MCP-Eingaben, `agent_needs_input`). `deck-report` gibt nichts aus
 /// und endet mit 0: das ist für Claude Code „keine Entscheidung“, der Dialog kommt wie
 /// sonst.
-pub const HOOKS: [(&str, &str, Option<&str>); 7] = [
+///
+/// StopFailure läuft statt Stop, wenn die Antwort an der API scheitert (Limit erreicht,
+/// Anmeldung, Serverfehler): auch dann ist sie zu Ende. `deck-report` vermerkt die Art des
+/// Fehlers (`stop_error`). Claude Code beachtet bei diesem Hook weder Ausgabe noch Exit-Code.
+pub const HOOKS: [(&str, &str, Option<&str>); 8] = [
     ("SessionStart", "idle", None),
     ("UserPromptSubmit", "thinking", None),
     ("PreToolUse", "running", Some("*")),
@@ -34,6 +38,7 @@ pub const HOOKS: [(&str, &str, Option<&str>); 7] = [
     ("PostToolUse", "thinking", Some("*")),
     ("Notification", "waiting", None),
     ("Stop", "done", None),
+    ("StopFailure", "done", None),
 ];
 
 pub const REPORT_EXE: &str = "deck-report.exe";

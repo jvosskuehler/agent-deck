@@ -2,11 +2,13 @@
 //! der Griff. Gerechnet wird in `deck_core::dock`; hier stehen die Fenster und der Takt.
 //!
 //! Ablauf (docs/IPC.md):
-//! - Aufklappen: Panel-Fenster zeigen (die Oberfläche steht noch auf `closed`), dann
-//!   `deck://dock {phase: open}` (sie gleitet 220 ms herein), dann den Griff verbergen.
-//!   So ist die Kante nie einen Moment leer.
-//! - Einklappen: `phase: closed` (sie gleitet 180 ms hinaus), Griff zeigen, das Panel
-//!   frühestens 200 ms später verbergen. Klappt es vorher wieder auf, bleibt es stehen.
+//! - Aufklappen: Panel-Fenster zeigen (noch ganz weggeschnitten), `deck://dock {phase:
+//!   open}`, `panel_skin` gleitet es 220 ms herein; der Griff liegt unter dem Panel und
+//!   wird erst danach verborgen. So ist die Kante nie einen Moment leer.
+//! - Einklappen: `phase: closed`, Griff unter dem Panel zeigen, es gleitet 180 ms hinaus
+//!   und gibt ihn frei; frühestens 200 ms später wird es verborgen. Klappt es vorher wieder
+//!   auf, gleitet es vom jetzigen Stand zurück.
+//! - Ist „Animationen anzeigen“ in Windows aus, steht es sofort am Ziel.
 //!
 //! Wie in Python liegt das Deck auf dem Hauptmonitor; die Lage entlang der Kante ist
 //! `dock_along` aus `deck_settings.json` (sonst mittig). Frei schwebend (`off`) liegt es,
@@ -17,6 +19,9 @@
 //! nicht auf die Arbeitsfläche passte: lieber alles kleiner als etwas abgeschnitten.
 //! Gezeichnet wird er als Zoom der Webview, die Oberfläche misst weiter ihre natürliche
 //! Größe.
+//!
+//! Form, Rand, Schatten und das Gleiten selbst legt `panel_skin`; solange das Panel zu
+//! sehen ist, legt nur dieser Thread das Panel-Fenster (Lage und Größe).
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -25,12 +30,14 @@ use deck_core::dock::{
     Area, AutoHide, DockAction, Edge, HIDE_AFTER_CLOSE_MS, INSIDE_MARGIN, POLL_MS, Sight, handle_rect, panel_body,
     panel_rect, reveal_zone,
 };
+use deck_core::panel_skin::OPEN_MS;
 use deck_core::zoom::fit_zoom;
 use deck_core::view::DockView;
 use deck_win::effects::Desktop;
 use tauri::{AppHandle, Emitter};
 
 use crate::native;
+use crate::panel_skin::{self, Look};
 use crate::state::{Shared, lock, shared};
 use crate::tooltip;
 use crate::ui_windows::{HANDLE, PANEL, get, raw_hwnd};
@@ -135,6 +142,19 @@ impl DockCtl {
         Placement { rect: panel_rect(self.edge, work, self.along, size, scale, self.free), zoom, scale }
     }
 
+    /// Lage und Aussehen des Panels auf `rect` für `panel_skin`.
+    pub fn look(&self, desktop: &dyn Desktop, p: Placement, rect: Area) -> Look {
+        let skin = deck_core::panel_skin::Skin {
+            size: (rect.width(), rect.height()),
+            edge: self.edge,
+            k: p.scale * p.zoom,
+            light: desktop.light_theme() != Some(false),
+        };
+        let monitors: Vec<Area> = desktop.monitors().iter().map(|m| Area::new(m.rect.left, m.rect.top, m.rect.right, m.rect.bottom)).collect();
+        let motion = deck_core::panel_motion::motion(self.edge, rect, self.area(desktop).0, &monitors);
+        Look { rect, skin, motion }
+    }
+
     /// Hält gerade etwas das Panel offen, weil die Oberfläche zieht?
     fn held_by_drag(&self) -> bool {
         self.drag_hold.is_some_and(|t| t.elapsed() < HOLD_MAX)
@@ -160,11 +180,12 @@ fn apply_zoom(app: &AppHandle, ctl: &mut DockCtl, zoom: f64) {
     emit(app, ctl);
 }
 
-/// Das Panel neu legen: Zoom nachziehen, Fenster an die neue Größe.
+/// Das Panel neu legen: Zoom nachziehen, Fenster an die neue Größe. Sichtbar legt es
+/// `panel_skin` samt Form in einem Zug; verborgen bekommt es die Größe beim Zeigen.
 pub fn relayout(app: &AppHandle, s: &Shared, ctl: &mut DockCtl) -> Placement {
     let p = ctl.place(s.desktop.as_ref());
     apply_zoom(app, ctl, p.zoom);
-    native::move_to(ctl.panel, p.rect);
+    panel_skin::place(ctl.look(s.desktop.as_ref(), p, p.rect));
     p
 }
 
@@ -172,22 +193,41 @@ fn emit(app: &AppHandle, ctl: &DockCtl) {
     let _ = app.emit("deck://dock", ctl.view());
 }
 
-/// Aufklappen: zeigen, melden, Griff weg.
+/// Aufklappen: zeigen, melden, gleiten; den Griff darunter erst danach verbergen.
 fn show_open(app: &AppHandle, s: &Shared, ctl: &mut DockCtl) {
     let p = ctl.place(s.desktop.as_ref());
     apply_zoom(app, ctl, p.zoom);
     ctl.hide_gen += 1;
-    native::show_at(ctl.panel, p.rect);
+    // Ein sichtbares Panel (Einklappen läuft noch) legt allein panel_skin, sonst sprünge es.
+    if !native::is_visible(ctl.panel) {
+        panel_skin::conceal(ctl.panel);
+        native::show_at(ctl.panel, p.rect);
+    }
+    panel_skin::place(ctl.look(s.desktop.as_ref(), p, p.rect));
+    panel_skin::open(deck_win::glide::animations_enabled());
     emit(app, ctl);
-    native::hide(ctl.handle);
+    let (generation, app) = (ctl.hide_gen, app.clone());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(OPEN_MS as u64 + 40));
+        let s = shared(&app);
+        let ctl = lock(&s.dock);
+        if ctl.hide_gen == generation && ctl.open() {
+            native::hide(ctl.handle);
+        }
+    });
 }
 
 /// Einklappen: melden, Griff zeigen, Panel verzögert verbergen.
 fn show_closed(app: &AppHandle, s: &Shared, ctl: &mut DockCtl) {
     let (work, scale) = primary(s.desktop.as_ref());
     emit(app, ctl);
-    native::show_at(ctl.handle, handle_rect(ctl.edge, work, ctl.along, scale));
+    let above = if native::is_visible(ctl.panel) { ctl.panel } else { 0 };
+    native::show_below(ctl.handle, handle_rect(ctl.edge, work, ctl.along, scale), above);
+    let p = ctl.place(s.desktop.as_ref());
+    panel_skin::place(ctl.look(s.desktop.as_ref(), p, p.rect));
+    panel_skin::close(deck_win::glide::animations_enabled());
     tooltip::hide(app);
+    crate::account_list::close(app);
     ctl.hide_gen += 1;
     let (generation, app) = (ctl.hide_gen, app.clone());
     std::thread::spawn(move || {
@@ -208,6 +248,7 @@ pub fn start(app: &AppHandle) {
         let mut ctl = lock(&s.dock);
         ctl.panel = raw_hwnd(app, PANEL);
         ctl.handle = raw_hwnd(app, HANDLE);
+        panel_skin::start(ctl.panel);
         if ctl.edge == Edge::Off {
             ctl.auto = AutoHide::expanded();
             show_open(app, &s, &mut ctl);
@@ -234,11 +275,16 @@ fn pointer_tick(app: &AppHandle) {
     let menu = s.menu_open.load(Ordering::SeqCst);
     let (work, scale) = primary(s.desktop.as_ref());
     let mut ctl = lock(&s.dock);
+    if !ctl.dragging {
+        // Thema oder Skalierung können sich ohne Zutun des Decks ändern.
+        let p = ctl.place(s.desktop.as_ref());
+        panel_skin::place(ctl.look(s.desktop.as_ref(), p, p.rect));
+    }
     if ctl.edge == Edge::Off {
         return;
     }
     // Auch beim Schieben entlang der Kante (`dock_drag`): der Zeiger darf dabei hinaus.
-    let hold = menu || ctl.held_by_drag() || ctl.dragging;
+    let hold = menu || ctl.held_by_drag() || ctl.dragging || crate::account_list::is_open(app);
     let p = ctl.place(s.desktop.as_ref());
     let handle = handle_rect(ctl.edge, work, ctl.along, scale);
     // Der Griff wird nur beim Einklappen gelegt, die Zone hier aber jeden Takt vom

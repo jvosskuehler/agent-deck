@@ -14,10 +14,7 @@ use crate::wt_tiles;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gap {
-    /// Fläche der freien Kachel (physische Pixel): die ganze Kachel samt dem Streifen, in
-    /// dem bei den Agenten der Statusring liegt. Wer sie füllt, malt dort selbst einen Rand
-    /// (`group_shadow::ring_px` breit), sonst schiene im Streifen und in runden Ecken der
-    /// Desktop durch.
+    /// Fläche der freien Kachel (physische Pixel), so groß wie eine Agentenkachel.
     pub rect: Rect,
     /// Das vorderste Agentenfenster des Blocks: wer die Lücke füllt, legt sich direkt
     /// dahinter, also mit den Agenten zusammen vorn oder hinten, nie über ein fremdes Fenster.
@@ -72,11 +69,11 @@ mod tests {
         let d = tiled(5);
         let g = gap(&d, &slots(5)).expect("Lücke");
         let last = d.window_rect(Hwnd(104)).unwrap();
-        let ring = deck_core::group_shadow::ring_px(1.0) as i32;
-        assert_eq!(g.rect.top, last.top - ring, "gleiche Reihe wie das letzte Fenster, samt Ring");
-        assert_eq!(g.rect.left, last.right + ring, "bündig an den Ring des Nachbarn");
-        assert_eq!(g.rect.width(), last.width() + 2 * ring, "so breit wie eine Kachel samt Ring");
-        assert_eq!(g.rect.height(), last.height() + 2 * ring);
+        // Die Agentenfenster reichen eine Zeile höher (`wt_tiles::TOP_SEAM_PX`), die Lücke nicht.
+        assert_eq!(g.rect.top, last.top + wt_tiles::TOP_SEAM_PX, "gleiche Reihe wie das letzte Fenster");
+        assert_eq!(g.rect.left, last.right, "bündig am Nachbarn");
+        assert_eq!(g.rect.width(), last.width(), "so breit wie eine Kachel");
+        assert_eq!(g.rect.height(), last.height() - wt_tiles::TOP_SEAM_PX);
     }
 
     #[test]

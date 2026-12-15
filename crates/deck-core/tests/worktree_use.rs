@@ -11,7 +11,7 @@ use deck_core::ref_sources::{RefEvidence, pick_ticket};
 use deck_core::view::RefSource;
 use serde_json::{Value, json};
 
-const REPOS: &str = r"C:\Users\JorritVoßkühler\Repos";
+const REPOS: &str = r"C:\Users\JörgMüßig\Repos";
 
 /// Eine Antwortzeile mit einem Werkzeugaufruf, wie Claude Code sie schreibt.
 fn call(cwd: &str, name: &str, input: Value) -> Value {
@@ -82,7 +82,7 @@ fn a_command_without_path_counts_for_the_worktree_the_session_is_in() {
 
 #[test]
 fn git_bash_home_and_legacy_paths_are_understood() {
-    let r = [bash("ls /c/Users/JorritVoßkühler/Repos/wt/4009-client/src"), bash("cat ~/Repos/wt/4009-client/package.json"),
+    let r = [bash("ls /c/Users/JörgMüßig/Repos/wt/4009-client/src"), bash("cat ~/Repos/wt/4009-client/package.json"),
         read(&format!(r"{REPOS}\wt\4009-client\README.md"))];
     assert_eq!(found(&r), Some((format!(r"{REPOS}\wt\4009-client"), 0, 3)));
     let legacy = [edit(&format!(r"{REPOS}\wt-deck-tauri\app\src\main.tsx"))];

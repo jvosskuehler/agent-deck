@@ -2,7 +2,7 @@
 // Papier-Look „02 Farbfeld“ (docs/DESIGN.md).
 //
 // Status | Modell · Effort, darunter der Sessiontitel, unten Ticket PR | Cache-Restzeit |
-// Modus.
+// Modus. Mit mehreren Konten sitzt auf der Oberkante die Kontopille (AccountPill.tsx).
 
 import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import type { TileView } from "../../bindings/TileView";
@@ -22,6 +22,7 @@ import {
   type StatusStamp,
 } from "../../logic/status";
 import { useScheme } from "../useScheme";
+import { AccountPill } from "./AccountPill";
 
 export interface TileHandlers {
   onPointerDown(slot: string, e: PointerEvent<HTMLElement>): void;
@@ -32,6 +33,8 @@ export interface TileHandlers {
   onLeave(slot: string): void;
   onMenu(slot: string): void;
   onClose(slot: string): void;
+  /** Klick auf die Kontopille: ihre Liste auf oder zu. */
+  onAccount(slot: string, pill: HTMLElement): void;
   /** Enter oder Leertaste auf der fokussierten Karte (wie ein Klick). */
   onActivate(slot: string): void;
 }
@@ -50,14 +53,17 @@ interface Props {
   handlers: TileHandlers;
   /** Fester Platz im Raster (Windows Terminal: wie das Fenster auf dem Bildschirm). */
   place?: GridPlace;
+  /** Die Kontoliste dieser Karte ist offen. */
+  accountOpen: boolean;
 }
 
-function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, place }: Props) {
+function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, place, accountOpen }: Props) {
   const scheme = useScheme();
   const look = tileLook(tile.status, scheme);
   const [bloomKey, endBloom] = useBloom({ status: tile.status, changedAt: tile.statusChangedAt });
   const [breatheDelay] = useState(() => syncedDelay(performance.now()));
-  const meta = metaLine(tile.model, tile.effort);
+  // Im Umzug braucht der Statustext („nach Antwort → Privat“) die ganze Zeile.
+  const meta = tile.account?.movingTo ? "" : metaLine(tile.model, tile.effort);
 
   const style = {
     ...place,
@@ -72,6 +78,7 @@ function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, pla
     <div
       className="tile"
       data-slot={tile.slot}
+      data-flip={tile.slot}
       data-status={tile.status}
       data-lifted={lifted || undefined}
       data-landing={(lifted && landing) || undefined}
@@ -113,6 +120,7 @@ function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, pla
         />
       )}
       <span className="tile-hover" aria-hidden="true" />
+      {tile.account && <AccountPill slot={tile.slot} account={tile.account} open={accountOpen} lang={lang} onToggle={handlers.onAccount} />}
 
       <span className="tile-row">
         <span className="tile-status" style={{ color: look.ink }}>

@@ -18,6 +18,7 @@ fn env_in(dir: &Path, slot: Option<&str>) -> HookEnv {
         cwd: Some(r"C:\Users\x\Repos\deck".into()),
         now: 1000.5,
         wsl: None,
+        account: None,
     }
 }
 
@@ -97,6 +98,20 @@ fn fields_only_some_events_deliver_are_carried_over_and_stop_clears_the_activity
     assert_eq!(rec["activity"], "Bash: ls", "ohne Tool bleibt die Aktivität");
     let rec = run_with(&env, "done", json!({"hook_event_name": "Stop"})).unwrap();
     assert_eq!(rec["activity"], "");
+}
+
+#[test]
+fn a_turn_that_failed_at_the_api_is_reported_as_done_with_the_kind_of_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = env_in(dir.path(), Some("A1"));
+    run_with(&env, "thinking", json!({"session_id": "s1", "prompt": "Frage"}));
+    let rec = run_with(&env, "done", json!({"hook_event_name": "StopFailure", "error": "rate_limit", "error_details": "429"})).unwrap();
+    assert_eq!((rec["status"].clone(), rec["stop_error"].clone(), rec["session_id"].clone()), (json!("done"), json!("rate_limit"), json!("s1")));
+    let rec = run_with(&env, "done", json!({"hook_event_name": "StopFailure", "error": 5})).unwrap();
+    assert_eq!(rec["stop_error"], "unknown", "falscher Typ = fehlend");
+    // Die nächste Frage trägt den Fehler nicht fort, ein normales Ende kennt keinen.
+    assert!(run_with(&env, "thinking", json!({"prompt": "Weiter"})).unwrap().get("stop_error").is_none());
+    assert!(run_with(&env, "done", json!({"hook_event_name": "Stop"})).unwrap().get("stop_error").is_none());
 }
 
 #[test]

@@ -1,38 +1,62 @@
-// Untere Leiste: links die Nutzung (Ampelpunkt, „Session 34 %“, „Woche 61 %“), rechts das
-// Zahnrad, davor (nur wenn es welche gibt) „2 ohne Fenster“ (OrphanHint.tsx). Hover über der Nutzung zeigt Resets, weitere Limits, Stand und Fehler; Klick
+// Untere Leiste: links, nur mit mehreren Konten, der Kontoknopf (AccountSwitch.tsx; seine
+// Liste ist ein eigenes Fenster unter dem Panel), dann
+// die Nutzung des Standardkontos (Ampelpunkt, „Session 34 %“, „Woche 61 %“), rechts das
+// Zahnrad. Hover über der Nutzung zeigt Resets, weitere Limits, Stand und Fehler; Klick
 // öffnet claude.ai/settings/usage.
 //
 // Der Hover-Text steht im Panel selbst über der Leiste, nicht in einem eigenen Fenster:
 // das Panel-Fenster ist genau so groß wie sein Inhalt, nach unten wäre kein Platz.
 
-import { useState } from "react";
-import type { OrphanView } from "../../bindings/OrphanView";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { AccountView } from "../../bindings/AccountView";
 import type { UsageView } from "../../bindings/UsageView";
 import { t, type Lang } from "../../logic/i18n";
-import type { Scheme } from "../../logic/palette";
+import { clampLeft } from "../../logic/popover";
 import { dotColor, percentText } from "../../logic/usage";
 import { useScheme } from "../useScheme";
 import { GearIcon } from "../icons";
-import { OrphanHint } from "./OrphanHint";
+import { AccountSwitch } from "./AccountSwitch";
+import { UsageTip } from "./UsageTip";
 
 interface Props {
   usage: UsageView | null;
   lang: Lang;
   onOpenUsage(): void;
   onOpenSettings(): void;
-  orphans: OrphanView[];
-  onKillOrphan(id: string): void;
-  onKillAllOrphans(): void;
+  /** Die Konten; leer, solange es nur eines gibt. */
+  accounts: AccountView[];
+  /** Das Panel ist ausgeklappt. */
+  active: boolean;
 }
 
-export function BottomBar({ usage, lang, onOpenUsage, onOpenSettings, orphans, onKillOrphan, onKillAllOrphans }: Props) {
+export function BottomBar({ usage, lang, onOpenUsage, onOpenSettings, accounts, active }: Props) {
   const [tipOpen, setTipOpen] = useState(false);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [tipLeft, setTipLeft] = useState<number | undefined>(undefined);
   const scheme = useScheme();
+  const usageRef = useRef<HTMLButtonElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const showTip = tipOpen && !switchOpen && usage !== null;
+
+  // Der Hover-Text beginnt über der Nutzung, nicht am Rand der Leiste: mit dem Kontoknopf
+  // davor stünde er sonst über dem Knopf. Passt er dort nicht ins Panel, rückt er nach links.
+  useLayoutEffect(() => {
+    const button = usageRef.current;
+    const tip = tipRef.current;
+    const bar = button?.closest<HTMLElement>(".bar");
+    if (!showTip || !button || !tip || !bar) return;
+    const left = clampLeft(button.offsetLeft, tip.offsetWidth, bar.clientWidth);
+    if (left !== tipLeft) setTipLeft(left);
+  });
 
   return (
     <footer className="bar">
+      {accounts.length > 0 && (
+        <AccountSwitch accounts={accounts} lang={lang} active={active} onOpenChange={setSwitchOpen} />
+      )}
       {usage && usage.primary.length > 0 && (
         <button
+          ref={usageRef}
           type="button"
           className="bar-usage"
           data-stale={usage.stale || undefined}
@@ -54,7 +78,6 @@ export function BottomBar({ usage, lang, onOpenUsage, onOpenSettings, orphans, o
         </button>
       )}
       <span className="bar-spacer" />
-      {orphans.length > 0 && <OrphanHint orphans={orphans} lang={lang} onKill={onKillOrphan} onKillAll={onKillAllOrphans} />}
       <button
         type="button"
         className="bar-gear"
@@ -64,33 +87,7 @@ export function BottomBar({ usage, lang, onOpenUsage, onOpenSettings, orphans, o
       >
         <GearIcon size={16} />
       </button>
-      {tipOpen && usage && <UsageTip usage={usage} lang={lang} scheme={scheme} />}
+      {showTip && <UsageTip ref={tipRef} usage={usage} lang={lang} scheme={scheme} style={{ left: tipLeft }} />}
     </footer>
-  );
-}
-
-function UsageTip({ usage, lang, scheme }: { usage: UsageView; lang: Lang; scheme: Scheme }) {
-  const rows = [...usage.primary, ...usage.extra];
-  return (
-    <div className="usage-tip" role="tooltip">
-      <div className="usage-tip-head">{t(lang, "usageHead")}</div>
-      {usage.account && <div className="usage-tip-account">{t(lang, "usageAccount", { account: usage.account })}</div>}
-      {rows.map((l) => (
-        <div key={l.label} className="usage-tip-row">
-          <span className="bar-dot" style={{ background: dotColor(l, scheme) }} />
-          <span className="usage-tip-label">{l.label}</span>
-          <span className="usage-tip-value" data-unknown={l.percent === null || undefined}>
-            {percentText(l)}
-          </span>
-          {l.resets && <span className="usage-tip-reset">{t(lang, "usageReset", { when: l.resets })}</span>}
-        </div>
-      ))}
-      <div className="usage-tip-foot">
-        {usage.asOf}
-        {usage.stale && <span> · {t(lang, "usageStale")}</span>}
-      </div>
-      {usage.error && <div className="usage-tip-error">{usage.error}</div>}
-      <div className="usage-tip-hint">{t(lang, "usageOpen")}</div>
-    </div>
   );
 }

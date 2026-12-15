@@ -79,18 +79,28 @@ fn or_null<T: Into<Value>>(v: Option<T>) -> Value {
     v.map_or(Value::Null, Into::into)
 }
 
+/// Die Modell-Id für `--model`, mit dem Kontextfenster: ohne `[1m]` startete ein
+/// fortgesetzter Agent mit dem kleinen Fenster.
+fn model_id(m: &Map<String, Value>) -> Option<String> {
+    let id = text(m.get("id"))?;
+    let big = text(m.get("display_name")).is_some_and(|d| d.to_lowercase().contains("1m context"));
+    Some(if big && !id.contains('[') { format!("{id}[1m]") } else { id.to_string() })
+}
+
 /// Die Live-Werte für `live.json`, in fester Feldreihenfolge.
 pub fn extract(data: &Map<String, Value>, now: f64) -> Map<String, Value> {
     let model = match data.get("model") {
         Some(Value::Object(m)) => text(m.get("display_name")).or_else(|| text(m.get("id"))),
         other => text(other),
     };
+    let model_id = data.get("model").and_then(Value::as_object).and_then(model_id);
     let empty = Map::new();
     let cw = data.get("context_window").and_then(Value::as_object).unwrap_or(&empty);
     let cost = data.get("cost").and_then(Value::as_object);
     let cache = cache_until(data);
     let mut rec = Map::new();
     rec.insert("model".into(), or_null(model));
+    rec.insert("model_id".into(), or_null(model_id));
     rec.insert("effort".into(), or_null(text_or_in(data.get("effort"), "level")));
     rec.insert("ctx_pct".into(), or_null(raw_number(cw.get("used_percentage")).cloned()));
     rec.insert("ctx_tokens".into(), or_null(ctx_tokens(cw)));
@@ -167,6 +177,19 @@ pub fn cache_part(until: f64, ttl: f64, now: f64, lang: Lang) -> String {
 /// Die Statuszeile: erst die Kopfzeile (Slot, Ticket, PR, Überschrift), darunter Modell,
 /// Effort, Kontext und Cache-Restzeit; ohne Slot, PR und Überschrift nur diese Zeile.
 pub fn line(rec: &Map<String, Value>, slot: &str, refs: &TileRefs, lang: Lang) -> String {
+    line_for(rec, slot, refs, lang, None)
+}
+
+/// Der Kontoname für die Zeile: ohne Steuerzeichen (er kommt aus der Umgebung und landet
+/// in einem Terminal) und höchstens so lang wie im Deck erlaubt.
+fn account_part(account: Option<&str>) -> Option<String> {
+    let clean: String = account?.chars().filter(|c| !c.is_control()).collect();
+    Some(take_chars(clean.trim(), deck_core::accounts::LABEL_MAX).to_string()).filter(|s| !s.is_empty())
+}
+
+/// Wie [`line`], mit dem Konto des Agenten am Ende der zweiten Zeile (`account`, nur
+/// wenn das Deck mehr als ein Konto kennt).
+pub fn line_for(rec: &Map<String, Value>, slot: &str, refs: &TileRefs, lang: Lang, account: Option<&str>) -> String {
     let head = header(slot, refs, rec.get("session_name").and_then(Value::as_str), rec.get("pr"), lang);
     let mut parts = Vec::new();
     if let Some(m) = text(rec.get("model")) {
@@ -184,6 +207,7 @@ pub fn line(rec: &Map<String, Value>, slot: &str, refs: &TileRefs, lang: Lang) -
     if let (Some(until), Some(ttl)) = (nonzero("cache_until"), nonzero("cache_ttl")) {
         parts.push(cache_part(until, ttl, now, lang));
     }
+    parts.extend(account_part(account));
     let body = parts.join(SEP);
     if head.is_empty() { body } else { format!("{head}\n{body}") }
 }
@@ -226,7 +250,7 @@ pub fn run(env: &HookEnv, stdin: Option<&[u8]>) -> String {
     let shows_cache = !rec.get("cache_until").is_none_or(Value::is_null);
     let shows_pr = !rec.get("pr").is_none_or(Value::is_null);
     let lang = if shows_cache || shows_pr { Lang::from_settings(&env.claude_settings) } else { Lang::German };
-    let own = line(&rec, &shown_slot, &refs, lang);
+    let own = line_for(&rec, &shown_slot, &refs, lang, env.account.as_deref());
     // Die Infozeile, die vor dem Deck da war, steht dahinter (`chain`).
     let previous = crate::chain::previous_line(&env.app_dir, stdin.unwrap_or_default(), env.wsl.as_ref().map(|w| w.distro.as_str()));
     crate::chain::append(&own, previous.as_deref())

@@ -20,15 +20,20 @@
 //! | [`shortcut`], [`wt_fragment`] | (neu) Startmenü-Verknüpfung, Windows-Terminal-Profil für deck-setup | nichts |
 //! | [`look`], [`autostart`], [`apps_entry`], [`installed`], [`teardown`] | (neu) Papier-Look, Autostart, Eintrag unter „Apps“, `installed.json`, Deinstallation | nichts |
 //! | [`user_system`] | (neu) Registratur des Benutzers und Schriften der Sitzung, hinter einem Trait | nichts |
+//! | [`account_dirs`] | (neu) Konfigurationsordner weiterer Claude-Konten: verknüpfen, nachpflegen, entfernen | nichts |
 //! | [`git_fs`] | (neu) Branch aus `.git/HEAD` lesen | nichts |
-//! | [`orphans`] | (neu) „Läuft noch ohne Fenster“ | den Scan-Thread |
+//! | [`orphans`] | (neu) Prozesse geschlossener Chats beenden | den Scan-Thread |
+//! | [`worktree_cleanup`] | (neu) Ticket-worktrees nach dem Merge abräumen | den Aufräum-Thread |
 //! | [`sun_theme`], [`sun_switch`] | (neu) Windows hell/dunkel nach dem Sonnenstand | den Ort, Aufwachen |
 //! | [`heartbeat`] | `ops/instance.py` (Herzschlag) | schreibt den Herzschlag |
+//! | [`costs`] | (neu) Tokenkosten je Ticket aus den Transcripts aller Konten | Ordner, Projektkürzel, Aufwachen |
 
 #![cfg(windows)]
 
+pub mod account_dirs;
 pub mod apps_entry;
 pub mod autostart;
+pub mod costs;
 pub mod git_fs;
 pub mod guard;
 pub mod heartbeat;
@@ -39,16 +44,22 @@ pub mod logfile;
 pub mod look;
 pub mod orphans;
 pub mod report;
+pub mod resume_title;
+pub mod session_copy;
 pub mod shortcut;
 pub mod statusline_backup;
 pub mod summary;
+pub mod summary_run;
 pub mod sun_switch;
 pub mod sun_theme;
 pub mod teardown;
 pub mod usage;
 pub mod user_system;
+pub mod worktree_cleanup;
+pub mod updater;
 pub mod wsl_cli;
 pub mod wt_fragment;
+pub mod wt_sharp;
 pub mod wt_theme;
 
 /// Kleine Datei- und Pfadhelfer; öffentlich, weil Erweiterungen dieselben brauchen.

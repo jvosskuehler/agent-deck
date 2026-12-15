@@ -213,7 +213,7 @@ fn audit_ok(s: &Map<String, Value>) -> Vec<Finding> {
 #[test]
 fn a_complete_set_yields_exactly_one_ok() {
     let f = audit_ok(&merged(json!({})).0);
-    assert_eq!(f, [("ok", format!("7 Hooks und die statusLine zeigen auf {BIN}"))]);
+    assert_eq!(f, [("ok", format!("8 Hooks und die statusLine zeigen auf {BIN}"))]);
 }
 
 #[test]
@@ -240,9 +240,9 @@ fn a_missing_program_fails_and_another_folder_warns() {
 
 #[test]
 fn short_and_long_windows_paths_are_the_same_folder() {
-    let s = merge(&Map::new(), r"C:\Users\JORRIT~1\deck", MergeOptions::default()).0;
-    let f = audit(&s, r"C:\Users\Jorrit-lang\deck", &|_| true, &|p| p.replace("JORRIT~1", "Jorrit-lang"));
-    assert_eq!(f, [("ok", r"7 Hooks und die statusLine zeigen auf C:\Users\Jorrit-lang\deck".to_string())]);
+    let s = merge(&Map::new(), r"C:\Users\JRGMI~1\deck", MergeOptions::default()).0;
+    let f = audit(&s, r"C:\Users\Joerg-lang\deck", &|_| true, &|p| p.replace("JRGMI~1", "Joerg-lang"));
+    assert_eq!(f, [("ok", r"8 Hooks und die statusLine zeigen auf C:\Users\Joerg-lang\deck".to_string())]);
 }
 
 #[test]

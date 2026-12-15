@@ -102,13 +102,14 @@ fn input_while_the_reserve_was_in_front_spoils_it_and_it_is_never_handed_over() 
     r.desk.type_while_hiding();
     r.deck.tick(T0);
     r.deck.tick(T0 + 3.0);
-    assert_eq!(r.deck.wt.reserve_slot(), None, "verworfen");
-    // Ihre Shell kommt erst jetzt: sie wird beendet, nicht als Agent gezeigt.
     r.wt_agent("B1", SHELL);
     r.deck.tick(T0 + 6.0);
-    assert_eq!(*r.procs.killed.lock().unwrap(), vec![SHELL]);
+    assert!(r.procs.killed.lock().unwrap().is_empty(), "Claude startet noch");
     r.deck.create_agent("B", T0 + 7.0);
     assert_eq!(launches(&r).len(), 2, "der neue Agent startet kalt");
+    r.deck.tick(T0 + 21.0);
+    assert_eq!(*r.procs.killed.lock().unwrap(), vec![SHELL], "danach beendet");
+    assert_eq!(r.deck.wt.reserve_slot(), None);
     assert_eq!(r.desk.visibility(), vec![(WINDOW, false)], "die verdorbene wird nie gezeigt");
 }
 
@@ -164,6 +165,8 @@ fn changed_settings_retire_the_reserve_and_its_shell() {
     r.deck.store.settings.insert("model".into(), json!("fable"));
     r.desk.set_input_idle(0.0);
     r.deck.tick(T0 + 6.0);
+    assert!(r.procs.killed.lock().unwrap().is_empty(), "nie während Claude startet");
+    r.deck.tick(T0 + 21.0);
     assert_eq!(r.deck.wt.reserve_slot(), None);
     assert_eq!(*r.procs.killed.lock().unwrap(), vec![SHELL]);
 }
@@ -187,12 +190,31 @@ fn a_shell_that_shows_up_after_its_reserve_was_retired_is_ended_not_shown() {
     r.deck.tick(T0);
     r.deck.store.settings.insert("model".into(), json!("fable"));
     r.desk.set_input_idle(0.0);
-    r.deck.tick(T0 + 3.0);
+    r.deck.tick(T0 + 21.0);
     assert_eq!(r.deck.wt.reserve_slot(), None, "abgeräumt, bevor die Shell lebte");
     r.wt_agent("B1", SHELL);
-    r.deck.tick(T0 + 6.0);
+    r.deck.tick(T0 + 24.0);
     assert_eq!(*r.procs.killed.lock().unwrap(), vec![SHELL], "verspätete Shell beendet");
     assert!(r.deck.wt.terminals("B").is_empty(), "keine Geister-Kachel");
+}
+
+#[test]
+fn a_reserve_taken_over_under_the_name_of_a_retired_one_is_not_closing() {
+    let mut r = ready_reserve();
+    r.deck.store.settings.insert("model".into(), json!("fable"));
+    r.desk.set_input_idle(0.0);
+    r.deck.tick(T0 + 21.0);
+    assert_eq!(*r.procs.killed.lock().unwrap(), vec![SHELL]);
+    r.desk.set_input_idle(120.0);
+    r.desk.add_wt(Hwnd(90), "B1", Rect::new(0, 0, 800, 600), false);
+    r.deck.tick(T0 + 24.0);
+    assert!(launches(&r)[1].contains(&"deck-B1".to_string()), "Name wieder frei: {:?}", launches(&r)[1]);
+    r.wt_agent("B1", SHELL + 1);
+    r.deck.tick(T0 + 27.0);
+    r.desk.set_input_idle(0.0);
+    r.deck.create_agent("B", T0 + 28.0);
+    assert_eq!(r.deck.wt.terminals("B"), vec!["B1".to_string()]);
+    assert!(!r.deck.wt.is_closing("B1"), "sonst übergeht ihn jeder Kontoumzug");
 }
 
 #[test]
@@ -200,9 +222,9 @@ fn the_name_of_a_retired_reserve_without_shell_is_not_reused() {
     let mut r = quiet_desk();
     r.deck.tick(T0);
     r.deck.store.settings.insert("model".into(), json!("fable"));
-    r.deck.tick(T0 + 3.0);
+    r.deck.tick(T0 + 21.0);
     r.desk.add_wt(Hwnd(81), "B2", Rect::new(0, 0, 800, 600), false);
-    r.deck.tick(T0 + 6.0);
+    r.deck.tick(T0 + 24.0);
     let l = launches(&r);
     assert_eq!(l.len(), 2);
     assert!(l[1].contains(&"deck-B2".to_string()), "B1 kann noch kommen: {:?}", l[1]);
@@ -263,7 +285,7 @@ fn with_agents_in_wsl_the_reserve_starts_in_the_distro() {
     wt.open_repo("B", r"\wsl.localhost\Ubuntu\home\dev\repos");
     desk.set_input_idle(120.0);
     desk.add_wt(WINDOW, "B1", Rect::new(0, 0, 800, 600), false);
-    let want = wt.recipe("B", None, None).expect("Rezept");
+    let want = wt.recipe("B", None, None, None).expect("Rezept");
     assert_eq!(want.wsl.as_deref(), Some("Ubuntu"));
     wt.keep_reserve(Some(want), T0);
     let l = launcher.0.lock().unwrap().clone();

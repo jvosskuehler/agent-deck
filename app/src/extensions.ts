@@ -5,7 +5,7 @@
 // registriert und dann startet:
 //
 //   registerView("info", InfoView);              // Fenster `#/info`
-//   registerSettingsSection("info", InfoSection); // Abschnitt, wenn Rust ihn meldet
+//   registerSettingsSection("info", InfoRows);    // Zeilen, wenn Rust den Abschnitt meldet
 //   registerMockCommands({ get_info: () => … });  // nur für `pnpm dev` im Browser
 //   startDeck();
 //
@@ -16,13 +16,11 @@ import type { ComponentType, ReactNode } from "react";
 import type { SettingsView } from "./bindings/SettingsView";
 import type { Lang } from "./logic/i18n";
 
-/** Was ein Abschnitt der Einstellungen zum Zeichnen bekommt. */
+/** Was eine Erweiterung für ihre Zeilen in den Einstellungen bekommt. */
 export interface SettingsSectionProps {
   lang: Lang;
   /** Die Werte aus Rust (`SettingsSection.values`). */
   values: Record<string, unknown>;
-  /** Zweispaltig aufgeklappt („Erweitert“)? */
-  expanded: boolean;
   /** Eine Einstellung speichern; Rust antwortet mit dem ganzen neuen Stand. */
   save(key: string, value: unknown): void;
   /** Ein Stand, den die Erweiterung selbst geholt hat (etwa nach eigenem Befehl). */
@@ -30,9 +28,9 @@ export interface SettingsSectionProps {
   onError(message: string): void;
 }
 
+/** Zeichnet Zeilen (`views/settings/controls`) für den Abschnitt „Einmal einrichten“; einen
+ *  eigenen Titel oder Ein- und Ausschalter bringt eine Erweiterung nicht mit. */
 export interface SettingsSectionEntry {
-  /** Nur sichtbar, wenn „Erweitert“ aufgeklappt ist. */
-  advancedOnly?: boolean;
   render(props: SettingsSectionProps): ReactNode;
 }
 

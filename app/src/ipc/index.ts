@@ -4,9 +4,9 @@
 // Stelle, welche Befehle es gibt, und der Mock kann nicht vom Vertrag abweichen.
 
 import { isTauri } from "@tauri-apps/api/core";
-import type { GlowSettings } from "../bindings/GlowSettings";
 import type { SettingsView } from "../bindings/SettingsView";
-import type { Backend, PanelDragMode, SettingKey, Unlisten } from "./contract";
+import type { ListSizes } from "../logic/accountList";
+import type { Backend, PanelDragMode, SettingKey, StandbyOrigin, Unlisten } from "./contract";
 import { createMockBackend } from "./mock/mockBackend";
 import { createTauriBackend } from "./tauriBackend";
 
@@ -60,13 +60,31 @@ export const commands = {
     fire(getBackend().invoke("panel_drag", { mode, x, y }), "panel_drag"),
   getTicket: () => getBackend().invoke("get_ticket", {}),
   submitTicket: (ticket: string | null) => fire(getBackend().invoke("submit_ticket", { ticket }), "submit_ticket"),
-  getGlow: () => getBackend().invoke("get_glow", {}),
-  setGlow: (glow: GlowSettings) => getBackend().invoke("set_glow", { glow }),
   openKeys: () => fire(getBackend().invoke("open_keys", {}), "open_keys"),
-  openGlow: () => fire(getBackend().invoke("open_glow", {}), "open_glow"),
-  killOrphan: (id: string) => fire(getBackend().invoke("kill_orphan", { id }), "kill_orphan"),
-  killAllOrphans: () => fire(getBackend().invoke("kill_all_orphans", {}), "kill_all_orphans"),
+  getStandby: () => getBackend().invoke("get_standby", {}),
+  standbyGrab: (slot: string, origin: StandbyOrigin, x: number, y: number) =>
+    fire(getBackend().invoke("standby_grab", { slot, origin, x, y }), "standby_grab"),
   uiPong: () => fire(getBackend().invoke("ui_pong", {}), "ui_pong"),
+  getCosts: () => getBackend().invoke("get_costs", {}),
+  getCostsPopup: () => getBackend().invoke("get_costs_popup", {}),
+  closeCostsPopup: () => fire(getBackend().invoke("close_costs_popup", {}), "close_costs_popup"),
+  // Konten: mit Antwort, damit die Oberfläche einen abgelehnten Befehl zeigen kann.
+  setDefaultAccount: (id: string) => getBackend().invoke("set_default_account", { id }),
+  setAgentAccount: (slot: string, id: string | null) => getBackend().invoke("set_agent_account", { slot, id }),
+  moveAgentNow: (slot: string) => getBackend().invoke("move_agent_now", { slot }),
+  addAccount: () => getBackend().invoke("add_account", {}),
+  signInAccount: (id: string) => getBackend().invoke("sign_in_account", { id }),
+  renameAccount: (id: string, label: string) => getBackend().invoke("rename_account", { id, label }),
+  removeAccount: (id: string) => getBackend().invoke("remove_account", { id }),
+  /** Kontenliste der Leiste: an Knopf, Leiste und Panel aufhängen (zweiter Klick schließt). */
+  accountListToggle: async (button: Element, bar: Element, panel: Element) => {
+    const b = getBackend();
+    const [buttonRect, barRect, panelRect] = await Promise.all([b.screenRect(button), b.screenRect(bar), b.screenRect(panel)]);
+    fire(b.invoke("account_list_toggle", { anchors: { button: buttonRect, bar: barRect, panel: panelRect } }), "account_list_toggle");
+  },
+  accountListSize: (sizes: ListSizes) => getBackend().invoke("account_list_size", { sizes }),
+  accountListReady: () => fire(getBackend().invoke("account_list_ready", {}), "account_list_ready"),
+  accountListClose: () => fire(getBackend().invoke("account_list_close", {}), "account_list_close"),
 };
 
 /** Befehle und Ereignisse einer Erweiterung (`extensions.ts`), ohne Typen im Vertrag. */

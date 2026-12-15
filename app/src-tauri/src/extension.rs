@@ -22,7 +22,6 @@ use std::sync::Arc;
 
 use deck_core::i18n::Lang;
 use deck_core::shortcuts::ShortcutRow;
-use deck_core::sun::Place;
 use deck_core::view::{DeckView, SettingsSection};
 use serde_json::{Map, Value};
 use tauri::ipc::Invoke;
@@ -73,11 +72,6 @@ pub trait DeckExtension: Send + Sync + 'static {
         None
     }
 
-    /// Ort für „Hell/Dunkel: Sonnenstand“; ohne gilt der aus der Zeitzone.
-    fn sun_place(&self, _settings: &Settings) -> Option<Place> {
-        None
-    }
-
     /// Eigener Abschnitt im Einstellungsfenster (die Oberfläche braucht dazu eine
     /// registrierte Ansicht mit derselben Kennung).
     fn settings_section(&self, _deck: &Deck) -> Option<SettingsSection> {
@@ -104,6 +98,13 @@ pub trait DeckExtension: Send + Sync + 'static {
     fn reserve_agent(&self, _settings: &Settings) -> bool {
         false
     }
+
+    /// Darf sich das Deck selbst aus den Releases dieses Repos aktualisieren
+    /// (`deck_services::updater`)? Eine Ausgabe mit eigener Binärdatei sagt nein, sonst
+    /// ersetzte das Update sie durch die Team-Ausgabe.
+    fn self_update(&self) -> bool {
+        true
+    }
 }
 
 /// Die Erweiterungen dieser Ausgabe, in der übergebenen Reihenfolge.
@@ -128,13 +129,14 @@ impl Extensions {
         self.0.iter().find_map(|e| e.ticket_prefix(settings)).map(|p| p.trim().to_uppercase()).unwrap_or_default()
     }
 
+    /// Erlauben alle Erweiterungen das Selbst-Update?
+    pub fn self_update(&self) -> bool {
+        self.0.iter().all(|e| e.self_update())
+    }
+
     /// Will eine Erweiterung den Reserve-Agenten?
     pub fn reserve_agent(&self, settings: &Settings) -> bool {
         self.0.iter().any(|e| e.reserve_agent(settings))
-    }
-
-    pub fn sun_place(&self, settings: &Settings) -> Option<Place> {
-        self.0.iter().find_map(|e| e.sun_place(settings))
     }
 
     pub fn shortcuts(&self, settings: &Settings, lang: Lang) -> Vec<ShortcutRow> {
@@ -171,11 +173,10 @@ mod tests {
     }
 
     #[test]
-    fn without_extensions_there_is_no_prefix_no_place_and_no_extra_command() {
+    fn without_extensions_there_is_no_prefix_and_no_extra_command() {
         let none = Extensions::default();
         assert!(none.is_empty());
         assert_eq!(none.ticket_prefix(&Settings::new()), "");
-        assert!(none.sun_place(&Settings::new()).is_none());
         assert!(none.owner_of("get_view").is_none());
         assert!(!none.reserve_agent(&Settings::new()), "die Team-Ausgabe wärmt keinen Agenten vor");
     }

@@ -2,9 +2,10 @@
 //
 // Aufbau des Fensters: `.panel-window` ist das Tauri-Fenster (im Browser eine Box auf
 // der Ersatzfläche), `.panel-measure` der natürliche Inhalt samt Schattenraum (wird
-// gemessen und per panel_content_size gemeldet), `.panel` das sichtbare Panel, das beim
-// Ein- und Ausklappen gleitet. Transform ändert die gemessene Größe nicht, darum
-// wackelt das Fenster beim Gleiten nicht.
+// gemessen und per panel_content_size gemeldet), `.panel` das sichtbare Panel. Im
+// Browser gleitet es per Transform; in Tauri steht die Seite still und deckend, Form,
+// Rand, Schatten und Gleiten kommen vom Fenster (panel_skin.rs), sonst gäbe es kein
+// ClearType.
 //
 // Passt das Panel nicht auf den Monitor oder hat der Nutzer an der Ecke gezogen, zoomt
 // Rust die ganze Webview (DockView.zoom); gemessen und gemeldet wird weiter die
@@ -21,10 +22,13 @@ import { langFromView, t } from "../../logic/i18n";
 import { blockWidth, columnsFor } from "../../logic/layout";
 import { createPendingOrder } from "../../logic/pendingOrder";
 import { applyOrder, pinFirst } from "../../logic/reorder";
+import { AccountNoticeRow } from "./AccountNoticeRow";
 import { Block } from "./Block";
 import { BottomBar } from "./BottomBar";
 import { DevTooltip } from "./DevTooltip";
+import { useAccountMenu } from "./useAccountMenu";
 import { useBlockDrag } from "./useBlockDrag";
+import { useFlip } from "./useFlip";
 import { usePanelSize } from "./usePanelSize";
 import { useSlide } from "./useSlide";
 import { useTileTip } from "./useTileTip";
@@ -32,6 +36,7 @@ import "../../styles/panel.css";
 import "../../styles/block.css";
 import "../../styles/bar.css";
 import "../../styles/tile.css";
+import "../../styles/accounts.css";
 
 export function PanelView() {
   const view = useDeckView();
@@ -43,12 +48,14 @@ export function PanelView() {
 
   const measureRef = useRef<HTMLDivElement>(null);
   const size = usePanelSize(measureRef);
-  const slide = useSlide(edge, phase, dock !== null);
+  const slide = useSlide(edge, phase, dock !== null, native);
 
   // Nur im Browser: wo der Mock-Tooltip erscheinen soll.
   const [devTipAnchor, setDevTipAnchor] = useState<DOMRect | null>(null);
   const onTipShown = useCallback((_: string, el: HTMLElement) => setDevTipAnchor(el.getBoundingClientRect()), []);
-  const tip = useTileTip(phase === "open", native ? undefined : onTipShown);
+  // Solange die Kontoliste einer Karte offen ist, kommt kein Tooltip darüber.
+  const accountMenu = useAccountMenu(view, phase === "open", lang);
+  const tip = useTileTip(phase === "open" && accountMenu.openSlot === null, native ? undefined : onTipShown);
 
   const zoom = dock?.zoom ?? 1;
   useEffect(() => getBackend().setZoom(zoom), [zoom]);
@@ -92,6 +99,9 @@ export function PanelView() {
     },
   });
 
+  const blocksRef = useRef<HTMLDivElement>(null);
+  useFlip(blocksRef, blockDrag.liftedLetter !== null || blockDrag.settling);
+
   const tileHandlers = useMemo(
     () => ({
       onEnter: tip.enter,
@@ -104,14 +114,16 @@ export function PanelView() {
         tip.cancel();
         commands.closeSlot(slot);
       },
+      onAccount: accountMenu.toggle,
     }),
-    [tip.enter, tip.leave, tip.cancel],
+    [tip.enter, tip.leave, tip.cancel, accountMenu.toggle],
   );
 
   const panelStyle: CSSProperties = {
     ...slide,
     borderRadius: panelRadius(edge),
-    boxShadow: panelShadow(edge),
+    // In Tauri liegen Rand und Schatten im Fenster unter dem Panel (panel_skin.rs).
+    boxShadow: native ? undefined : panelShadow(edge),
   };
 
   const panelWindow = (
@@ -146,7 +158,7 @@ export function PanelView() {
               }}
             />
           )}
-          <div className="blocks">
+          <div ref={blocksRef} className="blocks">
             {letters.map((letter) => {
               const block = byLetter.get(letter);
               if (!block) return null;
@@ -181,19 +193,21 @@ export function PanelView() {
                     commands.reorderTiles(l, slots);
                   }}
                   onCreate={commands.createAgent}
+                  accountMenuSlot={accountMenu.openSlot}
                 />
               );
             })}
             {view && blocks.length === 0 && <p className="panel-empty">{t(lang, "waitingForAgents")}</p>}
           </div>
+          {accountMenu.element}
+          {view?.accountNotice && <AccountNoticeRow notice={view.accountNotice} lang={lang} />}
           <BottomBar
+            accounts={view?.accounts ?? []}
+            active={phase === "open"}
             usage={view?.usage ?? null}
             lang={lang}
             onOpenUsage={commands.openUsagePage}
             onOpenSettings={commands.openSettings}
-            orphans={view?.orphans ?? []}
-            onKillOrphan={commands.killOrphan}
-            onKillAllOrphans={commands.killAllOrphans}
           />
           {edge === "off" && (
             <span
@@ -234,7 +248,7 @@ export function PanelView() {
 function startMove(e: PointerEvent<HTMLElement>) {
   if (e.button !== 0) return;
   const target = e.target as Element;
-  if (target.closest("button, input, [role='button'], .tile, .usage-tip, .orphans-pop, .panel-grip")) return;
+  if (target.closest("button, input, [role='button'], .tile, .usage-tip, .pill-pop, .acc-notice, .panel-grip")) return;
   e.preventDefault();
   commands.panelDrag("move", e.clientX, e.clientY);
 }

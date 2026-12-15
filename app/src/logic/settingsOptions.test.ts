@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { t } from "./i18n";
-import { appearanceOptions, effortOptions, matchOption, modelOptions, modeOptions, onOffOptions } from "./settingsOptions";
+import { appearanceOptions, effortOptions, matchOption, modelOptions, modeOptions } from "./settingsOptions";
 
 describe("Segment zum gespeicherten Wert", () => {
   it("trifft den exakten Wert", () => {
@@ -21,14 +21,9 @@ describe("Segment zum gespeicherten Wert", () => {
     expect(matchOption(effortOptions(), "ultracode")).toBe("Ultracode");
   });
 
-  it("zeigt einen Schalter als An und Aus", () => {
-    expect(onOffOptions("de").map((o) => o.label)).toEqual(["An", "Aus"]);
-    expect(onOffOptions("en").map((o) => o.value)).toEqual(["on", "off"]);
-  });
-
   it("bietet Hell/Dunkel in vier Stufen an, Sonnenstand zuletzt", () => {
-    expect(appearanceOptions("de").map((o) => o.label)).toEqual(["System", "Hell", "Dunkel", "Sonnenstand"]);
-    expect(appearanceOptions("en").map((o) => o.label)).toEqual(["System", "Light", "Dark", "Sunrise/sunset"]);
+    expect(appearanceOptions("de").map((o) => o.label)).toEqual(["System", "Hell", "Dunkel", "Sonne"]);
+    expect(appearanceOptions("en").map((o) => o.label)).toEqual(["System", "Light", "Dark", "Sun"]);
     expect(matchOption(appearanceOptions("de"), "sun")).toBe("sun");
   });
 
@@ -48,9 +43,10 @@ describe("Texte", () => {
     const keys = [
       "waitingForAgents",
       "usageOpen",
-      "newAgentsHint",
       "liveNote",
-      "autoCompact",
+      "appearanceFixedHint",
+      "agentEnvHint",
+      "setupTitle",
       "reposUnset",
       "reposMissing",
       "reposNoRepos",

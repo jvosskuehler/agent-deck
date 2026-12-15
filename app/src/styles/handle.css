@@ -46,8 +46,8 @@
   height: 7px;
   border-radius: 7px;
   transition:
-    background-color 400ms ease,
-    box-shadow 400ms ease;
+    background-color var(--motion-blend) ease,
+    box-shadow var(--motion-blend) ease;
 }
 
 .handle[data-vertical] {

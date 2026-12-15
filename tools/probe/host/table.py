@@ -13,6 +13,10 @@ COLS = [
     ("Fokus da ms", lambda e, v: (e.get("focus") or [None, None])[1]),
     ("Vorhang ab ms", lambda e, v: e.get("veil_on_ms")),
     ("Vorhang ms", lambda e, v: e.get("veil_ms")),
+    ("Vorhänge", lambda e, v: e.get("veil_count")),
+    ("unter Vorhang ms", lambda e, v: e.get("veil_total_ms")),
+    ("Fokuswechsel", lambda e, v: e.get("fg_changes")),
+    ("neues sichtbar ms", lambda e, v: e.get("first_new_visible_ms")),
     ("sichtb. Lagewechsel", lambda e, v: e.get("visible_moves")),
     ("Zwischenlagen", lambda e, v: e.get("intermediate")),
     ("Hin und Her", lambda e, v: e.get("reversals")),
@@ -37,9 +41,41 @@ def rows(folder):
             key = (m.parent.name, e["segment"])
             out[key] = [f(e, video.get(e["segment"])) for _, f in COLS]
         info = data.get("info", {})
+        b = data.get("burst")
+        if b:
+            BURSTS[m.parent.name] = b
         if "ready_ms" in info:
             out[(m.parent.name, "tippbereit ms")] = [info["ready_ms"]] + [None] * (len(COLS) - 1)
     return out
+
+
+BURSTS = {}
+BURST_COLS = [
+    ("Klicks", lambda b: b.get("clicks")),
+    ("Klickspanne ms", lambda b: b.get("click_span_ms")),
+    ("Fenster", lambda b: b.get("windows")),
+    ("Anzahl ok", lambda b: b.get("count_ok")),
+    ("Reihenfolge ok", lambda b: b.get("order_ok")),
+    ("erstes tippbereit ms", lambda b: b.get("first_ready_ms")),
+    ("alle tippbereit ms", lambda b: b.get("all_ready_ms")),
+]
+
+
+def burst_table(a, b):
+    keys = sorted(set(a) | set(b or {}))
+    if not keys:
+        return
+    print()
+    print("| Ablauf | " + " | ".join(c for c, _ in BURST_COLS) + " |")
+    print("|---|" + "---|" * len(BURST_COLS))
+    for k in keys:
+        va = [f(a[k]) if k in a else None for _, f in BURST_COLS]
+        if b is None:
+            cells = [fmt(x) for x in va]
+        else:
+            vb = [f(b[k]) if k in b else None for _, f in BURST_COLS]
+            cells = [f"{fmt(x)} → {fmt(y)}" for x, y in zip(va, vb)]
+        print(f"| {k} | " + " | ".join(cells) + " |")
 
 
 def fmt(x):
@@ -52,7 +88,10 @@ def fmt(x):
 
 def main():
     a = rows(sys.argv[1])
+    bursts_a = dict(BURSTS)
+    BURSTS.clear()
     b = rows(sys.argv[2]) if len(sys.argv) > 2 else None
+    bursts_b = dict(BURSTS) if b is not None else None
     print("| Ablauf | Abschnitt | " + " | ".join(c for c, _ in COLS) + " |")
     print("|---|---|" + "---|" * len(COLS))
     for key in sorted(set(a) | set(b or {})):
@@ -63,6 +102,7 @@ def main():
             vb = b.get(key, [None] * len(COLS))
             cells = [f"{fmt(x)} → {fmt(y)}" for x, y in zip(va, vb)]
         print(f"| {key[0]} | {key[1]} | " + " | ".join(cells) + " |")
+    burst_table(bursts_a, bursts_b)
 
 
 if __name__ == "__main__":

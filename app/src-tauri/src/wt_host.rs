@@ -7,7 +7,8 @@
 //! | [`WtHost::create_agent`] | `wt.exe -w deck-<Slot> new-tab` an seinem Platz im Raster, danach kacheln |
 //! | [`WtHost::focus_pane`] | Fenster mit dem Slot als Titel nach vorn |
 //! | [`WtHost::send_text`] / [`WtHost::key`] | Eingabepuffer der Konsole (über `deck-console`) |
-//! | [`WtHost::close_agent`] | Prozessbaum der Pane-Shell beenden |
+//! | [`WtHost::close_agent`] | Prozessbaum der Pane-Shell beenden, Fenster gleich verstecken, auch mehrere unter einem Vorhang (`wt_close.rs`) |
+//! | [`WtHost::restart_agent`] | Agent im selben Slot unter einem anderen Konto neu öffnen (`wt_restart.rs`) |
 //! | Reserve-Agent (nur auf Wunsch einer Erweiterung) | versteckt vorgewärmtes Fenster, das [`WtHost::create_agent`] übernimmt (`wt_reserve.rs`) |
 //! | gesehen | Vordergrundfenster trägt den Slot-Titel |
 //!
@@ -26,6 +27,7 @@ use std::time::{Duration, Instant};
 use deck_core::crash_resume::Ended;
 use deck_core::paths::{load_json, save_json};
 use deck_core::wt::{self, Step};
+use deck_core::wt_spec::LaunchAccount;
 use deck_win::Rect;
 use deck_win::effects::Desktop;
 use deck_win::console_input::Step as ConsoleStep;
@@ -39,6 +41,17 @@ use crate::wt_tiles::{self, WtTiler};
 #[path = "wt_reserve.rs"]
 mod reserve;
 pub use reserve::ReserveState;
+#[path = "wt_restart.rs"]
+mod restart;
+pub use restart::Restart;
+#[path = "wt_reopen.rs"]
+mod reopen;
+#[path = "wt_open.rs"]
+mod open;
+use open::{OpenQueue, OpenRequest, ParkedNow};
+#[path = "wt_close.rs"]
+mod close;
+use close::{CloseQueue, CloseRequest};
 
 /// So lange gilt ein angeforderter Slot-Name als vergeben (s).
 const PENDING_TTL_S: f64 = 30.0;
@@ -56,38 +69,56 @@ const OPEN_WAIT: Duration = Duration::from_secs(5);
 /// Standbild ohne Grund.
 const OPEN_ROUNDS: usize = 3;
 const OPEN_PAINT: Duration = Duration::from_millis(120);
-/// So lange wartet der Vorhang beim Schließen höchstens, bis das Fenster weg ist.
-const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 /// Unter dem Vorhang ([`Desktop::curtain`]) über dem Monitor von `around` arbeiten:
 /// `work` legt die Fenster, danach folgen Ringe, Schatten und Glow, dann geht der Vorhang
 /// weg. Ohne Vorhang (geht nicht, Attrappe) bekommt `work` `None` statt der Wartefunktion
 /// und macht es so schlicht wie möglich.
-fn under_curtain(d: &dyn Desktop, around: Option<Rect>, hold: &FrameHold, work: impl FnOnce(Option<&dyn Fn(Duration)>)) {
+fn under_curtain(d: &dyn Desktop, around: Option<Rect>, work: impl FnOnce(Option<&dyn Fn(Duration)>)) {
     let curtain = around.and_then(|r| wt_tiles::monitor_of(d, r)).and_then(|m| d.curtain(&[m]));
     let Some(curtain) = curtain else {
         work(None);
         return;
     };
-    let holding = Holding::start(hold);
     work(Some(&|t| curtain.wait(t)));
-    // Ringe, Schatten und Glow folgen den Fenstern, sobald der Halt weg ist; gelüftet wird,
-    // wenn sie nachgezogen haben (zwei Durchgänge, höchstens 400 ms), nicht nach fester Zeit.
-    crate::group_shadow::catch_up(hold, &|t| curtain.wait(t));
-    drop(holding);
+    curtain.lift();
+}
+
+/// Wie [`under_curtain`], aber in Runden: meldet `more` nach einer Runde neue Arbeit (etwa
+/// ein Klick während Legen und Nachziehen), läuft unter demselben Vorhang noch eine Runde.
+/// Sonst ginge er für einen Augenblick weg, und man sähe die halbe Lage. `more` bekommt die
+/// Wartefunktion des Vorhangs, falls es kurz auf einen Klick warten will.
+fn under_curtain_rounds(
+    d: &dyn Desktop,
+    around: Option<Rect>,
+    mut round: impl FnMut(Option<&dyn Fn(Duration)>),
+    more: impl Fn(&dyn Fn(Duration)) -> bool,
+) {
+    let curtain = around.and_then(|r| wt_tiles::monitor_of(d, r)).and_then(|m| d.curtain(&[m]));
+    let Some(curtain) = curtain else {
+        round(None);
+        return;
+    };
+    let wait = |t| curtain.wait(t);
+    loop {
+        round(Some(&wait));
+        if !more(&wait) {
+            break;
+        }
+    }
     curtain.lift();
 }
 
 /// Den Block in der Reihenfolge `slots` kacheln; muss dabei ein Fenster sichtbar umziehen,
 /// unter dem Vorhang (zweimal gelegt: ein Terminal setzt seine Größe gern noch einmal).
-fn retile_veiled(d: &dyn Desktop, slots: &[String], hold: &FrameHold) {
+fn retile_veiled(d: &dyn Desktop, slots: &[String]) {
     let plan = wt_tiles::tile_plan(d, slots, 0);
     if !wt_tiles::needs_moving(d, &plan) {
         wt_tiles::tile(d, slots, 0);
         return;
     }
     let around = plan.first().and_then(|(h, _)| d.window_rect(*h));
-    under_curtain(d, around, hold, |wait| match wait {
+    under_curtain(d, around, |wait| match wait {
         Some(wait) => place_until_still(d, slots, wait, 2),
         None => {
             wt_tiles::tile(d, slots, 0);
@@ -117,27 +148,6 @@ const CELL_FILE: &str = "wt_cell.json";
 /// Die Buchstaben, die in Windows Terminal leben, geteilt mit dem Fokus-Rahmen.
 pub type HostMap = Arc<RwLock<BTreeMap<String, String>>>;
 
-/// Gesetzt, solange das Deck mehrere Agentenfenster hintereinander anfasst (alle holen,
-/// alle verstecken, Block nach vorn). Der Fokus-Rahmen wartet so lange: sonst spränge er
-/// sichtbar von Fenster zu Fenster, bis das letzte vorn liegt.
-pub type FrameHold = Arc<AtomicBool>;
-
-/// Hält [`FrameHold`] bis zum Ende des Auftrags, auch wenn der abstürzt.
-struct Holding(FrameHold);
-
-impl Holding {
-    fn start(hold: &FrameHold) -> Holding {
-        hold.store(true, Ordering::SeqCst);
-        Holding(hold.clone())
-    }
-}
-
-impl Drop for Holding {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
-
 pub struct WtHost {
     setup: WtSetup,
     fx: WtEffects,
@@ -147,12 +157,13 @@ pub struct WtHost {
     alive: BTreeMap<String, u32>,
     /// Startzeit der Shell je lebendem Slot, Unix-Sekunden.
     started: BTreeMap<String, f64>,
+    /// PID und Startzeit (FILETIME) der Shell je lebendem Slot, wie in `.wtpid`.
+    shells: BTreeMap<String, (u32, i64)>,
     alive_ts: f64,
     last_fg: Option<String>,
     tiler: WtTiler,
     /// Zuletzt gemessene Fensterlage je Block (Zeitpunkt, Reihen, Spalten des Monitors).
     screen: HashMap<String, (f64, Vec<Vec<String>>, u32)>,
-    frame_hold: FrameHold,
     /// Angeforderte Fenster, die mit Vorgabe aufgehen: daran wird die Zelle vermessen.
     spots: HashMap<String, wt::Spot>,
     /// Zeichenzelle der Agentenfenster, Pixel bei 100 % ([`wt::learn_cell`]).
@@ -160,6 +171,8 @@ pub struct WtHost {
     clock: fn() -> f64,
     /// Slots, die das Deck gerade selbst schließt: ihr Tod ist kein Ereignis.
     closing: BTreeSet<String>,
+    /// Eben geöffnete Anmeldefenster (Titel, suchen bis), die noch nach vorn müssen.
+    login_fronts: Vec<(String, f64)>,
     /// Pane-Shells, die seit dem letzten [`Self::drain_ended`] gestorben sind.
     ended: Vec<Ended>,
     /// Schon einmal nachgesehen? Was beim allerersten Blick tot ist, starb vor diesem Deck.
@@ -174,6 +187,27 @@ pub struct WtHost {
     /// Der versteckt wartende Reserve-Agent (`wt_reserve.rs`). Er zählt nirgends als
     /// lebender Slot, bis [`Self::create_agent`] ihn übernimmt.
     reserve: ReserveState,
+    /// Slots in der Standby-Ablage (`crate::standby`): sie leben, werden aber nicht
+    /// gekachelt, auch wenn ihr Fenster kurz zu sehen ist (Vorschau, Ziehen).
+    parked: BTreeSet<String>,
+    /// Gewünschte Reihenfolge fürs nächste Kacheln eines Blocks ([`Self::retile_as`]).
+    next_order: HashMap<String, Vec<String>>,
+    /// Agenten, deren Fenster das Deck gerade selbst neu öffnet (`wt_restart.rs`).
+    restarts: restart::Restarts,
+    /// Mitten im Neustart geschlossene Agenten, deren neue Shell noch kommen kann: bis wann.
+    dropped_restarts: BTreeMap<String, f64>,
+    /// Vom früheren Deck begonnene Neustarts, deren alte Shell noch lebt (`wt_restart.rs`).
+    undone_restarts: Vec<(String, String)>,
+    /// Angeforderte Starts für den Arbeiter-Thread (`wt_open.rs`).
+    opens: OpenQueue,
+    /// Angeforderte Schließen für den Arbeiter-Thread (`wt_close.rs`).
+    closes: CloseQueue,
+    /// Beendet die Shells geschlossener Agenten, ohne den Arbeiter-Thread aufzuhalten.
+    ender: Arc<Worker>,
+    /// [`Self::parked`] für Aufträge, die erst beim Laufen entscheiden, wen sie kacheln.
+    parked_now: ParkedNow,
+    /// Namen, die gleich wiederkommen (Fortsetzen, Wiederherstellen): vom Deck je Takt gesetzt.
+    held: BTreeSet<String>,
 }
 
 /// Eingabe-Schritte aus dem Fachkern in die Form von `deck-console` (Pausen als Dauer).
@@ -198,6 +232,7 @@ impl WtHost {
             .and_then(|v| Some((num(&v, "w")?, num(&v, "h")?)))
             .unwrap_or(wt::CELL_DIP_DEFAULT);
         let reserve = ReserveState::load(&setup.hosts_file);
+        let ender = Arc::new(worker.beside("wt-close"));
         WtHost {
             setup,
             fx,
@@ -206,21 +241,32 @@ impl WtHost {
             pending: HashMap::new(),
             alive: BTreeMap::new(),
             started: BTreeMap::new(),
+            shells: BTreeMap::new(),
             alive_ts: -1.0,
             last_fg: None,
             tiler: WtTiler::default(),
             screen: HashMap::new(),
-            frame_hold: FrameHold::default(),
             spots: HashMap::new(),
             cell,
             clock,
             closing: BTreeSet::new(),
+            login_fronts: Vec::new(),
             ended: Vec::new(),
             scanned: false,
             settle: Vec::new(),
             scheme: None,
             screens: Vec::new(),
             reserve,
+            parked: BTreeSet::new(),
+            next_order: HashMap::new(),
+            dropped_restarts: BTreeMap::new(),
+            undone_restarts: Vec::new(),
+            restarts: restart::Restarts::default(),
+            opens: OpenQueue::default(),
+            closes: CloseQueue::default(),
+            ender,
+            parked_now: ParkedNow::default(),
+            held: BTreeSet::new(),
         }
     }
 
@@ -231,12 +277,26 @@ impl WtHost {
         self.scheme = scheme;
     }
 
-    pub fn host_map(&self) -> HostMap {
-        self.hosts.clone()
+    /// Wer in der Standby-Ablage liegt. Der nächste Blick kachelt ohne sie.
+    pub fn set_parked(&mut self, parked: BTreeSet<String>) {
+        if self.parked != parked {
+            if let Ok(mut p) = self.parked_now.write() {
+                *p = parked.iter().cloned().collect();
+            }
+            self.parked = parked;
+            self.alive_ts = -1.0;
+        }
     }
 
-    pub fn frame_hold(&self) -> FrameHold {
-        self.frame_hold.clone()
+    /// Beim nächsten Kacheln dieses Blocks gilt `order` (ein aus der Ablage geholtes Fenster
+    /// soll an seinem Landeplatz liegen, nicht hinten).
+    pub fn retile_as(&mut self, win: &str, order: Vec<String>) {
+        self.next_order.insert(win.to_string(), order);
+        self.alive_ts = -1.0;
+    }
+
+    pub fn host_map(&self) -> HostMap {
+        self.hosts.clone()
     }
 
     fn hosts(&self) -> BTreeMap<String, String> {
@@ -278,6 +338,7 @@ impl WtHost {
         }
         let mut out = BTreeMap::new();
         let mut started = BTreeMap::new();
+        let mut shells = BTreeMap::new();
         let names = fs::read_dir(&self.setup.state_dir)
             .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).collect::<Vec<_>>())
             .unwrap_or_default();
@@ -289,18 +350,24 @@ impl WtHost {
                 Some(start) if wt::same_start(start as i64, created) => {
                     out.insert(slot.to_string(), pid);
                     started.insert(slot.to_string(), wt::filetime_unix(created));
+                    shells.insert(slot.to_string(), (pid, created));
                 }
                 _ => {
                     let _ = fs::remove_file(&path);
-                    let by_deck = self.closing.remove(slot);
+                    // Auch ein Neustart durch das Deck (Kontowechsel) ist kein Absturz.
+                    let by_deck = self.closing.remove(slot) | self.restarts.contains_key(slot);
                     // Die Reserve war nie ein Agent: ihr Tod ist kein Absturz.
                     if !self.reserve.is(slot) {
-                        self.ended.push(Ended { slot: slot.to_string(), by_deck, at_start: !self.scanned });
+                        self.ended.push(Ended { slot: slot.to_string(), by_deck, at_start: !self.scanned, restart_cut: None });
                     }
                 }
             }
         }
+        if !self.scanned {
+            self.find_cut_restarts(&out);
+        }
         self.reap_doomed(&mut out, &mut started, now);
+        self.reap_dropped_restarts(&mut out, &mut started, now);
         // Die versteckte Reserve lebt, ist aber (noch) kein Agent: raus aus der Liste.
         self.reserve.pid = self.reserve.slot().and_then(|r| out.remove(r));
         if let Some(r) = self.reserve.slot() {
@@ -310,6 +377,8 @@ impl WtHost {
         self.scanned = true;
         self.alive = out.clone();
         self.started = started;
+        shells.retain(|s, _| out.contains_key(s));
+        self.shells = shells;
         self.alive_ts = now;
         self.pending.retain(|n, t| !out.contains_key(n) && now - *t <= PENDING_TTL_S);
         self.measure_cell(&out);
@@ -324,20 +393,29 @@ impl WtHost {
             .into_iter()
             .filter_map(|w| wt::slot_from_title(Some(&w.title)))
             .collect();
-        let names: Vec<String> = out.keys().filter(|s| windows.contains(*s)).cloned().collect();
+        let names: Vec<String> = out.keys().filter(|s| windows.contains(*s) && !self.parked.contains(*s)).cloned().collect();
+        // Ein Agent im Neustart (`wt_restart.rs`) zählt weiter mit: sein Fenster ist nur
+        // kurz weg und kommt an derselben Stelle wieder.
+        let mut steady: BTreeSet<String> = names.iter().cloned().collect();
+        steady.extend(self.restarting(now));
+        let steady: Vec<String> = steady.into_iter().collect();
         for win in self.hosts().into_keys() {
-            let slots = wt::slots_of(&win, &names);
+            let slots = wt::slots_of(&win, &steady);
+            let before = self.tiler.seen(&win);
             if self.tiler.changed(&win, &slots) {
-                // Wer schon liegt, behält seinen Platz in der Reihenfolge (zuletzt
-                // gemessene Lage), Neue kommen hinten dazu. Sonst sortierte jedes neue
-                // Fenster den Bildschirm nach Slot-Namen um.
-                let seen: Vec<String> = self.screen.remove(&win).map(|(_, r, _)| r.concat()).unwrap_or_default();
-                let mut slots: Vec<String> = seen.into_iter().filter(|s| slots.contains(s)).collect::<Vec<_>>();
-                slots.extend(wt::slots_of(&win, &names).into_iter().filter(|s| !slots.contains(s)).collect::<Vec<_>>());
-                let d = self.fx.desktop.clone();
-                let hold = self.frame_hold.clone();
+                // Wer schon liegt, behält seinen Platz in der Reihenfolge, Neue kommen
+                // hinten dazu (`arrange::order_now`). Lage und Menge zählen erst, wenn der
+                // Auftrag läuft: vorher steht womöglich noch ein Öffnen in der Schlange.
+                self.screen.remove(&win);
+                let explicit = self.next_order.remove(&win);
+                let (d, parked) = (self.fx.desktop.clone(), self.parked_now.clone());
+                let block = win.clone();
                 self.worker.run(move || {
-                    retile_veiled(d.as_ref(), &slots, &hold);
+                    let d = d.as_ref();
+                    let set = open::tile_now(d, &block, &slots, &parked);
+                    let lying = wt_tiles::screen_rows(d, &set).concat();
+                    let order = deck_core::arrange::order_now(explicit.as_deref(), &lying, &before, &set);
+                    retile_veiled(d, &order);
                 });
                 self.settle.retain(|(w, _)| *w != win);
                 self.settle.extend(SETTLE_AFTER_S.iter().map(|dt| (win.clone(), now + dt)));
@@ -391,24 +469,27 @@ impl WtHost {
     /// Fällige Nachlege-Durchgänge: jeden Block in seiner jetzigen Reihenfolge noch einmal
     /// kacheln. Wer schon liegt, wo er soll, bleibt unberührt liegen (gleiche Lage).
     fn settle_due(&mut self, now: f64, names: &[String]) {
-        let due: BTreeSet<String> = self.settle.iter().filter(|(_, t)| *t <= now).map(|(w, _)| w.clone()).collect();
+        // Startet im Block gerade ein Agent neu (`wt_restart.rs`), fehlt sein Fenster: jetzt
+        // nachgelegt, rückten die übrigen in seine Lücke. Der Durchgang wartet so lange.
+        let busy: BTreeSet<String> = self.restarts.keys().map(|s| s.chars().take(1).collect()).collect();
+        let due: BTreeSet<String> = self.settle.iter().filter(|(w, t)| *t <= now && !busy.contains(w)).map(|(w, _)| w.clone()).collect();
         if due.is_empty() {
             return;
         }
-        self.settle.retain(|(_, t)| *t > now);
+        self.settle.retain(|(w, t)| *t > now || busy.contains(w));
         for win in due {
             let live = wt::slots_of(&win, names);
             if live.is_empty() {
                 continue;
             }
-            let d = self.fx.desktop.clone();
-            let hold = self.frame_hold.clone();
+            let (d, parked) = (self.fx.desktop.clone(), self.parked_now.clone());
             self.screen.remove(&win);
             self.worker.run(move || {
+                let live = open::tile_now(d.as_ref(), &win, &live, &parked);
                 let lying: Vec<String> = wt_tiles::screen_rows(d.as_ref(), &live).concat();
                 let order = deck_core::arrange::keep_order(&lying, &live, None);
                 // Muss doch noch ein Fenster umziehen, dann wie jeder Umzug unter dem Vorhang.
-                retile_veiled(d.as_ref(), &order, &hold);
+                retile_veiled(d.as_ref(), &order);
             });
         }
     }
@@ -457,6 +538,17 @@ impl WtHost {
         self.started.clone()
     }
 
+    /// PID und Startzeit der Shell eines lebenden Agenten (`.wtpid`).
+    pub fn shell_of(&mut self, slot: &str) -> Option<(u32, i64)> {
+        self.alive_slots();
+        self.shells.get(slot).copied()
+    }
+
+    /// Lebt die Shell mit dieser PID und Startzeit noch (oder trägt eine fremde die PID)?
+    pub fn shell_alive(&self, pid: u32, created: i64) -> bool {
+        self.fx.procs.process_start(pid).is_some_and(|start| wt::same_start(start as i64, created))
+    }
+
     pub fn terminals(&mut self, win: &str) -> Vec<String> {
         if !self.has(win) {
             return Vec::new();
@@ -500,12 +592,24 @@ impl WtHost {
         if slots.is_empty() {
             return;
         }
-        self.screen.remove(win);
-        let (d, hold) = (self.fx.desktop.clone(), self.frame_hold.clone());
+        let (rows, cols) = self.screen_rows(win);
+        let lying = rows.concat();
+        let shown: Vec<String> = slots.iter().filter(|s| lying.contains(s)).cloned().collect();
+        match deck_core::arrange::rows_like(&rows, &shown) {
+            Some(rows) => {
+                self.screen.insert(win.to_string(), ((self.clock)(), rows, cols));
+            }
+            None => {
+                self.screen.remove(win);
+            }
+        }
+        let (d, parked, win) = (self.fx.desktop.clone(), self.parked_now.clone(), win.to_string());
         self.worker.run(move || {
+            // Ein Fenster, das eben erst aufging, gehört mit dazu: hinten an.
+            let slots = open::tile_now(d.as_ref(), &win, &slots, &parked);
             let plan = wt_tiles::tile_plan(d.as_ref(), &slots, 0);
             if !wt_tiles::only_moves(d.as_ref(), &plan) {
-                retile_veiled(d.as_ref(), &slots, &hold);
+                retile_veiled(d.as_ref(), &slots);
                 return;
             }
             // Umsortieren tauscht Plätze gleich großer Kacheln: kein Terminal muss neu
@@ -513,9 +617,15 @@ impl WtHost {
             // tools/probe, auch unter Last). Ein Vorhang kostete hier nur Zeit (280 → 680 ms
             // bis zur Ruhe). Ringe und Schatten warten, bis alle liegen, und ziehen dann in
             // einem Schritt nach, statt jedem Fenster einzeln.
-            let _hold = Holding::start(&hold);
             wt_tiles::tile(d.as_ref(), &slots, 0);
         });
+    }
+
+    /// Die Reihen, in denen die Fenster dieses Blocks gleich liegen werden. Mitten im Umlegen
+    /// gemessen stünden zwei in einer Kachel, und das Panel zeigte kurz falsche Reihen.
+    pub fn expect_rows(&mut self, win: &str, rows: Vec<Vec<String>>) {
+        let cols = self.screen_rows(win).1;
+        self.screen.insert(win.to_string(), ((self.clock)(), rows, cols));
     }
 
     /// Den Block vergessen. Laufende Panes bleiben offen: „vergessen“ heißt, das Deck
@@ -566,32 +676,47 @@ impl WtHost {
     }
 
     /// Einen Agenten in einem eigenen Fenster `deck-<Slot>` im Ordner des Blocks öffnen.
-    /// `args` ist die fertige Flag-Zeile (`agent_flags::flags`). `true` = angenommen.
-    pub fn create_agent(&mut self, win: &str, model: Option<&str>, args: Option<&str>) -> bool {
-        let Some(folder) = self.folder(win) else { return false };
+    /// `args` ist die fertige Flag-Zeile (`agent_flags::flags`), `account` das Konto, unter
+    /// dem er startet (`None` = Hauptkonto ohne weiteres). Liefert den Slot-Namen, `None` =
+    /// nicht angenommen.
+    pub fn create_agent(&mut self, win: &str, model: Option<&str>, args: Option<&str>, account: Option<&LaunchAccount>) -> Option<String> {
+        let folder = self.folder(win)?;
         let name = wt::next_slot(win, &self.taken(win));
         let argv = match wt::claude_argv(model, args) {
             Ok(a) => a,
             Err(e) => {
                 note(format!("wt_host.create {name}: Argumente unbrauchbar ({e})"));
-                return false;
+                return None;
             }
         };
-        if self.claim_reserve(win, &folder, &argv) {
-            return true;
+        if let Some(claimed) = self.claim_reserve(win, &folder, &argv, account) {
+            return Some(claimed);
         }
-        self.open_agent(win, &name, &folder, &argv);
-        true
+        self.open_agent(win, &name, &folder, &argv, account);
+        Some(name)
     }
 
-    /// Vergebene Slot-Namen eines Blocks: lebende, angeforderte und die der Reserve
-    /// (auch einer eben beendeten, deren Shell noch kommen kann).
+    /// Vergebene Slot-Namen eines Blocks: lebende, angeforderte, die der Reserve (auch einer
+    /// eben beendeten, deren Shell noch kommen kann) und die gehaltenen.
     fn taken(&mut self, win: &str) -> Vec<String> {
+        self.taken_but(win, None)
+    }
+
+    /// Wie [`Self::taken`]; `own` ist der eigene gehaltene Name eines Wiederöffnens.
+    fn taken_but(&mut self, win: &str, own: Option<&str>) -> Vec<String> {
         let mut taken = self.terminals(win);
         taken.extend(self.pending.keys().cloned());
         taken.extend(self.reserve.slot().map(String::from));
         taken.extend(self.reserve.doomed_slots().cloned());
+        taken.extend(self.restarts.keys().cloned());
+        taken.extend(self.dropped_restarts.keys().cloned());
+        taken.extend(self.held.iter().filter(|h| Some(h.as_str()) != own).cloned());
         taken
+    }
+
+    /// Die Namen, die das Deck für ein Fortsetzen oder Wiederherstellen frei hält.
+    pub fn set_held(&mut self, held: BTreeSet<String>) {
+        self.held = held;
     }
 
     /// Tote Pane-Shells seit dem letzten Aufruf (`deck_core::crash_resume`).
@@ -602,11 +727,19 @@ impl WtHost {
 
     /// Eine abgestürzte Session wieder öffnen: möglichst unter ihrem alten Slot-Namen, im
     /// Ordner `cwd` (falls es ihn gibt, sonst im Ordner des Blocks), mit der Flag-Zeile
-    /// `args` und auf Wunsch einem ersten Prompt. Liefert den Slot-Namen, `None` = nicht
-    /// gestartet.
-    pub fn resume_agent(&mut self, win: &str, prefer: &str, cwd: Option<&str>, args: &str, prompt: Option<&str>) -> Option<String> {
+    /// `args` und auf Wunsch einem ersten Prompt, unter dem Konto `account`. Liefert den
+    /// Slot-Namen, `None` = nicht gestartet.
+    pub fn resume_agent(
+        &mut self,
+        win: &str,
+        prefer: &str,
+        cwd: Option<&str>,
+        args: &str,
+        prompt: Option<&str>,
+        account: Option<&LaunchAccount>,
+    ) -> Option<String> {
         let block = self.folder(win)?;
-        let taken = self.taken(win);
+        let taken = self.taken_but(win, Some(prefer));
         let fits = wt::split_slot(prefer).is_some_and(|(w, _)| w == win) && !taken.iter().any(|t| t == prefer);
         let name = if fits { prefer.to_string() } else { wt::next_slot(win, &taken) };
         let folder = cwd.filter(|c| std::path::Path::new(c).is_dir()).map_or(block, String::from);
@@ -618,7 +751,7 @@ impl WtHost {
             }
         };
         argv.extend(prompt.map(String::from));
-        self.open_agent(win, &name, &folder, &argv);
+        self.open_agent(win, &name, &folder, &argv, account);
         Some(name)
     }
 
@@ -628,7 +761,7 @@ impl WtHost {
     /// vorn“): die liegenden rücken beiseite, das neue geht auf, alle bekommen ihre
     /// Kachel, erst dann geht der Vorhang weg. Man sieht den alten Block stehen und dann
     /// den neuen auf einmal, ohne Überlappen und ohne Nachruckeln.
-    fn open_agent(&mut self, win: &str, name: &str, folder: &str, argv: &[String]) {
+    fn open_agent(&mut self, win: &str, name: &str, folder: &str, argv: &[String], account: Option<&LaunchAccount>) {
         note(format!("Agent {name}: wird geöffnet"));
         let name = name.to_string();
         let (spot, order, ahead) = self.next_spot(win);
@@ -637,50 +770,23 @@ impl WtHost {
             self.spots.insert(name.clone(), *sp);
         }
         let target = spot.as_ref().map(|(_, r)| *r);
-        let line = self.window_line(&name, folder, argv, spot.as_ref().map(|(sp, _)| sp));
-        let launcher = self.fx.launcher.clone();
-        let d = self.fx.desktop.clone();
-        let hold = self.frame_hold.clone();
+        let line = self.window_line(&name, folder, argv, spot.as_ref().map(|(sp, _)| sp), account);
         self.screen.remove(win);
-        self.worker.run(move || {
-            let d = d.as_ref();
-            under_curtain(d, target, &hold, |wait| {
-                let Some(wait) = wait else {
-                    // Ohne Vorhang: erst die liegenden beiseite, dann das neue in die frei
-                    // gewordene Kachel.
-                    if !order.is_empty() {
-                        wt_tiles::tile(d, &order, ahead.len() + 1);
-                    }
-                    launcher.launch(&line);
-                    return;
-                };
-                // Aufträge laufen nacheinander: wer vorher angefordert wurde, steht schon
-                // (oder kommt nicht mehr). Also zählt, was wirklich ein Fenster hat.
-                let mut block = order;
-                block.extend(ahead.into_iter().filter(|n| wt_tiles::hwnd_of(d, n).is_some()));
-                if !block.is_empty() {
-                    wt_tiles::tile(d, &block, 1);
-                }
-                launcher.launch(&line);
-                let until = Instant::now() + OPEN_WAIT;
-                while wt_tiles::hwnd_of(d, &name).is_none() && Instant::now() < until {
-                    wait(Duration::from_millis(40));
-                }
-                block.push(name);
-                // Windows Terminal setzt die Größe eines frischen Fensters gern noch einmal
-                // selbst (ganze Zeichen, Rand weg): so lange nachlegen, bis es hält.
-                place_until_still(d, &block, wait, OPEN_ROUNDS);
-            });
-        });
+        if let Ok(mut q) = self.opens.lock() {
+            q.push_back(OpenRequest { win: win.to_string(), name, line, target, order, ahead: ahead.len(), reserve: false });
+        }
+        let (launcher, d, queue, parked) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.opens.clone(), self.parked_now.clone());
+        self.worker.run(move || open::open_queued(d.as_ref(), launcher.as_ref(), &queue, &parked));
     }
 
     /// Kommandozeile für `wt.exe`: PowerShell mit `wt_agent.ps1`, bei Agenten in WSL
-    /// `deck-wsl.exe` mit dem Ordner als Linux-Pfad (`deck_core::wsl_launch`).
-    fn window_line(&self, name: &str, folder: &str, argv: &[String], spot: Option<&wt::Spot>) -> Vec<String> {
+    /// `deck-wsl.exe` mit dem Ordner als Linux-Pfad (`deck_core::wsl_launch`). Das Konto
+    /// reist in der Spec (`deck_core::wt_spec`); in WSL gibt es nur das Hauptkonto.
+    fn window_line(&self, name: &str, folder: &str, argv: &[String], spot: Option<&wt::Spot>, account: Option<&LaunchAccount>) -> Vec<String> {
         let s = &self.setup;
         let state = s.state_dir.to_string_lossy();
         let Some(l) = &s.wsl else {
-            let spec = wt::launch_spec(name, &state, argv);
+            let spec = deck_core::wt_spec::launch_spec_for(name, &state, argv, account);
             return wt::wt_argv(&s.wt_exe, name, folder, &s.shell, &s.script.to_string_lossy(), &spec, s.profile.as_deref(), self.scheme, spot);
         };
         // Ein Ordner außerhalb der Distro (anderes Laufwerk ohne Einhängung) bleibt ohne
@@ -741,9 +847,8 @@ impl WtHost {
         if slots.is_empty() {
             return false;
         }
-        let (d, hold) = (self.fx.desktop.clone(), self.frame_hold.clone());
+        let d = self.fx.desktop.clone();
         self.worker.run(move || {
-            let _hold = Holding::start(&hold);
             let mut hwnds = Vec::new();
             for s in &slots {
                 if let Some(h) = wt_tiles::hwnd_of(d.as_ref(), s)
@@ -767,10 +872,9 @@ impl WtHost {
         if slots.is_empty() {
             return false;
         }
-        let (d, hold) = (self.fx.desktop.clone(), self.frame_hold.clone());
+        let d = self.fx.desktop.clone();
         self.worker.run(move || {
-            let _hold = Holding::start(&hold);
-            wt_tiles::bring_front(d.as_ref(), &slots, cursor, &|wait| crate::group_shadow::catch_up(&hold, wait));
+            wt_tiles::bring_front(d.as_ref(), &slots, cursor);
         });
         true
     }
@@ -801,10 +905,9 @@ impl WtHost {
     /// und die Agentenfenster minimieren.
     pub fn hide_all(&mut self, slots: &[String], back: Option<deck_win::Hwnd>) {
         let slots = slots.to_vec();
-        let (d, hold) = (self.fx.desktop.clone(), self.frame_hold.clone());
+        let d = self.fx.desktop.clone();
         self.worker.run(move || {
-            let _hold = Holding::start(&hold);
-            wt_tiles::hide(d.as_ref(), &slots, back, &|wait| crate::group_shadow::catch_up(&hold, wait));
+            wt_tiles::hide(d.as_ref(), &slots, back);
         });
     }
 
@@ -820,46 +923,32 @@ impl WtHost {
     }
 
     /// Den Agenten beenden: die Shell des Panes samt claude (Profil „Agent Deck“ macht
-    /// das Fenster dann selbst zu). `false` = der Slot lebt nicht.
+    /// das Fenster dann selbst zu), auch mitten im Neustart. `false` = der Slot lebt nicht.
     pub fn close_agent(&mut self, slot: &str) -> bool {
+        if self.drop_restart(slot) {
+            return true;
+        }
         let Some(pid) = self.alive_slots().get(slot).copied() else { return false };
         note(format!("Agent {slot}: wird geschlossen (pid {pid})"));
-        let path = self.setup.state_dir.join(format!("{slot}{}", wt::PID_SUFFIX));
-        let p = self.fx.procs.clone();
+        let pid_file = self.setup.state_dir.join(format!("{slot}{}", wt::PID_SUFFIX));
         self.closing.insert(slot.to_string());
         // Die übrigen des Blocks in ihrer jetzigen Reihenfolge: sie rücken unter dem
         // Vorhang zusammen, man sieht weder das Loch noch das Nachrutschen.
         let win: String = slot.chars().take(1).collect();
         let lying: Vec<String> = self.screen_rows(&win).0.concat();
         let rest = deck_core::arrange::keep_order(&lying, &self.terminals(&win), Some(slot));
-        let slot = slot.to_string();
-        let d = self.fx.desktop.clone();
-        let hold = self.frame_hold.clone();
         self.screen.remove(&win);
+        if let Ok(mut q) = self.closes.lock() {
+            q.push_back(CloseRequest { slot: slot.to_string(), win, pid, pid_file, rest });
+        }
+        let (d, procs, queue, parked, ender) =
+            (self.fx.desktop.clone(), self.fx.procs.clone(), self.closes.clone(), self.parked_now.clone(), self.ender.clone());
         self.worker.run(move || {
-            let d = d.as_ref();
-            let around = wt_tiles::hwnd_of(d, &slot).and_then(|h| d.window_rect(h));
-            under_curtain(d, around, &hold, |wait| {
-                match p.kill_tree(pid) {
-                    Ok(()) => {
-                        let _ = fs::remove_file(&path);
-                        // Ein Ende ohne das Deck protokolliert `crash_resume` samt Urteil.
-                        note(format!("Agent {slot} beendet (vom Deck geschlossen)"));
-                    }
-                    Err(e) => {
-                        note(format!("wt_host.close pid={pid}: {e}"));
-                        return;
-                    }
-                }
-                let Some(wait) = wait else { return };
-                let until = Instant::now() + CLOSE_WAIT;
-                while wt_tiles::hwnd_of(d, &slot).is_some() && Instant::now() < until {
-                    wait(Duration::from_millis(30));
-                }
-                if !rest.is_empty() {
-                    place_until_still(d, &rest, wait, 2);
-                }
-            });
+            let ending = close::close_queued(d.as_ref(), &queue, &parked);
+            if ending.is_empty() {
+                return;
+            }
+            ender.run(move || close::end_shells(d.as_ref(), procs.as_ref(), ending));
         });
         self.alive_ts = -1.0;
         true

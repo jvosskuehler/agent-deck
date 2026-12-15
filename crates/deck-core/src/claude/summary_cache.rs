@@ -220,6 +220,25 @@ impl Default for SummaryGates {
     }
 }
 
+/// Längste Pause (s) nach wiederholt gescheiterten Läufen.
+const RETRY_MAX_S: f64 = 3600.0;
+
+/// So lange (s) ruht eine Session nach `fails` gescheiterten Läufen in Folge: doppelt so
+/// lange je Fehlschlag. Ein gescheiterter Lauf (Limit erreicht, abgemeldet, offline)
+/// kostet jedes Mal einen `claude`-Prozess, und ohne Pause käme alle paar Sekunden einer.
+fn retry_wait(fails: u64, cooldown: f64) -> f64 {
+    (cooldown * 2f64.powi(fails.min(16) as i32)).min(RETRY_MAX_S)
+}
+
+/// Fehlschläge von vor `since` (Unix-Sekunden) vergessen: sie galten einem anderen Konto.
+pub fn forgive_failed_runs(dir: &Path, session_id: &str, since: f64) {
+    let Some(cache) = read_cache(dir, session_id) else { return };
+    let fails = cache.get("try_fails").and_then(Value::as_u64).unwrap_or(0);
+    if fails > 0 && number(cache.get("try_ts")).unwrap_or(0.0) < since {
+        let _ = merge_cache(dir, session_id, vec![("try_fails", 0.into())]);
+    }
+}
+
 /// Was die App für eine Session tun soll.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SummaryPlan {
@@ -232,7 +251,8 @@ pub enum SummaryPlan {
 
 /// Entscheiden, ob neu erzeugt wird: ohne Cache, bei anderer Sprache, bei einem
 /// Lagebild in altem Format, oder wenn das Transcript um `min_growth` gewachsen UND der
-/// letzte Lauf `cooldown` her ist.
+/// letzte Lauf `cooldown` her ist. Nach einem gescheiterten Lauf in keinem Fall vor
+/// Ablauf von [`retry_wait`].
 pub fn plan_summary(
     projects: &Path,
     dir: &Path,
@@ -249,6 +269,10 @@ pub fn plan_summary(
     let cached = Some(text_field(&cache, "summary")).filter(|s| !s.is_empty());
     let Some(path) = transcript_path(projects, session_id, cwd) else { return SummaryPlan::Cached(cached) };
     let size = size_of(&path);
+    let fails = cache.get("try_fails").and_then(Value::as_u64).unwrap_or(0);
+    if fails > 0 && now - number(cache.get("try_ts")).unwrap_or(0.0) < retry_wait(fails, gates.cooldown) {
+        return SummaryPlan::Cached(cached);
+    }
     // Alt-Caches ohne "lang" gelten als deutsch.
     let cache_lang = cache.get("lang").and_then(Value::as_str).unwrap_or("german");
     let current = cache.get("brief_v").and_then(Value::as_u64) == Some(BRIEF_VERSION);
@@ -273,8 +297,8 @@ pub fn plan_summary(
 }
 
 /// Antwort von `claude` übernehmen (`None` = Aufruf gescheitert). Trifft sie das Format
-/// nicht, bleibt der alte Cache-Wert. Ersetzt nur die Summary-Felder; geliefert wird die
-/// Kurzform für den Hover.
+/// nicht, bleibt der alte Cache-Wert, und der Fehlschlag wird gezählt (`try_fails`,
+/// `try_ts`). Ersetzt nur die Summary-Felder; geliefert wird die Kurzform für den Hover.
 pub fn finish_summary(
     dir: &Path,
     session_id: &str,
@@ -284,7 +308,11 @@ pub fn finish_summary(
     now: f64,
     cached: Option<String>,
 ) -> Option<String> {
-    let Some(brief) = briefing::parse(output.unwrap_or("")) else { return cached };
+    let Some(brief) = briefing::parse(output.unwrap_or("")) else {
+        let fails = read_cache(dir, session_id).and_then(|c| c.get("try_fails").and_then(Value::as_u64)).unwrap_or(0);
+        let _ = merge_cache(dir, session_id, vec![("try_fails", (fails + 1).into()), ("try_ts", now.into())]);
+        return cached;
+    };
     let summary = brief.short(lang);
     let _ = merge_cache(
         dir,
@@ -296,6 +324,7 @@ pub fn finish_summary(
             ("size", size.into()),
             ("ts", now.into()),
             ("lang", lang.into()),
+            ("try_fails", 0.into()),
         ],
     );
     Some(summary)

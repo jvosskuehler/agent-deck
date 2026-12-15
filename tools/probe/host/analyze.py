@@ -39,6 +39,20 @@ def load(path):
     return out
 
 
+def close_lost_veils(events):
+    """Der Hook verliert gelegentlich Ende und Zerstörung eines Vorhangs, oder meldet ein
+    „hide“, nach dem das Fenster noch sichtbar ist und sich bewegt. Ohne Ende stünde der
+    Vorhang bis zum Schluss. Beim Lüften folgt das Ende gut 20 ms auf sein letztes
+    Ereignis, also wird es dort nachgetragen, wenn das letzte Ereignis kein Ende ist."""
+    last = {}
+    for e in events:
+        if e.get("cls") == VEIL and e.get("h") is not None:
+            last[e["h"]] = e
+    lost = [{"t": e["t"] + 20, "ev": "destroy", "h": h, "cls": VEIL}
+            for h, e in last.items() if not (e["ev"] == "destroy" or (e["ev"] == "hide" and not e.get("vis")))]
+    return sorted(events + lost, key=lambda e: e["t"])
+
+
 def same(a, b, slack=SLACK):
     return a is not None and b is not None and all(abs(x - y) <= slack for x, y in zip(a, b))
 
@@ -128,6 +142,9 @@ def analyze_events(events, ring):
         seen = {s: [f] for s, f in start.items()}  # sichtbare Lagen je Slot
         hidden_moves = {}
         veil_on = veil_off = None
+        veils = []  # (an, ab) jedes Vorhangs im Abschnitt
+        fg_changes = 0
+        first_new = None  # erstes neues Agentenfenster, sichtbar ohne Vorhang
         last_move = None
         fg = None
         trouble_ms = {"missing": 0.0, "stray": 0.0}
@@ -151,11 +168,19 @@ def analyze_events(events, ring):
             if e["ev"] == "fg" and e.get("cls") == WT:
                 # Der letzte Wechsel zählt; den Titel trägt ein frisches Fenster erst später.
                 fg = (e["h"], e["t"] - t0)
+                fg_changes += 1
             if e.get("cls") == VEIL:
                 if desk.veiled() and veil_on is None:
                     veil_on = e["t"] - t0
+                # Jedes neue Vorhangfenster ist ein Vorhang (eines je Monitor, die VM hat einen).
+                if e.get("vis") and e["ev"] not in ("hide", "destroy") and (not veils or veils[-1][2] != e["h"]):
+                    if veils and veils[-1][1] is None:
+                        veils[-1][1] = e["t"] - t0
+                    veils.append([e["t"] - t0, None, e["h"]])
                 if was_veiled and not desk.veiled():
                     veil_off = e["t"] - t0
+                    if veils and veils[-1][1] is None:
+                        veils[-1][1] = veil_off
                     # Was unter dem Vorhang entstand, sieht man jetzt: jede Lage zählt.
                     for s_, f_ in desk.agents().items():
                         if not same(f_, seen.setdefault(s_, [None])[-1]):
@@ -181,6 +206,8 @@ def analyze_events(events, ring):
                 elif f is not None and not same(f, seen.setdefault(s, [None])[-1]):
                     seen[s].append(f)
             state = ring_trouble(desk, ring) if not desk.veiled() else ([], [])
+            if first_new is None and not desk.veiled() and any(s_ not in start for s_ in desk.agents()):
+                first_new = round(e["t"] - t0, 1)
         end = desk.agents()
         for s_, f_ in end.items():
             if not [x for x in seen.get(s_, []) if x is not None]:
@@ -198,6 +225,11 @@ def analyze_events(events, ring):
             "segment": name,
             "duration_ms": round(last_move, 1) if last_move is not None else 0,
             "veil_on_ms": veil_on, "veil_ms": (veil_off - veil_on) if veil_on is not None and veil_off is not None else None,
+            "veil_count": len(veils),
+            "veil_total_ms": round(sum((b if b is not None else t1 - t0) - a for a, b, _ in veils), 1),
+            "fg_changes": fg_changes,
+            "first_new_visible_ms": first_new,
+            "final": end,
             "focus": fg,
             "windows": per,
             "ring_missing_ms": round(trouble_ms["missing"], 1),
@@ -213,10 +245,17 @@ def analyze_events(events, ring):
 
 def main():
     folder = Path(sys.argv[1])
-    events = load(folder / "events.jsonl")
+    events = close_lost_veils(load(folder / "events.jsonl"))
     info = json.loads((folder / "info.json").read_text(encoding="utf-8-sig")) if (folder / "info.json").exists() else {}
     ring = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     metrics = {"info": info, "events": analyze_events(events, ring)}
+    for seg in metrics["events"]:
+        final = seg.pop("final")
+        if seg["segment"] == info.get("name"):
+            import burst
+            summary = burst.summarize(info, final)
+            if summary:
+                metrics["burst"] = summary
     video = folder / "video.mkv"
     if video.exists():
         import analyze_video

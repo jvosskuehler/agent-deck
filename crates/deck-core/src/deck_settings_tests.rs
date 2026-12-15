@@ -20,15 +20,12 @@ fn a_missing_or_empty_file_is_a_fresh_install() {
 }
 
 #[test]
-fn a_fresh_install_gets_only_the_version_and_everything_with_side_effects_stays_off() {
+fn a_fresh_install_gets_only_the_version() {
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir(home.path().join("Repos")).unwrap();
     let mut s = Map::new();
     assert!(migrate(&mut s, Origin::Fresh, home.path()));
     assert_eq!(Value::Object(s.clone()), json!({"settings_version": 1}));
-    for sw in Switch::ALL {
-        assert_eq!(on(&s, sw), matches!(sw, Switch::AutoCompact), "{}", sw.key());
-    }
     assert_eq!(model(&s), None, "ohne --model");
     assert_eq!(repos_root(&s), None, "kein still angenommenes ~/Repos");
 }
@@ -39,11 +36,8 @@ fn an_existing_install_without_version_keeps_todays_behaviour() {
     std::fs::create_dir(home.path().join("Repos")).unwrap();
     let mut s = map(json!({"dock_edge": "left"}));
     assert!(migrate(&mut s, Origin::Existing, home.path()));
-    for sw in Switch::ALL {
-        assert_eq!(s.get(sw.key()), Some(&json!(true)), "{} ausdrücklich an", sw.key());
-    }
     assert_eq!(s["model"], "opus[1m]");
-    let known = ["dock_edge", "auto_permission_mode", "auto_compact", "model", "appearance", "repos_root", "settings_version"];
+    let known = ["dock_edge", "model", "appearance", "repos_root", "settings_version"];
     assert!(s.keys().all(|k| known.contains(&k.as_str())), "nichts Ausgedachtes dazu: {s:?}");
     assert_eq!(s["repos_root"], json!(home.path().join("Repos").to_string_lossy()));
     assert_eq!(s["settings_version"], 1);
@@ -69,8 +63,8 @@ fn the_migration_keeps_values_the_owner_already_chose() {
         "auto_compact": false, "model": "fable", "extension_key": "x", "terminal_home": "D:/Code"
     }));
     migrate(&mut s, Origin::Existing, home.path());
-    assert_eq!(s["auto_compact"], false);
-    assert_eq!(s["auto_permission_mode"], true);
+    assert_eq!(s["auto_compact"], false, "ein alter Schalter bleibt ungelesen stehen");
+    assert!(!s.contains_key("auto_permission_mode"), "kein Schalter wird mehr nachgetragen");
     assert_eq!(s["model"], "fable");
     assert_eq!(s["extension_key"], "x", "fremde Schlüssel bleiben stehen");
     assert_eq!(s["repos_root"], "D:/Code", "der alte Schlüssel wird übernommen");
@@ -85,21 +79,13 @@ fn without_a_repos_folder_the_migration_sets_none() {
 }
 
 #[test]
-fn a_versioned_file_is_left_alone_even_with_missing_switches() {
+fn a_versioned_file_is_left_alone() {
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir(home.path().join("Repos")).unwrap();
     let installer = json!({"settings_version": 1, "repos_root": "C:/src", "auto_compact": false});
     let mut s = map(installer.clone());
     assert!(!migrate(&mut s, Origin::Existing, home.path()));
     assert_eq!(Value::Object(s.clone()), installer);
-    assert!(!on(&s, Switch::AutoPermissionMode), "fehlt = Vorgabe aus");
-}
-
-#[test]
-fn a_switch_with_the_wrong_type_counts_as_missing() {
-    let s = map(json!({"auto_permission_mode": "ja", "auto_compact": 0}));
-    assert!(!on(&s, Switch::AutoPermissionMode));
-    assert!(on(&s, Switch::AutoCompact));
 }
 
 #[test]
@@ -120,4 +106,13 @@ fn a_repos_folder_counts_only_with_a_git_repo_inside() {
     assert_eq!(repos_state(Some(dir.path())), ReposState::Ok);
     let s = map(json!({"repos_root": dir.path().to_string_lossy()}));
     assert_eq!(usable_repos_root(&s).as_deref(), Some(dir.path()));
+}
+
+#[test]
+fn an_existing_repos_folder_without_any_repo_still_gets_a_home_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = map(json!({"repos_root": dir.path().to_string_lossy()}));
+    assert_eq!(usable_repos_root(&s).as_deref(), Some(dir.path()));
+    let gone = map(json!({"repos_root": dir.path().join("fehlt").to_string_lossy()}));
+    assert_eq!(usable_repos_root(&gone), None);
 }

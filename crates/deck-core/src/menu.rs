@@ -11,6 +11,10 @@ pub enum MenuAction {
     Effort(String, String),
     Mode(String, String),
     Close(String),
+    /// Untermenü „Konto“: den Agenten auf ein Konto festlegen; `None` = folgt dem Standard.
+    Account(String, Option<String>),
+    /// Untermenü „Konto“, „Jetzt wechseln“: den wartenden Umzug sofort beginnen.
+    AccountNow(String),
     /// Kopf eines Blocks: Bindung des Buchstabens vergessen.
     Forget(String),
 }
@@ -24,6 +28,8 @@ impl MenuAction {
             MenuAction::Effort(s, v) => format!("effort|{s}|{v}"),
             MenuAction::Mode(s, v) => format!("mode|{s}|{v}"),
             MenuAction::Close(s) => format!("close|{s}"),
+            MenuAction::Account(s, id) => format!("account|{s}|{}", id.as_deref().unwrap_or("")),
+            MenuAction::AccountNow(s) => format!("account-now|{s}"),
             MenuAction::Forget(w) => format!("forget|{w}"),
         }
     }
@@ -41,6 +47,8 @@ impl MenuAction {
             ("effort", Some(v)) => MenuAction::Effort(slot, v),
             ("mode", Some(v)) => MenuAction::Mode(slot, v),
             ("close", None) => MenuAction::Close(slot),
+            ("account", Some(v)) => MenuAction::Account(slot, Some(v).filter(|v| !v.is_empty())),
+            ("account-now", None) => MenuAction::AccountNow(slot),
             ("forget", None) => MenuAction::Forget(slot),
             _ => return None,
         })
@@ -67,6 +75,9 @@ mod tests {
             MenuAction::Effort("C2".into(), "Ultracode".into()),
             MenuAction::Mode("C2".into(), "bypass".into()),
             MenuAction::Close("D4".into()),
+            MenuAction::Account("D4".into(), Some("a2".into())),
+            MenuAction::Account("D4".into(), None),
+            MenuAction::AccountNow("D4".into()),
             MenuAction::Forget("B".into()),
         ] {
             assert_eq!(MenuAction::parse(&a.id()), Some(a));

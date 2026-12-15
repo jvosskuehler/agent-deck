@@ -300,3 +300,71 @@ fn a_cache_without_account_is_foreign_once_the_account_is_known() {
     assert_eq!(r.http.calls.load(Ordering::SeqCst), 1);
     assert_eq!(cache(&r)["account"], "a@x.de");
 }
+
+/// Tokens, die sich zwischen zwei Abrufen austauschen lassen (Erneuerung durch die CLI).
+struct SwapTokens(Mutex<Vec<String>>);
+
+impl TokenSource for SwapTokens {
+    fn tokens(&self, _: bool) -> Result<Vec<String>, String> {
+        let t = self.0.lock().unwrap().clone();
+        if t.is_empty() { Err("CLI: abgelaufen".into()) } else { Ok(t) }
+    }
+
+    fn account(&self) -> Option<String> {
+        Some("a@x.de".into())
+    }
+}
+
+fn swap_rig(tokens: Arc<SwapTokens>, replies: Vec<Result<HttpReply, Transport>>) -> (tempfile::TempDir, SharedPoller, Arc<ScriptHttp>) {
+    let dir = tempfile::tempdir().unwrap();
+    let http = Arc::new(ScriptHttp::new(replies));
+    let lock = Arc::new(FakeLock { busy: AtomicBool::new(false) });
+    let poller = SharedPoller::new(dir.path().to_path_buf(), lock, tokens, http.clone(), Arc::new(|| NOW), Arc::new(|| 0.0));
+    (dir, poller, http)
+}
+
+#[test]
+fn a_renewed_token_lifts_the_wait_after_a_rejection() {
+    // Das abgelaufene Token brachte 429 mit einer Stunde Sperre. Erneuert die CLI das
+    // Token, wird sofort gefragt, nicht erst nach der Stunde.
+    let tokens = Arc::new(SwapTokens(Mutex::new(vec!["alt".into()])));
+    let (_dir, poller, http) = swap_rig(tokens.clone(), vec![reply(429, Some("3600"), ""), reply(200, None, "{}")]);
+    assert!(poller.get_usage(false).error.is_some());
+    poller.get_usage(false);
+    assert_eq!(http.calls.load(Ordering::SeqCst), 1, "dieselben Tokens: die Sperre gilt");
+    *tokens.0.lock().unwrap() = vec!["neu".into()];
+    assert!(poller.get_usage(false).error.is_none(), "neues Token: sofort gefragt");
+    assert_eq!(http.calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_token_that_appears_after_none_was_there_is_used_at_once() {
+    let tokens = Arc::new(SwapTokens(Mutex::new(Vec::new())));
+    let (_dir, poller, http) = swap_rig(tokens.clone(), vec![reply(200, None, "{}")]);
+    assert!(poller.get_usage(false).error.is_some());
+    assert_eq!(http.calls.load(Ordering::SeqCst), 0);
+    *tokens.0.lock().unwrap() = vec!["neu".into()];
+    assert!(poller.get_usage(false).error.is_none());
+}
+
+#[test]
+fn a_renewed_token_that_is_refused_again_waits_out_the_lock() {
+    let tokens = Arc::new(SwapTokens(Mutex::new(vec!["alt".into()])));
+    let (_dir, poller, http) = swap_rig(tokens.clone(), vec![reply(429, Some("3600"), "")]);
+    poller.get_usage(false);
+    *tokens.0.lock().unwrap() = vec!["neu".into()];
+    poller.get_usage(false);
+    poller.get_usage(false);
+    assert_eq!(http.calls.load(Ordering::SeqCst), 2, "je neues Token genau ein Versuch");
+}
+
+#[test]
+fn an_expired_token_keeps_the_last_number_of_the_same_account() {
+    let r = rig_with(FixedTokens::of("a@x.de", vec![]), vec![reply(200, None, "{}")]);
+    let old = json!({"data": {"five_hour": {"utilization": 5.0}}, "data_ts": NOW - 600.0, "error": null,
+                     "next_ts": 0, "n429": 0, "interval": 120.0, "account": "a@x.de"});
+    std::fs::write(r.poller.cache_path(), old.to_string()).unwrap();
+    let v = r.poller.get_usage(false);
+    assert!(v.error.is_some());
+    assert_eq!(cache(&r)["data"]["five_hour"]["utilization"], 5.0, "letzter Wert bleibt");
+}

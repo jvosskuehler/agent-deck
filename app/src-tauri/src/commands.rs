@@ -33,6 +33,21 @@ pub async fn get_view(app: AppHandle) -> Res<DeckView> {
 }
 
 #[tauri::command]
+pub async fn get_standby(app: AppHandle) -> Res<deck_core::standby_view::StandbyView> {
+    Ok(lock(&shared(&app).standby).view(crate::now()))
+}
+
+/// Die Oberfläche meldet den Druck auf eine Marke, die Karte oder den Fenstergriff; ab da
+/// folgt Rust dem Zeiger selbst und entscheidet zwischen Klick, Doppelklick und Ziehen
+/// (`standby_press`). `x`/`y` braucht es nicht: Rust liest die Zeigerlage selbst.
+#[tauri::command]
+pub async fn standby_grab(app: AppHandle, slot: String, origin: String, x: f64, y: f64) -> Res<()> {
+    let _ = (x, y);
+    crate::standby_press::begin(&app, slot, origin);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn get_dock(app: AppHandle) -> Res<DockView> {
     Ok(lock(&shared(&app).dock).view())
 }
@@ -210,22 +225,6 @@ pub async fn focus_block(app: AppHandle, letter: String) -> Res<()> {
 #[tauri::command]
 pub async fn open_keys(app: AppHandle) -> Res<()> {
     present(&app, crate::ui_windows::KEYS);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn get_glow(app: AppHandle) -> Res<deck_core::glow::GlowView> {
-    Ok(crate::glow::view(&app))
-}
-
-#[tauri::command]
-pub async fn set_glow(app: AppHandle, glow: deck_core::glow::GlowSettings) -> Res<deck_core::glow::GlowView> {
-    Ok(crate::glow::set(&app, &glow))
-}
-
-#[tauri::command]
-pub async fn open_glow(app: AppHandle) -> Res<()> {
-    crate::glow::open(&app);
     Ok(())
 }
 

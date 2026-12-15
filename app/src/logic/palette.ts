@@ -130,3 +130,26 @@ export function usageDot(rustColor: string, scheme: Scheme): string {
       return rustColor;
   }
 }
+
+/**
+ * Kontofarben nach der Stelle des Kontos in der Kontenliste (`AccountView.index`), fünf je
+ * Modus. Sie stehen neben den Statusfarben und sind bewusst keine davon: Gold, Türkis,
+ * Rosa, Blau, Flieder. Ab dem sechsten Konto beginnt die Reihe von vorn.
+ */
+const ACCOUNT_COLORS: Record<Scheme, readonly string[]> = {
+  light: ["#7d6212", "#1c7069", "#93398c", "#3d62a8", "#6a4fa3"],
+  dark: ["#d9c27a", "#7fc8c2", "#d59ad0", "#9bb7e8", "#c9b0f0"],
+};
+
+/** Schrift auf einer in der Kontofarbe gefüllten Pille. */
+const ACCOUNT_ON: Record<Scheme, string> = { light: "#ffffff", dark: "#141413" };
+
+export function accountColor(index: number, scheme: Scheme): string {
+  const colors = ACCOUNT_COLORS[scheme];
+  const i = Number.isFinite(index) ? Math.abs(Math.trunc(index)) % colors.length : 0;
+  return colors[i];
+}
+
+export function accountOnColor(scheme: Scheme): string {
+  return ACCOUNT_ON[scheme];
+}

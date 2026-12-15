@@ -106,22 +106,43 @@ pub fn ticket_from_branch(branch: &str, prefix: &str) -> Option<String> {
     key_in_name(branch, &prefix, lenient).or_else(|| branch.split('/').find_map(|seg| number_in_name(seg, &prefix)))
 }
 
-/// Ticket aus dem Ordner: der Teil unter `wt` (`Repos/wt/4116-ui`), ein Ordner
-/// `wt-4116-ui` oder ein worktree von Claude Code (`.claude/worktrees/demo-4116`). Der
-/// tiefste passende Teil gewinnt.
-pub fn ticket_from_folder(dir: &str, prefix: &str) -> Option<String> {
-    let prefix = prefix.trim().to_uppercase();
+/// Die Namen der worktree-Ordner in einem Pfad, flachster zuerst: der Teil unter `wt` oder
+/// `worktrees`, ein Ordner `wt-<name>` und der Teil unter `<repo>.wt`. Den letzten legt
+/// das Deck selbst an (`prompts::TICKET_PROMPT`, Slug klein geschrieben): er zählt darum
+/// nachsichtig wie ein Branch `ticket/…` (`true`).
+fn worktree_names(dir: &str) -> Vec<(&str, bool)> {
     let parts: Vec<&str> = dir.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
-    let mut names: Vec<&str> = Vec::new();
+    let mut names = Vec::new();
     for (i, p) in parts.iter().enumerate() {
         let low = p.to_lowercase();
-        if (low == "wt" || low == "worktrees") && i + 1 < parts.len() {
-            names.push(parts[i + 1]);
+        let next = parts.get(i + 1).copied();
+        if let (true, Some(n)) = (low == "wt" || low == "worktrees", next) {
+            names.push((n, false));
+        } else if let (true, Some(n)) = (low.len() > 3 && low.ends_with(".wt"), next) {
+            names.push((n, true));
         } else if let Some(rest) = low.strip_prefix("wt-") {
-            names.push(&p[p.len() - rest.len()..]);
+            names.push((&p[p.len() - rest.len()..], false));
         }
     }
-    names.iter().rev().find_map(|n| key_in_name(n, &prefix, false).or_else(|| number_in_name(n, &prefix)))
+    names
+}
+
+/// Ticket aus dem Ordner: der Teil unter `wt` (`Repos/wt/4116-ui`), ein Ordner
+/// `wt-4116-ui`, ein worktree von Claude Code (`.claude/worktrees/demo-4116`) oder einer
+/// des Decks (`repo.wt/demo-4116`). Der tiefste passende Teil gewinnt.
+pub fn ticket_from_folder(dir: &str, prefix: &str) -> Option<String> {
+    let prefix = prefix.trim().to_uppercase();
+    worktree_names(dir).iter().rev().find_map(|(n, deck)| key_in_name(n, &prefix, *deck).or_else(|| number_in_name(n, &prefix)))
+}
+
+/// Wie [`ticket_from_folder`], ohne Projektkürzel aber mit der bloßen Nummer
+/// (`wt/4116-ui` → `4116`): für Auswertungen, die Tickets nur auseinanderhalten müssen.
+/// Ein ausgedachter Key wäre schlimmer als die Nummer.
+pub fn ticket_or_number_from_folder(dir: &str, prefix: &str) -> Option<String> {
+    ticket_from_folder(dir, prefix).or_else(|| {
+        let bare = prefix.trim().is_empty();
+        bare.then(|| worktree_names(dir).iter().rev().find_map(|(n, _)| LEADING_NUM.captures(n).map(|c| c[1].to_string())))?
+    })
 }
 
 /// Ticket aus dem Sessiontitel, mit denselben Regeln wie eine getippte Nachricht.

@@ -18,7 +18,11 @@ interface Shown {
   animate: boolean;
 }
 
-export function useSlide(edge: Edge, phase: Phase, ready: boolean): CSSProperties {
+/**
+ * In Tauri gleitet nicht die Seite, sondern die Form des Fensters (panel_skin.rs): eine
+ * Ebene mit Transform verlöre ClearType. `still` schaltet das Gleiten hier darum ab.
+ */
+export function useSlide(edge: Edge, phase: Phase, ready: boolean, still = false): CSSProperties {
   const [shown, setShown] = useState<Shown>({ edge, phase, ready, animate: false });
 
   if (shown.edge !== edge || shown.phase !== phase || shown.ready !== ready) {
@@ -35,6 +39,7 @@ export function useSlide(edge: Edge, phase: Phase, ready: boolean): CSSPropertie
     return () => window.clearTimeout(id);
   }, [shown, timing.durationMs]);
 
+  if (still) return {};
   return {
     transform: slideTransform(shown.edge, shown.phase),
     transition: shown.animate ? `transform ${timing.durationMs}ms ${timing.easing}` : "none",

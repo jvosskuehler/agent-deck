@@ -2,7 +2,8 @@
 # geoeffnet hat (app/src-tauri/src/wt_host.rs). Laeuft mit -NoExit: endet claude, bleibt die Shell im
 # Pane stehen und laesst sich weiter benutzen.
 #
-# -Spec ist Base64-JSON aus deck-core wt::launch_spec: { slot, state, args }.
+# -Spec ist Base64-JSON aus deck-core wt_spec::launch_spec_for: { slot, state, args,
+# config_dir?, account? }.
 param([Parameter(Mandatory = $true)][string]$Spec)
 
 $s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Spec)) | ConvertFrom-Json
@@ -31,9 +32,16 @@ $env:AGENT_DECK_SHELL = "$PID.$created"
 #    Claude fuer seine Werkzeug-Shells) nimmt ihm alle Farben.
 foreach ($n in 'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID',
                'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
-               'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'NO_COLOR') {
+               'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'NO_COLOR',
+               'AGENT_DECK_ACCOUNT') {
     Remove-Item "Env:$n" -ErrorAction SilentlyContinue
 }
+# Das Konto, unter dem dieser Agent laeuft (deck-core accounts): ein weiteres Konto hat
+# einen eigenen Konfigurationsordner, den nur diese Variable Claude Code nennt. Fuer das
+# Hauptkonto steht nichts in der Spec, dann bleibt alles, wie der Rechner es vorgibt.
+# Der Name ist fuer die Statuszeile und kommt nur, wenn das Deck mehrere Konten kennt.
+if ($s.config_dir) { $env:CLAUDE_CONFIG_DIR = $s.config_dir }
+if ($s.account) { $env:AGENT_DECK_ACCOUNT = $s.account }
 # Windows Terminal kann 24-Bit-Farben, sagt es aber nicht an; ohne die Variable rechnet
 # Claude seine Farben auf 256 herunter.
 $env:COLORTERM = 'truecolor'
@@ -49,4 +57,11 @@ $claudeDir = $env:CLAUDE_CONFIG_DIR
 if (-not $claudeDir) { $claudeDir = Join-Path $HOME '.claude' }
 $wtSettings = Join-Path $claudeDir 'agent-deck-wt.settings.json'
 if (Test-Path -LiteralPath $wtSettings) { $argv = @('--settings', $wtSettings) + $argv }
-& claude @argv
+# Der Installer von Claude Code legt claude.exe nach ~\.local\bin, traegt den Ordner aber
+# nicht immer in den PATH ein; der Installer des Decks nimmt es dort trotzdem an.
+$claudeExe = 'claude'
+if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+    $local = Join-Path $HOME '.local\bin\claude.exe'
+    if (Test-Path -LiteralPath $local) { $claudeExe = $local }
+}
+& $claudeExe @argv

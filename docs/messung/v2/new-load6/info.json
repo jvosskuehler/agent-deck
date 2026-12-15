@@ -1,0 +1,23 @@
+{
+  "name": "new",
+  "load": 6,
+  "ready_ms": 2020.0,
+  "before": {
+    "deck_cpu_ms": 251203.0,
+    "deck_ws_mb": 944.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 243359.0,
+    "deck_exe_ws_mb": 94.0,
+    "agent_cpu_ms": 6688516.0,
+    "agent_procs": 15
+  },
+  "after": {
+    "deck_cpu_ms": 270172.0,
+    "deck_ws_mb": 918.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 262078.0,
+    "deck_exe_ws_mb": 89.0,
+    "agent_cpu_ms": 6697109.0,
+    "agent_procs": 17
+  }
+}

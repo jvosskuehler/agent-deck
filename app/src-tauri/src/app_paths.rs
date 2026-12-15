@@ -16,6 +16,9 @@ use crate::applog::note;
 /// Ressourcen-Konfiguration.
 pub const WT_AGENT_SCRIPT: &str = include_str!("../../../resources/wt_agent.ps1");
 pub const WT_AGENT_FILE: &str = "wt_agent.ps1";
+/// Skript des Anmeldefensters eines Kontos (`WtHost::launch_login`), ebenso eingebaut.
+pub const WT_LOGIN_SCRIPT: &str = include_str!("../../../resources/wt_login.ps1");
+pub const WT_LOGIN_FILE: &str = "wt_login.ps1";
 /// Dasselbe für Agenten in WSL (`deck-wsl.exe` startet es in der Distro über `/mnt/c/…`).
 pub const WT_AGENT_SH: &str = include_str!("../../../resources/wt_agent.sh");
 pub const WT_AGENT_SH_FILE: &str = "wt_agent.sh";
@@ -36,6 +39,9 @@ pub struct Paths {
     pub projects_dir: PathBuf,
     /// Ordner der laufenden Exe; daneben liegen deck-console, deck-report …
     pub exe_dir: PathBuf,
+    /// `.claude.json` des Hauptkontos (`~/.claude.json`, mit `CLAUDE_CONFIG_DIR` darin):
+    /// Vorlage für ein neues Konto und Quelle der E-Mail.
+    pub claude_json: PathBuf,
 }
 
 impl Paths {
@@ -50,6 +56,7 @@ impl Paths {
             claude_settings: deck_core::claude::settings::settings_path(),
             projects_dir: deck_core::claude::summary_cache::projects_dir(),
             exe_dir,
+            claude_json: deck_services::usage::account::cli_account_path(),
         }
     }
 
@@ -62,6 +69,7 @@ impl Paths {
             claude_settings: root.join("claude").join("settings.json"),
             projects_dir: root.join("claude").join("projects"),
             exe_dir: root.join("bin"),
+            claude_json: root.join("claude.json"),
         }
     }
 
@@ -87,6 +95,15 @@ impl Paths {
         self
     }
 
+    pub fn wt_login_script(&self) -> PathBuf {
+        self.app_dir.join(WT_LOGIN_FILE)
+    }
+
+    /// Claudes Konfigurationsordner des Hauptkontos (darin liegt `settings.json`).
+    pub fn claude_dir(&self) -> PathBuf {
+        self.claude_settings.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    }
+
     pub fn agent_icon(&self) -> PathBuf {
         self.app_dir.join(AGENT_ICON_FILE)
     }
@@ -99,8 +116,12 @@ pub fn prepare(p: &Paths) {
     let _ = fs::create_dir_all(&p.state_dir);
     // Das Shell-Skript immer mit LF: ein CR am Zeilenende verstünde bash als Teil des Befehls.
     let sh = WT_AGENT_SH.replace('\r', "");
-    let built_in: [(PathBuf, &[u8]); 3] =
-        [(p.wt_agent_script(), WT_AGENT_SCRIPT.as_bytes()), (p.wt_agent_sh(), sh.as_bytes()), (p.agent_icon(), AGENT_ICON)];
+    let built_in: [(PathBuf, &[u8]); 4] = [
+        (p.wt_agent_script(), WT_AGENT_SCRIPT.as_bytes()),
+        (p.wt_login_script(), WT_LOGIN_SCRIPT.as_bytes()),
+        (p.wt_agent_sh(), sh.as_bytes()),
+        (p.agent_icon(), AGENT_ICON),
+    ];
     for (path, bytes) in built_in {
         if fs::read(&path).ok().as_deref() != Some(bytes)
             && let Err(e) = paths::atomic_write(&path, bytes)
@@ -124,6 +145,7 @@ mod tests {
         prepare(&p);
         assert!(p.state_dir.is_dir());
         assert_eq!(fs::read_to_string(p.wt_agent_script()).unwrap(), WT_AGENT_SCRIPT);
+        assert_eq!(fs::read_to_string(p.wt_login_script()).unwrap(), WT_LOGIN_SCRIPT);
         assert_eq!(fs::read(p.agent_icon()).unwrap(), AGENT_ICON);
         assert!(!fs::read(p.wt_agent_sh()).unwrap().contains(&b'\r'), "Shell-Skript mit LF");
     }

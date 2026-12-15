@@ -45,17 +45,44 @@ pub fn tick(app: &AppHandle, beater: &mut Beater) {
     let s = shared(app);
     let modal = modal(app);
     let now = crate::now();
-    let (view, app_dir, ext) = {
+    let parked = crate::standby::parked_set(app);
+    let (mut view, app_dir, ext, notes, settings, costs) = {
         let mut d = lock(&s.deck);
         d.modal = modal;
         let v = d.tick(now);
-        // Zustand je Slot für den Statusrand der Agentenfenster.
-        if let Ok(mut m) = crate::group_shadow::statuses().write() {
-            *m = v.blocks.iter().flat_map(|b| b.tiles.iter()).map(|t| (t.slot.clone(), t.status)).collect();
-        }
+        // Anmeldung eines Kontos durch oder neue Zahlen: das Einstellungsfenster zieht nach.
+        let settings = d.accounts_changed().then(|| d.settings_view());
         tooltip::refresh(app, &d);
-        (v, d.paths.app_dir.clone(), d.ext.clone())
+        // Für die Karten der Ablage: Lagebild und letzte Frage je geparktem Agenten (fehlt
+        // das Lagebild, wird es angestoßen und kommt über den Takt nach).
+        let notes: Vec<crate::standby_info::Note> = parked
+            .iter()
+            .map(|slot| {
+                let st = d.state_of(slot);
+                let field = |k: &str| st.and_then(|s| s.get(k)).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let sid = field("session_id");
+                let summary = d.services.summary(&sid);
+                if summary.is_none() && !sid.is_empty() {
+                    d.services.request_info(&sid, &field("cwd"), d.lang, true);
+                }
+                crate::standby_info::Note { slot: slot.clone(), summary, prompt: field("prompt") }
+            })
+            .collect();
+        // Kostenfenster: Ordner der Konten, Projektkürzel und die freie Kachel daneben.
+        let costs = crate::costs::tick_input(&mut d, &v);
+        (v, d.paths.app_dir.clone(), d.ext.clone(), notes, settings, costs)
     };
+    if let Some(settings) = settings {
+        let _ = app.emit("deck://settings", &settings);
+    }
+    // Die Ablage lernt aus der vollen Ansicht; im Deck stehen geparkte Agenten nicht mehr,
+    // ihre Kachel ist die Marke am Rand.
+    crate::standby_info::learn(app, &view, &notes);
+    if !parked.is_empty() {
+        for b in &mut view.blocks {
+            b.tiles.retain(|t| !parked.contains(&t.slot));
+        }
+    }
     let changed = {
         let mut last = lock(&s.last_view);
         if last.as_ref() == Some(&view) {
@@ -68,9 +95,14 @@ pub fn tick(app: &AppHandle, beater: &mut Beater) {
     if changed {
         let _ = app.emit("deck://view", &view);
     }
+    crate::costs::after_tick(app, costs);
     for e in ext.iter() {
         e.after_tick(app);
     }
+    // Dunkel nur, wenn auch Windows dunkel ist: offene Agentenfenster folgen nach dem
+    // Neuladen ihrer Einstellungen Windows, nicht dem festen Thema des Decks.
+    let dark = s.desktop.light_theme() == Some(false) && deck_win::focus::apps_use_light_theme() == Some(false);
+    crate::wt_sharp::follow(!dark);
     // Lebenszeichen (`instance_guard`): bezeugt, dass der Takt läuft.
     beater.tick(&app_dir, now);
 }

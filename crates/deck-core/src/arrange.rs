@@ -139,6 +139,69 @@ pub fn keep_order(lying: &[String], live: &[String], gone: Option<&str>) -> Vec<
     out
 }
 
+/// Wen ein Auftrag des Arbeiter-Threads kachelt, entschieden erst, wenn er läuft: die beim
+/// Einreihen bekannten (`known`, in ihrer Reihenfolge) und alle Fenster des Blocks, die
+/// jetzt auf dem Bildschirm stehen (`on_screen`, Neue nach Slot-Nummer hinten dran), ohne
+/// die weggelegten (`parked`). Ein Auftrag wartet hinter anderen gern Sekunden; mit der
+/// Liste vom Einreihen kachelte er dann einen Block ohne die eben aufgegangenen Fenster,
+/// und die lagen unter den anderen (gemessen 06.12.2026, `tools/probe`, Ablauf `burst`).
+pub fn tile_set(known: &[String], on_screen: &[String], parked: &[String]) -> Vec<String> {
+    let mut fresh: Vec<&String> = on_screen.iter().filter(|s| !known.contains(s)).collect();
+    fresh.sort_by_key(|s| (crate::wt::split_slot(s), (*s).clone()));
+    let mut out: Vec<String> = Vec::new();
+    for s in known.iter().chain(fresh) {
+        if !parked.contains(s) && !out.contains(s) {
+            out.push(s.clone());
+        }
+    }
+    out
+}
+
+/// Reihenfolge fürs Nachkacheln nach einem Wechsel im Block, wenn der Auftrag läuft: eine
+/// vorgegebene (`explicit`, Landeplatz aus der Ablage) gilt; sonst liegen die schon vorher
+/// gekachelten (`before`) so, wie sie jetzt auf dem Bildschirm liegen (`lying`), und Neue
+/// kommen hinten dran (Reihenfolge von `set`). Ein frisches Fenster steht bis zum Legen an
+/// der Stelle, an der es aufging; nach seiner Lage einsortiert, landete es mitten im Block.
+/// Ohne `before` (erster Blick nach dem Start des Decks) gilt die Lage aller: so bleibt
+/// eine von Hand sortierte Reihe auch über einen Neustart erhalten.
+pub fn order_now(explicit: Option<&[String]>, lying: &[String], before: &[String], set: &[String]) -> Vec<String> {
+    let known: Vec<String> = match explicit {
+        Some(e) => e.to_vec(),
+        None if before.is_empty() => lying.to_vec(),
+        None => lying.iter().filter(|s| before.contains(s)).cloned().collect(),
+    };
+    keep_order(&known, set, None)
+}
+
+/// Die Reihen nach dem Umsortieren, bevor die Fenster neu vermessen sind: `order` in den
+/// Reihenlängen von `rows`. Mitten im Umlegen gemessen lagen zwei Fenster in derselben
+/// Kachel, und das Panel schaltete für 0,8 s auf eine Reihe um und zurück (gemessen
+/// 06.12.2026 am Laptop). `None`, wenn die Zahl der Fenster nicht passt.
+pub fn rows_like(rows: &[Vec<String>], order: &[String]) -> Option<Vec<Vec<String>>> {
+    if rows.iter().map(Vec::len).sum::<usize>() != order.len() || order.is_empty() {
+        return None;
+    }
+    let mut rest = order;
+    let mut out = Vec::new();
+    for row in rows {
+        let (head, tail) = rest.split_at(row.len());
+        out.push(head.to_vec());
+        rest = tail;
+    }
+    Some(out)
+}
+
+/// Reihenfolge eines Blocks, in dem Agenten gerade neu starten (Kontowechsel). Das Fenster
+/// eines Neustarts ist kurz weg: beginnt in der Zeit ein zweiter, fehlt es in `lying` und
+/// in `live`. Dann gilt `before`, die Reihenfolge vom Beginn des ältesten laufenden
+/// Neustarts, und wer neu startet, zählt als vorhanden. Sonst kachelte der zweite den
+/// Block ohne den ersten, und dessen Fenster läge danach unter den Nachbarn.
+pub fn order_in_restart(before: &[String], lying: &[String], live: &[String], restarting: &[String]) -> Vec<String> {
+    let mut present = live.to_vec();
+    present.extend(restarting.iter().filter(|s| !live.contains(s)).cloned());
+    keep_order(&[before, lying].concat(), &present, None)
+}
+
 /// Ein Monitor, wie das Kacheln ihn sieht: Gerätename, Arbeitsfläche, Skalierung.
 pub type Screen = (String, Area, f64);
 

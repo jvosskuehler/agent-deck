@@ -1,14 +1,16 @@
 //! `deck_settings.json`: Schlüssel, Vorgaben und Versionierung der Deck-Einstellungen.
 //!
-//! **Warum versioniert.** Bis Nov. 2026 lief das Deck nur bei seinem Autor, und jede
-//! Automatik mit Wirkung nach außen war ohne Eintrag an (neue Agenten in Auto,
-//! `opus[1m]` erzwungen). Seit Kolleginnen und Kollegen das Deck installieren, ist all das
-//! für eine neue Installation aus. Eine Datei ohne `settings_version` stammt aber von einer
-//! bestehenden Installation: dort schreibt [`migrate`] die bisherigen Werte ausdrücklich
-//! hinein, damit sich nichts ändert. Danach gilt nur noch, was in der Datei steht, sonst
-//! die Vorgabe hier.
+//! **Warum versioniert.** Bis Nov. 2026 lief das Deck nur bei seinem Autor, mit festen
+//! Annahmen (`opus[1m]` erzwungen, `~/Repos`). Seit Kolleginnen und Kollegen das Deck
+//! installieren, gilt für eine neue Installation nichts davon. Eine Datei ohne
+//! `settings_version` stammt aber von einer bestehenden Installation: dort schreibt
+//! [`migrate`] die bisherigen Werte ausdrücklich hinein, damit sich nichts ändert. Danach
+//! gilt nur noch, was in der Datei steht, sonst die Vorgabe hier.
 //!
-//! Gelesen wird tolerant wie überall: ein Schalter mit falschem Typ gilt als fehlend.
+//! Ein- und Ausschalter gibt es nicht mehr (seit 09.12.2026): Auto-Compact und das
+//! Wiederherstellen der Chats laufen immer. Alte Einträge dazu bleiben ungelesen stehen.
+//!
+//! Gelesen wird tolerant wie überall: ein Wert mit falschem Typ gilt als fehlend.
 //! Schlüssel, die diese Ausgabe nicht kennt (etwa von einer Erweiterung, `extension.rs`
 //! der App), bleiben in der Datei stehen und werden nicht angefasst.
 
@@ -49,43 +51,6 @@ pub const LEGACY_MODEL: &str = "opus[1m]";
 pub const LEGACY_APPEARANCE: Appearance = Appearance::Sun;
 /// Ordnername, den bestehende Installationen fest unter dem Heimatordner annahmen.
 pub const LEGACY_REPOS_DIR: &str = "Repos";
-
-/// Ein- und Ausschalter des Decks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Switch {
-    /// Neue Agenten per Shift+Tab in den Auto-Modus schalten.
-    AutoPermissionMode,
-    /// `/compact` kurz vor Ablauf des Prompt-Caches (kostet Kontingent).
-    AutoCompact,
-}
-
-impl Switch {
-    pub const ALL: [Switch; 2] = [Switch::AutoPermissionMode, Switch::AutoCompact];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Switch::AutoPermissionMode => "auto_permission_mode",
-            Switch::AutoCompact => "auto_compact",
-        }
-    }
-
-    /// Vorgabe einer neuen Installation: alles mit Wirkung nach außen aus. Auto-Compact
-    /// ist an (Wahl vom 17.11.2026): es schreibt nur in den eigenen wartenden Agenten und
-    /// hält dessen Kontext klein.
-    pub fn default_on(self) -> bool {
-        matches!(self, Switch::AutoCompact)
-    }
-
-    /// Wert, mit dem eine bestehende Installation ohne Eintrag bisher lief: alles an.
-    pub fn legacy_on(self) -> bool {
-        true
-    }
-}
-
-/// Ist der Schalter an? Nur ein ausdrücklicher Wahrheitswert zählt, sonst die Vorgabe.
-pub fn on(settings: &Map<String, Value>, s: Switch) -> bool {
-    settings.get(s.key()).and_then(Value::as_bool).unwrap_or_else(|| s.default_on())
-}
 
 /// Ein Textwert, getrimmt; fehlt, falscher Typ oder leer → leer.
 pub fn text(settings: &Map<String, Value>, key: &str) -> String {
@@ -137,11 +102,12 @@ pub fn repos_state(root: Option<&Path>) -> ReposState {
     if has_repo { ReposState::Ok } else { ReposState::NoRepos }
 }
 
-/// Der Repos-Ordner, nur wenn er taugt ([`ReposState::Ok`]). Sonst gibt es keinen
-/// Heimat-Block und nichts, was darin sucht oder aufräumt.
+/// Der Repos-Ordner, sobald es ihn gibt, auch noch ohne git-Repo darin: wer frisch
+/// anfängt, legt sein erstes Repo erst mit einem Agenten an und braucht dafür das ＋ im
+/// Heimat-Block. Ohne Ordner gibt es keinen Heimat-Block.
 pub fn usable_repos_root(settings: &Map<String, Value>) -> Option<PathBuf> {
     let root = repos_root_local(settings)?;
-    (repos_state(Some(&root)) == ReposState::Ok).then_some(root)
+    matches!(repos_state(Some(&root)), ReposState::Ok | ReposState::NoRepos).then_some(root)
 }
 
 /// Woher die geladene Datei stammt.
@@ -164,19 +130,14 @@ pub fn origin(raw: Option<&[u8]>) -> Origin {
 
 /// Auf die aktuelle Version bringen. Mit Version: nichts (auch die Antworten des
 /// Installers bleiben, wie sie sind). Ohne Version aus einer bestehenden Installation:
-/// jeden fehlenden Schalter mit dem bisherigen Wert eintragen, dazu Modell, Hell/Dunkel
-/// (Sonnenstand) und Repos-Ordner wie bisher. Dann die Version setzen.
+/// Modell, Hell/Dunkel (Sonnenstand) und Repos-Ordner wie bisher eintragen. Dann die
+/// Version setzen.
 /// `home` = Heimatordner (für den früher fest angenommenen `~/Repos`). Gibt zurück, ob sich etwas geändert hat.
 pub fn migrate(settings: &mut Map<String, Value>, origin: Origin, home: &Path) -> bool {
     if settings.contains_key(VERSION_KEY) {
         return false;
     }
     if origin == Origin::Existing {
-        for s in Switch::ALL {
-            if settings.get(s.key()).and_then(Value::as_bool).is_none() {
-                settings.insert(s.key().into(), s.legacy_on().into());
-            }
-        }
         if model(settings).is_none() {
             settings.insert(MODEL.into(), LEGACY_MODEL.into());
         }

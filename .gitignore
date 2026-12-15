@@ -5,3 +5,4 @@ node_modules/
 *.log
 .claude/
 /dist/
+__pycache__/

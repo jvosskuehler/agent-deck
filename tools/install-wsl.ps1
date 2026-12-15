@@ -123,10 +123,14 @@ function Initialize-WslAgents([bool]$Ask, [string]$Exe) {
     return @{ Distro = $probe.distro; Home = $probe.home; Mount = $probe.mount; Repos = $repos }
 }
 
-# Update: die Distro aus den Einstellungen; claude dort prüfen (nur ein Hinweis).
-function Get-WslFromSettings([string]$SettingsFile) {
+# Update: die Distro aus den Einstellungen. Fehlt claude dort inzwischen, startet kein
+# Agent; darum wie beim ersten Lauf die Installation anbieten, sonst abbrechen.
+function Get-WslFromSettings([string]$SettingsFile, [bool]$Ask, [string]$Exe) {
     try { $s = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
     if ($s.agent_env -ne 'wsl' -or -not $s.wsl_distro) { return $null }
+    $probe = Get-WslProbe $Exe $s.wsl_distro
+    if (-not $probe) { Fail "Die WSL-Distro $($s.wsl_distro) startet nicht. Einmal von Hand öffnen (wsl -d $($s.wsl_distro)) und den Installer noch einmal starten." }
+    $null = Confirm-WslClaude $Ask $Exe $probe
     return @{ Distro = $s.wsl_distro }
 }
 

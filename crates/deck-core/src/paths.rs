@@ -54,8 +54,13 @@ pub fn home_dir() -> PathBuf {
 /// Claude Codes Konfigurationsordner: `CLAUDE_CONFIG_DIR`, sonst `~/.claude`. Darin
 /// liegen `settings.json`, `projects\` (Transcripts) und `.credentials.json`. Wer den
 /// Ordner verlegt hat, soll nicht durchs Raster fallen; alle Stellen fragen hier.
+///
+/// Der Ordner eines weiteren Kontos zählt nicht: wer aus dem Fenster eines Agenten startet
+/// (Installer, `deck-setup`), erbt dessen `CLAUDE_CONFIG_DIR` und schriebe sonst in die
+/// Verknüpfungen dieses Kontos statt in die Einrichtung des Rechners.
 pub fn claude_dir() -> PathBuf {
-    claude_dir_in(std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(), &home_dir())
+    let set = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !crate::accounts::is_account_dir(Path::new(d), &app_dir()));
+    claude_dir_in(set.as_deref(), &home_dir())
 }
 
 /// [`claude_dir`] mit hereingereichter Umgebung (Tests). Leer = nicht gesetzt.
@@ -101,6 +106,18 @@ pub fn worktree_marker_path(dir: &Path, slot: &str) -> PathBuf {
     dir.join(format!("{slot}.worktree"))
 }
 
+/// `state\<slot>.progress`: angesagte Schritte des Agenten (`deck-report progress`, JSON,
+/// Format in `standby_progress`). Bewusst nicht `.json`: `slot_state::read_all` hielte die
+/// Datei sonst für den Zustand eines Slots.
+pub fn progress_path(dir: &Path, slot: &str) -> PathBuf {
+    dir.join(format!("{slot}.progress"))
+}
+
+/// Liegt diese (leere) Datei im App-Ordner, gibt `deck-report` dem Agenten beim
+/// SessionStart die Regel zum Fortschritt mit. Die App legt sie an, solange die
+/// Standby-Ablage das wünscht.
+pub const STANDBY_RULE_FILE: &str = "standby_rule.on";
+
 /// JSON lesen; fehlt, ist halb geschrieben oder kaputt: `None` (nie ein Fehler).
 pub fn load_json(path: &Path) -> Option<Value> {
     let bytes = fs::read(path).ok()?;
@@ -129,6 +146,10 @@ pub fn atomic_write_with(path: &Path, bytes: &[u8], suffix: &str) -> io::Result<
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
+    // Durch eine Verknüpfung hindurch schreiben: Ersetzen träfe sonst den Link selbst, und
+    // die Datei eines weiteren Kontos wäre danach eine eigene, die niemand mehr nachzieht.
+    let linked = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()).then(|| fs::canonicalize(path).ok()).flatten();
+    let path = linked.as_deref().unwrap_or(path);
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(suffix);
     let tmp = PathBuf::from(tmp);

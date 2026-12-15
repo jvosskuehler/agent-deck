@@ -12,17 +12,18 @@ use std::collections::HashMap;
 
 use deck_core::arrange::{self, max_cols_for, tile_grid};
 use deck_core::dock::Area;
-use deck_core::group_shadow::ring_px;
 use deck_core::wt::{WINDOW_CLASS, slot_from_title};
 use deck_win::effects::Desktop;
-use deck_win::together::BeforeLift;
 use deck_win::{Hwnd, Rect};
 
-/// Die Kachel `(x, y, w, h)` als Fensterfläche: rundum bleibt der feine Statusring frei
-/// (`deck_core::group_shadow`), dort scheint die Farbe des Zustands durch.
-pub(crate) fn tile_rect((x, y, w, h): arrange::Rect, scale: f64) -> Rect {
-    let ring = ring_px(scale);
-    Rect::from_xywh((x + ring) as i32, (y + ring) as i32, (w - 2 * ring).max(1) as i32, (h - 2 * ring).max(1) as i32)
+/// Die oberste Pixelreihe eines Terminalfensters malt Windows nicht: dort schiene der
+/// Desktop als Linie durch. Jede Kachel reicht darum so weit nach oben über ihren Nachbarn
+/// bzw. über den Bildschirmrand (Test-VM 15.12.2026).
+pub(crate) const TOP_SEAM_PX: i32 = 1;
+
+/// Die Kachel `(x, y, w, h)` als Fensterfläche.
+pub(crate) fn tile_rect((x, y, w, h): arrange::Rect) -> Rect {
+    Rect::from_xywh(x as i32, y as i32 - TOP_SEAM_PX, w.max(1) as i32, h.max(1) as i32 + TOP_SEAM_PX)
 }
 
 /// Vor dem Legen eines Rasters: den Fenstern den eigenen Schatten nehmen. Ohne ihn
@@ -42,6 +43,11 @@ pub struct WtTiler {
 }
 
 impl WtTiler {
+    /// Die Agenten, mit denen Block `win` zuletzt gekachelt wurde.
+    pub fn seen(&self, win: &str) -> Vec<String> {
+        self.seen.get(win).cloned().unwrap_or_default()
+    }
+
     /// Leben in Block `win` andere Agenten als beim letzten Blick? Ein leer gewordener
     /// Block braucht keine Kacheln mehr: dann `false`.
     pub fn changed(&mut self, win: &str, slots: &[String]) -> bool {
@@ -124,7 +130,7 @@ pub fn tile_plan(desktop: &dyn Desktop, slots: &[String], room: usize) -> Vec<(H
         (i64::from(area.left), i64::from(area.top), i64::from(area.right), i64::from(area.bottom)),
         cols,
     );
-    order.into_iter().zip(grid).map(|(h, cell)| (h, tile_rect(cell, scale))).collect()
+    order.into_iter().zip(grid).map(|(h, cell)| (h, tile_rect(cell))).collect()
 }
 
 /// Liegt eines der Fenster sichtbar woanders als geplant? Bis auf zwei Pixel genau.
@@ -175,7 +181,7 @@ pub fn next_tile(desktop: &dyn Desktop, slots: &[String], ahead: usize) -> Optio
         (i64::from(area.left), i64::from(area.top), i64::from(area.right), i64::from(area.bottom)),
         max_cols_for(i64::from(area.width()), scale),
     );
-    grid.last().map(|cell| (tile_rect(*cell, scale), scale))
+    grid.last().map(|cell| (tile_rect(*cell), scale))
 }
 
 /// Der ganze Monitor, auf dem die Mitte von `r` liegt (für den Vorhang beim Öffnen).
@@ -212,7 +218,7 @@ pub fn monitor_under(desktop: &dyn Desktop, pos: Option<(i32, i32)>) -> Option<(
 /// (`resting_rect`): versteckte Fenster kommen so in der Ordnung von vorher wieder. Ein Raster statt eines je Block, weil sich zwei Blöcke auf demselben
 /// Monitor sonst überdecken. Ohne `here` bleiben die Fenster liegen, wo sie sind.
 /// Liefert `(Slot, Fenster)` in Raster-Reihenfolge.
-pub fn gather(desktop: &dyn Desktop, slots: &[String], here: Option<(Rect, f64)>, before_lift: BeforeLift) -> Vec<(String, Hwnd)> {
+pub fn gather(desktop: &dyn Desktop, slots: &[String], here: Option<(Rect, f64)>) -> Vec<(String, Hwnd)> {
     let mut found: HashMap<String, (Hwnd, bool)> = HashMap::new();
     for w in desktop.class_windows(WINDOW_CLASS) {
         if let Some(slot) = slot_from_title(Some(&w.title))
@@ -250,11 +256,11 @@ pub fn gather(desktop: &dyn Desktop, slots: &[String], here: Option<(Rect, f64)>
         );
         flatten(desktop, &order.iter().map(|(_, h)| *h).collect::<Vec<_>>());
         for ((_, target), cell) in moves.iter_mut().zip(grid) {
-            *target = Some(tile_rect(cell, scale));
+            *target = Some(tile_rect(cell));
         }
     }
     if !moves.is_empty() {
-        let _ = desktop.show_together(&moves, before_lift);
+        let _ = desktop.show_together(&moves);
     }
     order
 }
@@ -262,8 +268,8 @@ pub fn gather(desktop: &dyn Desktop, slots: &[String], here: Option<(Rect, f64)>
 /// Taste „alle nach vorn“: [`gather`] auf den Monitor unter `cursor`. Die Tastatur
 /// bekommt KEINES: sie bleibt, wo sie war, und kein Fokus-Rahmen springt an. Wer tippen
 /// will, klickt in das Terminal, das er meint.
-pub fn bring_front(desktop: &dyn Desktop, slots: &[String], cursor: Option<(i32, i32)>, before_lift: BeforeLift) {
-    gather(desktop, slots, monitor_under(desktop, cursor), before_lift);
+pub fn bring_front(desktop: &dyn Desktop, slots: &[String], cursor: Option<(i32, i32)>) {
+    gather(desktop, slots, monitor_under(desktop, cursor));
 }
 
 /// Liegen alle offenen Fenster dieser Agenten auf dem Monitor unter `cursor` (Mitte des
@@ -328,7 +334,7 @@ pub fn all_open(desktop: &dyn Desktop, slots: &[String]) -> bool {
 /// kam, dann die Fenster dieser Agenten minimieren. In dieser Reihenfolge, damit die
 /// Tastatur schon im Ausgangsfenster ist und nicht von Terminal zu Terminal wandert.
 /// Alle in einem Zug ([`Desktop::hide_together`]), damit der Block auf einmal verschwindet.
-pub fn hide(desktop: &dyn Desktop, slots: &[String], back: Option<Hwnd>, before_lift: BeforeLift) {
+pub fn hide(desktop: &dyn Desktop, slots: &[String], back: Option<Hwnd>) {
     let open: Vec<Hwnd> = desktop
         .class_windows(WINDOW_CLASS)
         .into_iter()
@@ -341,14 +347,24 @@ pub fn hide(desktop: &dyn Desktop, slots: &[String], back: Option<Hwnd>, before_
         }
         return;
     }
-    let _ = desktop.hide_together(&open, back, before_lift);
+    let _ = desktop.hide_together(&open, back);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::FakeDesktop;
-    use deck_win::together::nothing;
+
+    #[test]
+    fn tiled_windows_lose_their_own_shadow_and_a_single_one_keeps_it() {
+        let d = FakeDesktop::default();
+        d.add_wt(Hwnd(11), "A1", Rect::new(0, 0, 10, 10), false);
+        tile(&d, &["A1".into()], 0);
+        assert!(d.shadows().is_empty(), "ein Fenster allein behält seinen Schatten");
+        d.add_wt(Hwnd(12), "A2", Rect::new(0, 0, 10, 10), false);
+        tile(&d, &["A1".into(), "A2".into()], 0);
+        assert_eq!(d.shadows(), vec![(Hwnd(11), false), (Hwnd(12), false)]);
+    }
 
     #[test]
     fn hiding_goes_back_first_and_then_minimizes_only_the_agents_that_lie_open() {
@@ -359,7 +375,7 @@ mod tests {
         let slots: Vec<String> = vec!["A1".into(), "A2".into()];
         assert!(!all_open(&d, &slots), "A2 ist minimiert");
         assert!(!all_open(&d, &["C1".into()]), "kein Fenster");
-        hide(&d, &slots, Some(Hwnd(500)), &nothing);
+        hide(&d, &slots, Some(Hwnd(500)));
         assert_eq!(d.focused(), [Hwnd(500)]);
         assert_eq!(d.minimized(), [Hwnd(11)]);
     }
@@ -373,15 +389,15 @@ mod tests {
         d.add_wt(Hwnd(12), "A2", Rect::new(0, 0, 800, 600), false);
         let here = monitor_under(&d, Some((2000, 100)));
         assert_eq!(here, Some((Rect::new(1920, 0, 4320, 1160), 1.0)));
-        let got = gather(&d, &["A1".into(), "A2".into(), "B1".into()], here, &nothing);
+        let got = gather(&d, &["A1".into(), "A2".into(), "B1".into()], here);
         assert_eq!(got, [("A1".into(), Hwnd(11)), ("A2".into(), Hwnd(12)), ("B1".into(), Hwnd(21))]);
         assert_eq!(d.restored(), [Hwnd(21)]);
         assert_eq!(
             d.placed(),
             [
-                (Hwnd(11), Rect::new(1921, 1, 2719, 1159)),
-                (Hwnd(12), Rect::new(2721, 1, 3519, 1159)),
-                (Hwnd(21), Rect::new(3521, 1, 4319, 1159)),
+                (Hwnd(11), Rect::new(1920, -1, 2720, 1160)),
+                (Hwnd(12), Rect::new(2720, -1, 3520, 1160)),
+                (Hwnd(21), Rect::new(3520, -1, 4320, 1160)),
             ]
         );
     }
@@ -394,7 +410,7 @@ mod tests {
         d.add_wt(Hwnd(13), "A3", Rect::new(0, 0, 800, 500), false);
         d.add_wt(Hwnd(14), "A4", Rect::new(800, 500, 1600, 1000), true);
         let slots: Vec<String> = ["A4", "A1", "A2", "A3"].map(String::from).into();
-        let got = gather(&d, &slots, monitor_under(&d, Some((10, 10))), &nothing);
+        let got = gather(&d, &slots, monitor_under(&d, Some((10, 10))));
         let names: Vec<&str> = got.iter().map(|(s, _)| s.as_str()).collect();
         assert_eq!(names, ["A3", "A1", "A2", "A4"]);
         assert_eq!(d.placed().iter().map(|(h, _)| *h).collect::<Vec<_>>(), [Hwnd(13), Hwnd(11), Hwnd(12), Hwnd(14)]);
@@ -409,7 +425,7 @@ mod tests {
         d.add_wt(Hwnd(23), "B23", Rect::new(40, 20, 1240, 820), false);
         d.add_wt(Hwnd(14), "B14", Rect::new(300, 100, 1500, 900), true);
         let slots: Vec<String> = ["B20", "B23", "B14", "B5"].map(String::from).into();
-        let got = gather(&d, &slots, monitor_under(&d, Some((10, 10))), &nothing);
+        let got = gather(&d, &slots, monitor_under(&d, Some((10, 10))));
         let names: Vec<&str> = got.iter().map(|(s, _)| s.as_str()).collect();
         assert_eq!(names, ["B5", "B14", "B20", "B23"]);
     }
@@ -423,7 +439,7 @@ mod tests {
         d.set_foreground(Hwnd(500), "Editor", "Notepad");
         let slots: Vec<String> = vec!["A1".into(), "A2".into(), "A3".into()];
         assert_eq!(coverer(&d, &slots), Some(Hwnd(500)), "der Editor liegt noch obenauf");
-        bring_front(&d, &slots, Some((10, 10)), &nothing);
+        bring_front(&d, &slots, Some((10, 10)));
         assert!(d.focused().is_empty(), "keines bekommt die Tastatur");
         assert_eq!(d.raised(), [Hwnd(13), Hwnd(12), Hwnd(11)]);
         assert_eq!(d.placed().len(), 3);
@@ -462,7 +478,7 @@ mod tests {
         let d = FakeDesktop::default();
         d.add_wt(Hwnd(11), "A1", Rect::new(0, 0, 800, 600), false);
         assert_eq!(monitor_under(&d, None), None);
-        assert_eq!(gather(&d, &["A1".into()], None, &nothing), [("A1".into(), Hwnd(11))]);
+        assert_eq!(gather(&d, &["A1".into()], None), [("A1".into(), Hwnd(11))]);
         assert!(d.placed().is_empty());
     }
 
@@ -486,21 +502,21 @@ mod tests {
         let d = FakeDesktop::default();
         let none: Vec<String> = Vec::new();
         // Leerer Block: die ganze Arbeitsfläche der Hauptanzeige.
-        assert_eq!(next_tile(&d, &none, 0), Some((Rect::new(1, 1, 1919, 1039), 1.0)));
-        d.add_wt(Hwnd(11), "A1", Rect::new(1, 1, 1919, 1039), false);
+        assert_eq!(next_tile(&d, &none, 0), Some((Rect::new(0, -1, 1920, 1040), 1.0)));
+        d.add_wt(Hwnd(11), "A1", Rect::new(0, -1, 1920, 1040), false);
         d.add_wt(Hwnd(12), "A2", Rect::new(0, 0, 800, 600), true);
         let slots: Vec<String> = vec!["A1".into(), "A2".into()];
         // Das minimierte A2 kachelt nicht mit: zwei Spalten, das neue rechts.
-        assert_eq!(next_tile(&d, &slots, 0), Some((Rect::new(961, 1, 1919, 1039), 1.0)));
+        assert_eq!(next_tile(&d, &slots, 0), Some((Rect::new(960, -1, 1920, 1040), 1.0)));
         // Ein zweites, gleich hinterher angefordertes: drei Spalten, ganz rechts.
-        assert_eq!(next_tile(&d, &slots, 1), Some((Rect::new(1281, 1, 1919, 1039), 1.0)));
+        assert_eq!(next_tile(&d, &slots, 1), Some((Rect::new(1280, -1, 1920, 1040), 1.0)));
     }
 
     #[test]
     fn swapping_places_of_equal_tiles_only_moves_and_a_new_size_does_not() {
         let d = FakeDesktop::default();
-        d.add_wt(Hwnd(11), "A1", Rect::new(1, 1, 959, 1039), false);
-        d.add_wt(Hwnd(12), "A2", Rect::new(961, 1, 1919, 1039), false);
+        d.add_wt(Hwnd(11), "A1", Rect::new(0, -1, 960, 1040), false);
+        d.add_wt(Hwnd(12), "A2", Rect::new(960, -1, 1920, 1040), false);
         let swapped = tile_plan(&d, &["A2".into(), "A1".into()], 0);
         assert!(only_moves(&d, &swapped));
         let three = tile_plan(&d, &["A1".into(), "A2".into()], 1);
@@ -528,8 +544,8 @@ mod tests {
         assert_eq!(n, 2, "minimierte bleiben liegen");
         let placed = d.placed();
         // Rundum bleibt je Kachel der Statusring frei (1 px bei 100 %).
-        assert_eq!(placed[0], (Hwnd(11), Rect::new(1, 1, 959, 1039)));
-        assert_eq!(placed[1], (Hwnd(12), Rect::new(961, 1, 1919, 1039)));
+        assert_eq!(placed[0], (Hwnd(11), Rect::new(0, -1, 960, 1040)));
+        assert_eq!(placed[1], (Hwnd(12), Rect::new(960, -1, 1920, 1040)));
         assert_eq!(hwnd_of(&d, "A3"), Some(Hwnd(13)));
     }
 
@@ -541,7 +557,7 @@ mod tests {
         // Die freie Kachel ist genau die, in der das neue Fenster aufgeht.
         let (spot, _) = next_tile(&d, &slots, 0).unwrap();
         assert_eq!(tile(&d, &slots, 1), 1);
-        assert_eq!(d.placed()[0], (Hwnd(11), Rect::new(1, 1, 959, 1039)));
-        assert_eq!(spot, Rect::new(961, 1, 1919, 1039), "rechts neben A1, Statusring frei");
+        assert_eq!(d.placed()[0], (Hwnd(11), Rect::new(0, -1, 960, 1040)));
+        assert_eq!(spot, Rect::new(960, -1, 1920, 1040), "rechts neben A1, Statusring frei");
     }
 }

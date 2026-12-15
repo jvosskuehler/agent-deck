@@ -12,107 +12,67 @@
 //! * Höchstens [`MAX_CONCURRENT`] `claude`-Prozesse gleichzeitig: ein Lauf ist ein
 //!   ~260-MB-Node-Bundle, und beim Vorab-Erzeugen kämen sonst alle Agenten auf einmal.
 //! * Zeitlimit; danach wird der Prozess beendet und der alte Cache-Wert bleibt.
+//! * Scheitert `claude` (Limit erreicht, abgemeldet, offline), ruht die Session mit
+//!   wachsender Pause (`summary_cache::plan_summary`); ins Protokoll kommen der erste
+//!   Fehlschlag und die Erholung.
 
-use std::collections::HashSet;
-use std::io::{Read, Write};
-use std::os::windows::process::CommandExt;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use deck_core::claude::refs::Refs;
 use deck_core::claude::summary_cache::{
-    SummaryGates, SummaryPlan, cached_brief, cached_refs, cached_summary, ensure_refs, finish_summary, finish_title, plan_summary,
+    SummaryGates, SummaryPlan, cached_brief, cached_refs, cached_summary, ensure_refs, finish_summary, finish_title, forgive_failed_runs,
+    plan_summary,
     projects_dir, prune, summary_dir,
 };
 use deck_core::i18n::Lang;
-use deck_win::which::which;
 
 use crate::fsutil::now_unix;
-use crate::guard;
+pub use crate::summary_run::{ClaudeCli, ClaudeRunner, WslClaude};
 
 /// Höchstens so viele `claude`-Läufe gleichzeitig (der Rest wartet im Thread).
 pub const MAX_CONCURRENT: usize = 2;
-/// Kein aufblitzendes Konsolenfenster für `claude`.
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// So lange gilt eine Anfrage als gestellt: der Takt fragt für wartende Agenten laufend
+/// nach, und jede Anfrage kostet einen Thread und einen Blick auf Cache und Transcript.
+const REQUEST_GAP: Duration = Duration::from_secs(3);
+/// Protokollzeile (die App hängt ihr Log an).
+pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
-/// Ruft `claude` und liefert die reine Textantwort; `None` bei jedem Fehler.
-pub trait ClaudeRunner: Send + Sync {
-    fn run(&self, prompt: &str, model: &str, timeout: Duration, cwd: &Path) -> Option<String>;
+/// Fehlschläge in Folge über alle Sessions, fürs Protokoll: gemeldet werden der erste und
+/// die Erholung, nicht jeder Versuch.
+#[derive(Default)]
+struct Health {
+    fails: Mutex<u32>,
+    log: Mutex<Option<Log>>,
 }
 
-/// Die echte Fassung: `claude -p --safe-mode --no-session-persistence --model <m>`.
-/// safe-mode schaltet CLAUDE.md, Skills, Hooks, MCP und Plugins ab (schnell, kein
-/// agentisches Tool-Loopen); OAuth-Anmeldung und Modellwahl bleiben.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct ClaudeCli;
-
-impl ClaudeRunner for ClaudeCli {
-    fn run(&self, prompt: &str, model: &str, timeout: Duration, cwd: &Path) -> Option<String> {
-        guard::check("claude aufrufen").ok()?;
-        let exe = which("claude")?;
-        let _ = std::fs::create_dir_all(cwd);
-        let mut cmd = Command::new(exe);
-        cmd.args(["-p", "--safe-mode", "--no-session-persistence", "--model", model]).current_dir(cwd);
-        run_piped(cmd, prompt, timeout)
-    }
-}
-
-/// Dasselbe mit dem `claude` der WSL-Distro, in der die Agenten laufen (dort ist es
-/// angemeldet; unter Windows gibt es in der Team-Ausgabe gar keins). Die Login-Shell
-/// (`bash -lic`) findet es wie das Startskript der Agenten, auch über nvm.
-#[derive(Debug, Clone)]
-pub struct WslClaude {
-    pub distro: String,
-}
-
-impl ClaudeRunner for WslClaude {
-    fn run(&self, prompt: &str, model: &str, timeout: Duration, _cwd: &Path) -> Option<String> {
-        guard::check("claude aufrufen").ok()?;
-        let mut cmd = Command::new("wsl.exe");
-        cmd.args(["-d", &self.distro, "--cd", "~", "-e", "bash", "-lic", r#"exec claude "$@""#, "claude"]);
-        cmd.args(["-p", "--safe-mode", "--no-session-persistence", "--model", model]);
-        run_piped(cmd, prompt, timeout)
-    }
-}
-
-/// `cmd` starten, `prompt` auf stdin, stdout als Text; `None` bei Fehler oder Zeitlimit.
-fn run_piped(mut cmd: Command, prompt: &str, timeout: Duration) -> Option<String> {
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .ok()?;
-    // Schreiben und Lesen in eigenen Threads: ein voller Puffer auf einer Seite darf
-    // den Prozess nicht festhalten, während hier auf ihn gewartet wird.
-    let mut stdin = child.stdin.take()?;
-    let input = prompt.as_bytes().to_vec();
-    std::thread::spawn(move || {
-        let _ = stdin.write_all(&input);
-    });
-    let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
-        buf
-    });
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
+impl Health {
+    fn note(&self, line: String) {
+        if let Some(log) = self.log.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            log(line);
         }
-    };
-    let out = reader.join().ok()?;
-    status.filter(|s| s.success()).map(|_| String::from_utf8_lossy(&out).into_owned())
+    }
+
+    fn failed(&self, why: &str) {
+        let first = {
+            let mut n = self.fails.lock().unwrap_or_else(|e| e.into_inner());
+            *n += 1;
+            *n == 1
+        };
+        if first {
+            let why = if why.is_empty() { "ohne Angabe" } else { why };
+            self.note(format!("Lagebild: claude-Aufruf gescheitert ({why}); betroffene Sessions ruhen mit wachsender Pause"));
+        }
+    }
+
+    fn answered(&self) {
+        let fails = std::mem::take(&mut *self.fails.lock().unwrap_or_else(|e| e.into_inner()));
+        if fails > 0 {
+            self.note(format!("Lagebild: claude antwortet wieder (nach {fails} Fehlschlägen)"));
+        }
+    }
 }
 
 /// Stellschrauben (Modell und Gates aus `deck-core`; 120 s, Sonnet liest bis zu 24 000
@@ -187,10 +147,16 @@ pub struct SummaryService {
     runner: Arc<dyn ClaudeRunner>,
     gate: Arc<Gate>,
     jobs: Arc<Mutex<HashSet<String>>>,
+    /// (Session, mit Lagebild) → wann zuletzt angefragt ([`REQUEST_GAP`]).
+    asked: Mutex<HashMap<(String, bool), Instant>>,
     /// Das wirksame Jira-Projekt. Bis Nov. 2026 galt hier fest `PROJ`, auch wenn in den
     /// Einstellungen `DEMO` stand: echte Keys bekamen keinen Vorzug, und aus
     /// „Ticket 4116“ wurde `PROJ-4116`.
     project_key: Mutex<Option<String>>,
+    /// Konfigurationsordner des Kontos, unter dem `claude` läuft (`None` = Hauptkonto),
+    /// und seit wann (Unix-Sekunden; 0 = seit dem Start).
+    account: Mutex<(Option<PathBuf>, f64)>,
+    health: Arc<Health>,
 }
 
 impl SummaryService {
@@ -201,8 +167,28 @@ impl SummaryService {
             runner,
             gate: Arc::new(Gate { free: Mutex::new(MAX_CONCURRENT), cv: Condvar::new() }),
             jobs: Arc::new(Mutex::new(HashSet::new())),
+            asked: Mutex::new(HashMap::new()),
             project_key,
+            account: Mutex::new((None, 0.0)),
+            health: Arc::default(),
         }
+    }
+
+    /// Wohin die Protokollzeilen gehen (erster Fehlschlag, Erholung).
+    pub fn set_log(&self, log: Log) {
+        *self.health.log.lock().unwrap_or_else(|e| e.into_inner()) = Some(log);
+    }
+
+    /// Unter welchem Konto `claude` läuft (`None` = Hauptkonto); gilt ab dem nächsten Auftrag.
+    pub fn set_account_dir(&self, dir: Option<PathBuf>) {
+        let mut account = self.account.lock().unwrap_or_else(|e| e.into_inner());
+        if account.0 != dir {
+            *account = (dir, now_unix());
+        }
+    }
+
+    fn account(&self) -> (Option<PathBuf>, f64) {
+        self.account.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Projektkürzel (von einer Erweiterung, sonst leer); gilt ab dem nächsten Auftrag.
@@ -248,13 +234,23 @@ impl SummaryService {
     }
 
     /// Bezüge und (mit `summarize`) Zusammenfassung im Hintergrund sicherstellen. `false`
-    /// = für diese Session läuft schon ein Auftrag (dessen Meldungen kommen ja).
+    /// = für diese Session läuft schon ein Auftrag (dessen Meldungen kommen ja) oder
+    /// dieselbe Anfrage kam eben erst ([`REQUEST_GAP`]).
     pub fn request(&self, session_id: &str, cwd: Option<&str>, lang: Lang, summarize: bool, on_info: InfoCallback) -> bool {
         if session_id.is_empty() {
             return false;
         }
-        if !self.jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(session_id.to_string()) {
-            return false;
+        let key = (session_id.to_string(), summarize);
+        {
+            let mut asked = self.asked.lock().unwrap_or_else(|e| e.into_inner());
+            asked.retain(|_, at| at.elapsed() < REQUEST_GAP);
+            if asked.contains_key(&key) {
+                return false;
+            }
+            if !self.jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(session_id.to_string()) {
+                return false;
+            }
+            asked.insert(key, Instant::now());
         }
         let job = Job {
             cfg: SummaryConfig { project_key: self.project_key(), ..self.cfg.clone() },
@@ -263,6 +259,8 @@ impl SummaryService {
             jobs: self.jobs.clone(),
             sid: session_id.to_string(),
             cwd: cwd.map(String::from),
+            account: self.account(),
+            health: self.health.clone(),
         };
         let spawned = std::thread::Builder::new().name("chat-info".into()).spawn(move || job.run(lang, summarize, &on_info));
         if spawned.is_err() {
@@ -274,8 +272,17 @@ impl SummaryService {
 
     /// Zusammenfassung sicherstellen, BLOCKIEREND (nie im UI-Thread aufrufen).
     pub fn generate(&self, session_id: &str, cwd: Option<&str>, lang: Lang) -> Option<String> {
-        generate(&self.cfg, self.runner.as_ref(), &self.gate, session_id, cwd, lang)
+        let run = Run { runner: self.runner.as_ref(), gate: &self.gate, account: self.account(), health: &self.health };
+        generate(&self.cfg, &run, session_id, cwd, lang)
     }
+}
+
+/// Womit ein Lagebild-Lauf `claude` erreicht.
+struct Run<'a> {
+    runner: &'a dyn ClaudeRunner,
+    gate: &'a Gate,
+    account: (Option<PathBuf>, f64),
+    health: &'a Health,
 }
 
 struct Job {
@@ -285,6 +292,8 @@ struct Job {
     jobs: Arc<Mutex<HashSet<String>>>,
     sid: String,
     cwd: Option<String>,
+    account: (Option<PathBuf>, f64),
+    health: Arc<Health>,
 }
 
 impl Job {
@@ -297,19 +306,29 @@ impl Job {
                 let refs = ensure_refs(&self.cfg.projects, &self.cfg.cache_dir, &sid, self.cwd.as_deref(), self.cfg.project_key.as_deref());
                 on_info(&sid, ChatInfo::Refs(refs));
             }
-            if summarize { generate(&self.cfg, self.runner.as_ref(), &self.gate, &sid, self.cwd.as_deref(), lang) } else { None }
+            let run = Run { runner: self.runner.as_ref(), gate: &self.gate, account: self.account.clone(), health: &self.health };
+            if summarize { generate(&self.cfg, &run, &sid, self.cwd.as_deref(), lang) } else { None }
         }));
         self.jobs.lock().unwrap_or_else(|e| e.into_inner()).remove(&sid);
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_info(&sid, ChatInfo::Summary(out.unwrap_or(None)))));
     }
 }
 
-fn generate(cfg: &SummaryConfig, runner: &dyn ClaudeRunner, gate: &Gate, sid: &str, cwd: Option<&str>, lang: Lang) -> Option<String> {
+fn generate(cfg: &SummaryConfig, run: &Run, sid: &str, cwd: Option<&str>, lang: Lang) -> Option<String> {
     let lang = lang.setting_value();
+    let (account_dir, account_since) = &run.account;
+    // Die Pause galt dem alten Konto: unter dem neuen darf gleich wieder gefragt werden.
+    forgive_failed_runs(&cfg.cache_dir, sid, *account_since);
     match plan_summary(&cfg.projects, &cfg.cache_dir, sid, cwd, lang, now_unix(), cfg.gates) {
         SummaryPlan::Cached(text) => text,
         SummaryPlan::Generate { prompt, size, cached, prompts } => {
-            let out = gate.run(|| runner.run(&prompt, &cfg.model, cfg.timeout, &cfg.cache_dir));
+            let out = run.gate.run(|| run.runner.run_as(&prompt, &cfg.model, cfg.timeout, &cfg.cache_dir, account_dir.as_deref()));
+            match &out {
+                Ok(text) if deck_core::claude::briefing::parse(text).is_some() => run.health.answered(),
+                Ok(_) => run.health.failed("Antwort ohne Lagebild"),
+                Err(why) => run.health.failed(why),
+            }
+            let out = out.ok();
             // Den Titel zeigt die Statuszeile ab ihrem nächsten Takt (`deck-hooks/src/statusline.rs`).
             finish_title(&cfg.cache_dir, sid, out.as_deref(), prompts, now_unix(), Default::default());
             finish_summary(&cfg.cache_dir, sid, out.as_deref(), size, lang, now_unix(), cached)

@@ -1,0 +1,335 @@
+/* Kontenliste der Leiste (docs/DESIGN.md, „Konten“): ein eigenes Fenster unter dem Panel
+ * (views/accounts), im Browser eine Überlagerung. Die Bühne ist das ganze Fenster: die
+ * Liste in ihrer größten Höhe, rundum Luft für den Schatten (Maße in
+ * logic/accountList.ts). Farbpunkt und Fehlersatz stehen in accounts.css. */
+
+.acl-stage {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  width: max-content;
+}
+
+/* Über der Leiste: die Liste liegt unten an und klappt nach oben auf. */
+.acl-stage[data-above] {
+  align-items: flex-end;
+}
+
+/* Ein- und Ausblenden wie der Tooltip (tooltip.css); die Liste wächst aus dem Knopf. */
+.acl-stage[data-phase="waiting"] {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: none;
+}
+
+.acl-stage[data-above][data-phase="waiting"] {
+  transform: translateY(4px);
+}
+
+.acl-stage[data-phase="in"] {
+  transition:
+    opacity var(--motion-enter) var(--ease-out),
+    transform var(--motion-enter) var(--ease-out);
+}
+
+.acl-stage[data-phase="out"] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-exit) var(--ease-in);
+}
+
+/* Die Liste mit allen aufgeklappten Konten, unsichtbar, nur zum Messen: so hoch muss die Bühne sein. */
+.acl-measure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Nur im Browser: Überlagerung statt eigenem Fenster. */
+.dev-acl {
+  position: absolute;
+  z-index: 60;
+}
+
+.acc-menu {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 404px;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--hl-med);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px -14px var(--panel-shadow);
+  font-size: 11px;
+  color: var(--ink);
+  cursor: default;
+}
+
+.am-row:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* Ohne Tastatur kein Ring und keine Hervorhebung: die Liste geht nach einem Mausklick auf
+   und gibt der ersten Zeile den Fokus nur, damit die Pfeiltasten gleich wirken. */
+.acl-stage:not([data-keys]) .am-row:focus-visible,
+.acl-stage:not([data-keys]) .am-add:focus-visible {
+  outline: none;
+}
+
+.acl-stage:not([data-keys]) .am-row:not([data-default], [data-full]):focus-visible:not(:hover),
+.acl-stage:not([data-keys]) .am-add:focus-visible:not(:hover) {
+  background: none;
+}
+
+/* Der Fokusring sitzt innen: außen läge er auf dem Rand der Liste. */
+.am-row:focus-visible,
+.am-add:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Ein Konto: Kopfzeile, darunter je Limit eine Zeile. */
+.am-row {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 8px 10px 9px 12px;
+  border-radius: 7px;
+}
+
+.am-row:hover:not(:disabled),
+.am-row:focus-visible {
+  background: var(--soft-hover);
+}
+
+/* Das Standardkonto: der ganze Block auf dem Overlay mit feinem Rand, links ein Streifen
+   in der Kontofarbe. Ohne Haken; Screenreader hören es über aria-checked. */
+.am-row[data-default] {
+  background: var(--overlay);
+  box-shadow: inset 0 0 0 1px var(--hl-high);
+}
+
+.am-row[data-default]::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--acc);
+}
+
+.am-row[data-default]:hover,
+.am-row[data-default]:focus-visible {
+  background: color-mix(in srgb, var(--overlay) 100%, var(--ink) 6%);
+}
+
+/* Ein Konto im Limit: der ganze Block in der Fläche von „verloren“, zugeklappt wie aufgeklappt.
+   Steht nach dem Standardkonto, damit die Tönung auch dort gilt; der Streifen bleibt. */
+.am-row[data-full] {
+  background: var(--full-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err-pig) 45%, transparent);
+}
+
+.am-row[data-full]:hover,
+.am-row[data-full]:focus-visible {
+  background: color-mix(in srgb, var(--full-bg), var(--ink) 6%);
+}
+
+.am-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 15px;
+  white-space: nowrap;
+}
+
+.am-head svg {
+  flex: none;
+  color: var(--err-ink);
+}
+
+.am-chevron-up {
+  display: flex;
+  flex: none;
+  transform: rotate(180deg);
+}
+
+.am-name {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.am-sub {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--dim);
+  text-overflow: ellipsis;
+}
+
+/* Zugeklappt: die Zahl der Agenten ganz oder gar nicht. Passt sie nicht neben die Sperre,
+   bricht sie hinter dem leeren Element in die zweite Zeile um, und die ist abgeschnitten. */
+.am-fit {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 15px;
+  overflow: hidden;
+}
+
+/* Füllt die erste Zeile ganz aus, damit die zweite unter der Kante beginnt. */
+.am-fit > i {
+  width: 0;
+  height: 15px;
+}
+
+.am-sub--full {
+  flex: none;
+  color: var(--err-ink);
+}
+
+.am-full {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--err-ink);
+}
+
+.am-tag {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
+/* Die Limits stehen bündig unter dem Namen (Farbpunkt 8 + Abstand 9). */
+.am-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding-left: 17px;
+}
+
+/* Alter Wert: matt, nicht versteckt (wie in der Leiste). */
+.am-limits[data-stale] {
+  opacity: 0.5;
+}
+
+/* Name, Balken, Zahl, Restzeit: feste Breiten außer dem Balken, damit alles über die
+   Zeilen und Konten hinweg untereinander steht. */
+.am-limit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 12px;
+  white-space: nowrap;
+}
+
+.am-limit-label {
+  flex: none;
+  width: var(--label);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.am-meter {
+  flex: 1;
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--hl-med);
+}
+
+.am-meter i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+}
+
+.am-limit b {
+  flex: none;
+  width: 38px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: right;
+}
+
+.am-limit b[data-unknown] {
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.am-reset {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 106px;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.am-reset svg {
+  flex: none;
+}
+
+/* Das volle Limit: seine Restzeit sagt, wann das Konto wieder frei ist. */
+.am-limit[data-full] .am-reset {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Stand der Zahlen und Fehler beim Abruf, nur wenn es etwas zu sagen gibt. */
+.am-note {
+  padding-left: 17px;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--dim);
+  white-space: normal;
+}
+
+.am-note--error {
+  color: var(--err-ink);
+}
+
+.am-line {
+  flex: none;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--hl-med);
+}
+
+.am-add {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: var(--subtle);
+}
+
+.am-add:hover,
+.am-add:focus-visible {
+  background: var(--soft-hover);
+  color: var(--ink);
+}

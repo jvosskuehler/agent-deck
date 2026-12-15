@@ -39,6 +39,10 @@ In welchem WSL-Ordner liegen deine Git-Repos? [/home/du/repos]
 Deck beim Windows-Start mitstarten? (J/n)
 ```
 
+Danach hält sich das Deck selbst aktuell: Es sieht alle sechs Stunden nach einem neuen
+Release, lädt es und installiert es, sobald kein Agent arbeitet (kurzer Neustart des
+Decks, die Agenten laufen weiter). Abschalten unter Einstellungen > Updates.
+
 Ein späterer Lauf ist ein Update und fragt nichts mehr. Ohne Rückfragen geht es mit
 Parametern: `-NonInteractive -WslDistro <distro> -ReposRoot <linux-ordner> -Autostart
 -NoShortcut`. Wer die Agenten wie früher mit PowerShell und dem Windows-`claude` laufen
@@ -104,9 +108,9 @@ Die Symbole (Taskleiste der Terminal-Agenten, Vorlage des App-Symbols) zeichnet
 | Ordner | Inhalt |
 |---|---|
 | `crates/deck-core` | Fachkern: Zustände, Reihenfolge, Anzeigemodell; voll getestet |
-| `crates/deck-win` | Win32: Fenster, Monitore, Prozesse, Tasten an Konsolen, Fokus-Rahmen |
+| `crates/deck-win` | Win32: Fenster, Monitore, Prozesse, Tasten an Konsolen, Vorhang |
 | `crates/deck-hooks` | `deck-report.exe`, `deck-statusline.exe` für Claude Code |
-| `crates/deck-services` | Nutzung, Zusammenfassung, Hell/Dunkel, Einrichtung (`deck-setup`) |
+| `crates/deck-services` | Nutzung, Zusammenfassung, Hell/Dunkel, Prozesse geschlossener Chats, worktree-Aufräumen, Tokenkosten, Selbst-Update, Einrichtung (`deck-setup`) |
 | `app/src-tauri` | die App: Fenster, Andocken, Windows-Terminal-Host, Befehle, Erweiterungsschnittstelle (`extension.rs`) |
 | `app/src` | die Oberfläche; Anbaustellen für Erweiterungen in `extensions.ts` |
 | `docs/` | `DESIGN.md` (verbindliche Gestaltung), `IPC.md` (Vertrag Oberfläche ↔ Rust), `DATEIEN.md` (Dateiverträge Hooks ↔ Deck), `BETRIEB.md` (Bauen, Installieren, Diagnose, Offenes) |

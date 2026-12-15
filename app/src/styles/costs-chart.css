@@ -1,0 +1,140 @@
+/* Kostengraph im Kostenfenster (views/costs/CostChart.tsx): gestapelte Flächen je Ticket,
+ * Gitter, Achse, Fadenkreuz und Tooltip. Farben der Tickets und Fenster in costs.css. */
+
+.cchart {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding-left: 40px;
+}
+
+.cchart-plot {
+  position: relative;
+  flex: 1;
+  min-height: 80px;
+}
+
+.cchart-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cchart-band {
+  stroke: none;
+}
+
+/* Trennlinie zwischen zwei Tickets, nur an der Oberkante. Runde Ecken, sonst sticht an
+   jedem scharfen Knick (Gipfel, Tal) die Spitze der Linie als Dorn heraus. */
+.cchart-edge {
+  fill: none;
+  stroke: var(--card);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.cchart-base {
+  stroke: var(--hl-high);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.cchart-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cchart-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--overlay);
+}
+
+.cchart-y {
+  position: absolute;
+  left: -40px;
+  transform: translateY(-50%);
+  color: var(--subtle);
+  font-size: 11px;
+}
+
+.cchart-hits {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.cchart-hits div {
+  flex: 1;
+}
+
+.cchart-cross {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.cchart-tip {
+  position: absolute;
+  top: 6px;
+  z-index: 5;
+  min-width: 200px;
+  padding: 10px 12px;
+  border: 1px solid var(--hl-high);
+  border-radius: 10px;
+  background: var(--overlay);
+  box-shadow: 0 6px 20px var(--panel-shadow);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.cchart-tip-head {
+  padding-bottom: 5px;
+  font-weight: 700;
+}
+
+.cchart-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 0;
+  color: var(--subtle);
+}
+
+.cchart-tip-row i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.cchart-tip-row b {
+  margin-left: auto;
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cchart-axis {
+  position: relative;
+  flex: none;
+  height: 22px;
+  color: var(--subtle);
+  font-size: 11px;
+}
+
+.cchart-axis span {
+  position: absolute;
+  top: 6px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}

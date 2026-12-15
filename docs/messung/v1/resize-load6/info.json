@@ -1,0 +1,22 @@
+{
+  "name": "resize",
+  "load": 6,
+  "before": {
+    "deck_cpu_ms": 1736156.0,
+    "deck_ws_mb": 456.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 1714094.0,
+    "deck_exe_ws_mb": 47.0,
+    "agent_cpu_ms": 333938.0,
+    "agent_procs": 14
+  },
+  "after": {
+    "deck_cpu_ms": 1757359.0,
+    "deck_ws_mb": 497.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 1734578.0,
+    "deck_exe_ws_mb": 56.0,
+    "agent_cpu_ms": 339281.0,
+    "agent_procs": 14
+  }
+}

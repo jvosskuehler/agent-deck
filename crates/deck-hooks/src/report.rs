@@ -2,13 +2,15 @@
 //! des Agenten nach `state\<slot>.json`.
 //!
 //! Felder, die nur manche Events liefern (mode, effort, session_id, prompt, transcript),
-//! werden aus der vorigen Datei fortgetragen; das cwd des Hooks
+//! werden aus der vorigen Datei fortgetragen; `stop_error` (Antwort scheiterte an der API,
+//! Hook `StopFailure`) gilt nur für die Meldung, die es trägt. Das cwd des Hooks
 //! ist das des Agenten (ein `cd` im Bash-Tool ändert es nicht). Ein Notification-Event,
 //! das keine echte Rückfrage ist, und ein SessionStart, der kein echter Start ist,
 //! lassen die Datei unberührt.
 
 use std::path::PathBuf;
 
+use deck_core::api_stop::STOP_ERROR;
 use deck_core::paths::{load_json, save_json, state_path};
 use deck_core::field::text;
 use deck_core::text::{char_len, first_line, take_chars};
@@ -131,6 +133,11 @@ pub fn run(status: &str, env: &HookEnv, stdin: impl FnOnce() -> Option<Vec<u8>>)
         }
     };
     rec.insert("activity".into(), act);
+    // StopFailure: die Antwort scheiterte an der API. Die Art steht nur in dieser Meldung,
+    // die nächste (neue Frage) trägt sie nicht fort.
+    if data.get("hook_event_name").and_then(Value::as_str) == Some("StopFailure") {
+        rec.insert(STOP_ERROR.into(), text(data.get("error")).unwrap_or("unknown").into());
+    }
     if let Some(sid) = text(data.get("session_id")).map(Value::from).or_else(|| carried("session_id")) {
         rec.insert("session_id".into(), sid);
     }

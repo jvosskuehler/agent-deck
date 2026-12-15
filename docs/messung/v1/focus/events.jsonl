@@ -1,0 +1,27 @@
+{"t":0,"ev":"note","data":{"sync_hwnd":918150,"err":0}}
+{"t":9.250,"ev":"snap","h":2622206,"cls":"AgentDeckFocusFrameGpu","title":"Agent Deck Fokus","rect":[0,0,1920,1080],"frame":[0,0,1920,1080],"client":[0,0,1920,1080],"vis":1,"min":0}
+{"t":9.250,"ev":"snap","h":3081152,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,1,647,1039],"frame":[-7,1,647,1039],"client":[1,1,639,1031],"vis":1,"min":0}
+{"t":9.250,"ev":"snap","h":4260172,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[0,0,640,1032],"frame":[0,0,640,1032],"client":[0,0,640,1032],"vis":1,"min":0}
+{"t":9.250,"ev":"snap","h":1507972,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1273,1,1927,1039],"frame":[1273,1,1927,1039],"client":[1281,1,1919,1031],"vis":1,"min":0}
+{"t":9.250,"ev":"snap","h":1049174,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[1280,0,1920,1032],"frame":[1280,0,1920,1032],"client":[1280,0,1920,1032],"vis":1,"min":0}
+{"t":9.250,"ev":"snap","h":1180254,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,1,1287,1039],"frame":[633,1,1287,1039],"client":[641,1,1279,1031],"vis":1,"min":0}
+{"t":9.250,"ev":"snap","h":1573434,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[640,0,1280,1032],"frame":[640,0,1280,1032],"client":[640,0,1280,1032],"vis":1,"min":0}
+{"t":9.250,"ev":"snap","h":983606,"cls":"AgentDeckGroupShadow","title":"Agent Deck Fokus","rect":[-30,-30,1950,1071],"frame":[-30,-30,1950,1071],"client":[-30,-30,1950,1071],"vis":1,"min":0}
+{"t":9.250,"ev":"snap","h":1442340,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"Administrator: C:\\Windows\\SYSTEM32\\cmd.exe","rect":[-32000,-32000,-31840,-31972],"frame":[-31993,-32000,-31847,-31972],"client":[-32000,-32000,-32000,-32000],"vis":1,"min":1}
+{"t":35.079,"ev":"note","data":{"load":0,"utc_ticks":639321671454306535,"name":"focus"}}
+{"t":1557.054,"ev":"mark","name":"start","color":0}
+{"t":1557.681,"ev":"sync","color":0}
+{"t":2273.472,"ev":"mark","name":"focus A3","color":1}
+{"t":2273.715,"ev":"sync","color":1}
+{"t":2457.057,"ev":"fg","h":1507972,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A3","rect":[1273,1,1927,1039],"frame":[1273,1,1927,1039],"client":[1281,1,1919,1031],"vis":1,"min":0}
+{"t":3988.935,"ev":"mark","name":"focus A2","color":2}
+{"t":3989.134,"ev":"sync","color":2}
+{"t":4057.686,"ev":"fg","h":1180254,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,1,1287,1039],"frame":[633,1,1287,1039],"client":[641,1,1279,1031],"vis":1,"min":0}
+{"t":5567.876,"ev":"mark","name":"focus A1","color":3}
+{"t":5568.206,"ev":"sync","color":3}
+{"t":5603.894,"ev":"fg","h":3081152,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A1","rect":[-7,1,647,1039],"frame":[-7,1,647,1039],"client":[1,1,639,1031],"vis":1,"min":0}
+{"t":7113.478,"ev":"mark","name":"jump","color":4}
+{"t":7113.720,"ev":"sync","color":4}
+{"t":7145.846,"ev":"fg","h":1180254,"cls":"CASCADIA_HOSTING_WINDOW_CLASS","title":"A2","rect":[633,1,1287,1039],"frame":[633,1,1287,1039],"client":[641,1,1279,1031],"vis":1,"min":0}
+{"t":8632.871,"ev":"mark","name":"end","color":5}
+{"t":8633.268,"ev":"sync","color":5}

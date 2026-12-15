@@ -63,10 +63,10 @@ mod tests {
 
     #[test]
     fn the_setting_may_be_text_or_list_and_missing_means_default() {
-        let d = ["ctrl+shift+<", "f20"];
-        assert_eq!(combos(None, &d), ["ctrl+shift+<", "f20"]);
+        let d = ["ctrl+shift+<", "ctrl+f9"];
+        assert_eq!(combos(None, &d), ["ctrl+shift+<", "ctrl+f9"]);
         assert_eq!(combos(Some(&json!("alt+<")), &d), ["alt+<"]);
-        assert_eq!(combos(Some(&json!(["a+b", " f20 ", "", "F20"])), &d), ["a+b", "f20"]);
+        assert_eq!(combos(Some(&json!(["a+b", " ctrl+f9 ", "", "CTRL+F9"])), &d), ["a+b", "ctrl+f9"]);
         assert!(combos(Some(&json!("")), &d).is_empty());
         assert!(combos(Some(&json!([])), &d).is_empty());
     }

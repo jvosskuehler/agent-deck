@@ -4,7 +4,7 @@
 // Rechtsklick öffnet das native Menü (Block vergessen). Ein ✕ für den ganzen Block gibt
 // es bewusst nicht (docs/DESIGN.md).
 
-import { forwardRef, useMemo, type CSSProperties } from "react";
+import { forwardRef, useMemo, useRef, type CSSProperties } from "react";
 import type { BlockView } from "../../bindings/BlockView";
 import { t, type Lang } from "../../logic/i18n";
 import { CARD_GAP, CARD_H, CARD_W, gridVars, placeAt, wrapLimit } from "../../logic/layout";
@@ -12,6 +12,7 @@ import { screenCells } from "../../logic/reorder";
 import { AddTile } from "./AddTile";
 import { Tile, type TileHandlers } from "./Tile";
 import { useBlockOffset, type BlockShift } from "./useBlockDrag";
+import { useFlip } from "./useFlip";
 import type { DragHandlers } from "./useDragSession";
 import { useTileDrag } from "./useTileDrag";
 
@@ -37,6 +38,8 @@ interface Props {
   /** Rechtsklick auf den Kopf. */
   onBlockMenu(letter: string): void;
   onTileDragEnd(): void;
+  /** Slot der Karte, deren Kontoliste offen ist. */
+  accountMenuSlot: string | null;
 }
 
 export const Block = forwardRef<HTMLElement, Props>(function Block(props, ref) {
@@ -63,6 +66,9 @@ export const Block = forwardRef<HTMLElement, Props>(function Block(props, ref) {
     [props.tiles, props.onFocusSlot, drag.handlers],
   );
 
+  const gridRef = useRef<HTMLDivElement>(null);
+  useFlip(gridRef, drag.dragging || drag.settling || lifted || settling);
+
   const bySlot = new Map(block.tiles.map((x) => [x.slot, x]));
 
   const style: CSSProperties = {
@@ -74,6 +80,7 @@ export const Block = forwardRef<HTMLElement, Props>(function Block(props, ref) {
       ref={ref}
       className="block"
       data-letter={block.letter}
+      data-flip={block.letter}
       data-connected={block.connected}
       data-lifted={lifted || undefined}
       data-landing={(lifted && landing) || undefined}
@@ -81,7 +88,7 @@ export const Block = forwardRef<HTMLElement, Props>(function Block(props, ref) {
       data-tile-drag={drag.dragging || undefined}
       style={style}
     >
-      <div
+      {!(block.home && block.connected) && <div
         className="block-head"
         onContextMenu={(e) => {
           e.preventDefault();
@@ -103,8 +110,8 @@ export const Block = forwardRef<HTMLElement, Props>(function Block(props, ref) {
         {!block.connected && <span className="block-note">{t(lang, "notConnected")}</span>}
         {/* Kein ✕ für den ganzen Block: die Python-Fassung hatte es nie verdrahtet, und ein
             Knopf, der alle Agenten eines Repos schließt, gehört nicht ungefragt dazu. */}
-      </div>
-      <div className="block-grid" style={gridVars(cols) as CSSProperties}>
+      </div>}
+      <div ref={gridRef} className="block-grid" style={gridVars(cols) as CSSProperties}>
         {order.map((slot, i) => {
           const tile = bySlot.get(slot);
           if (!tile) return null;
@@ -119,6 +126,7 @@ export const Block = forwardRef<HTMLElement, Props>(function Block(props, ref) {
               settling={drag.settling}
               place={placeAt(cells, i, cols)}
               handlers={handlers}
+              accountOpen={props.accountMenuSlot === slot}
             />
           );
         })}

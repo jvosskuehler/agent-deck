@@ -2,6 +2,7 @@
 import type { CacheView } from "./CacheView";
 import type { RefView } from "./RefView";
 import type { Status } from "./Status";
+import type { TileAccount } from "./TileAccount";
 
 /**
  * Eine Agentenkachel.
@@ -53,4 +54,8 @@ selected: boolean,
  * Zeitpunkt (Unix-Sekunden) des letzten Statuswechsels; die Oberfläche lässt die
  * Kachel kurz aufblühen, wenn er sich ändert.
  */
-statusChangedAt: number, };
+statusChangedAt: number, 
+/**
+ * Konto des Agenten (Pille an der Kachel); `None`, solange es nur ein Konto gibt.
+ */
+account: TileAccount | null, };

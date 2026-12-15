@@ -19,8 +19,8 @@
 //!
 //! Angezeigt wird der Titel über die Statuszeile (`deck-hooks/src/statusline.rs`): sie
 //! trägt ihn als `session_name` in `live.json` ein, von dort kommt er auf die Kachel.
-//! Claude Code selbst bekommt ihn nicht (`sessionTitle`), sonst stünde er oben rechts
-//! im Eingabefeld.
+//! Claude Code bekommt ihn nicht als `sessionTitle`, sonst stünde er oben rechts im
+//! Eingabefeld. Für `/resume` hängt ihn `resume_title` an geschlossene Chats an.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;

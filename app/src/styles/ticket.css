@@ -20,7 +20,7 @@
   font-size: 13px;
   color: var(--ink);
   outline: none;
-  transition: border-color 120ms ease;
+  transition: border-color var(--motion-quick) ease;
 }
 
 .ticket-input:focus {
@@ -49,9 +49,9 @@
   color: var(--subtle);
   cursor: pointer;
   transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
+    background-color var(--motion-quick) ease,
+    border-color var(--motion-quick) ease,
+    color var(--motion-quick) ease;
 }
 
 .confirm-cancel:hover {

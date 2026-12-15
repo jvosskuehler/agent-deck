@@ -72,6 +72,17 @@ pub trait PollLock: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NamedMutex;
 
+/// Dieselbe Sperre unter eigenem Namen: der Poller eines weiteren Kontos
+/// (`per_account.rs`) teilt weder Cache noch Sperre mit dem des Hauptkontos.
+#[derive(Debug, Clone)]
+pub struct NamedMutexAs(pub String);
+
+impl PollLock for NamedMutexAs {
+    fn try_lock(&self, timeout_ms: u32) -> Option<Box<dyn std::any::Any>> {
+        lock_named(&self.0, timeout_ms)
+    }
+}
+
 struct MutexGuard(windows::Win32::Foundation::HANDLE);
 
 impl Drop for MutexGuard {
@@ -86,21 +97,25 @@ impl Drop for MutexGuard {
 
 impl PollLock for NamedMutex {
     fn try_lock(&self, timeout_ms: u32) -> Option<Box<dyn std::any::Any>> {
-        use windows::Win32::Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0};
-        use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
-        let name: Vec<u16> = MUTEX_NAME.encode_utf16().chain(Some(0)).collect();
-        // SAFETY: Name ist nullterminiert und lebt während des Aufrufs; das Handle wird
-        // entweder im Guard oder sofort wieder geschlossen. WAIT_ABANDONED heißt: der
-        // Vorbesitzer ist gestorben, Windows hat die Sperre an uns übergeben.
-        unsafe {
-            let h = CreateMutexW(None, false, windows::core::PCWSTR(name.as_ptr())).ok()?;
-            let r = WaitForSingleObject(h, timeout_ms);
-            if r == WAIT_OBJECT_0 || r == WAIT_ABANDONED {
-                return Some(Box::new(MutexGuard(h)));
-            }
-            let _ = CloseHandle(h);
-            None
+        lock_named(MUTEX_NAME, timeout_ms)
+    }
+}
+
+fn lock_named(name: &str, timeout_ms: u32) -> Option<Box<dyn std::any::Any>> {
+    use windows::Win32::Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+    let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: Name ist nullterminiert und lebt während des Aufrufs; das Handle wird
+    // entweder im Guard oder sofort wieder geschlossen. WAIT_ABANDONED heißt: der
+    // Vorbesitzer ist gestorben, Windows hat die Sperre an uns übergeben.
+    unsafe {
+        let h = CreateMutexW(None, false, windows::core::PCWSTR(name.as_ptr())).ok()?;
+        let r = WaitForSingleObject(h, timeout_ms);
+        if r == WAIT_OBJECT_0 || r == WAIT_ABANDONED {
+            return Some(Box::new(MutexGuard(h)));
         }
+        let _ = CloseHandle(h);
+        None
     }
 }
 
@@ -118,6 +133,9 @@ pub struct SharedPoller {
     log: LogFile,
     /// Art des letzten Ergebnisses in diesem Prozess und wie oft hintereinander.
     streak: Mutex<Option<(String, u32)>>,
+    /// Tokens, mit denen der letzte Abruf scheiterte (leer = es gab keins). Andere Tokens
+    /// heben die Wartezeit auf: Login oder Erneuerung.
+    failed_with: Mutex<Option<Vec<String>>>,
 }
 
 /// Die Quellen-Namen zu den Token-Indizes (gleiche Reihenfolge wie `DiskTokens`), nur
@@ -163,7 +181,7 @@ impl SharedPoller {
     ) -> SharedPoller {
         let log = LogFile::new(dir.join(LOG_FILE), 131_072, Rotate::KeepTail(300))
             .with_prefix(format!("  pid={}  ", std::process::id()));
-        SharedPoller { dir, lock, tokens, http, clock, unit_rand, log, streak: Mutex::new(None) }
+        SharedPoller { dir, lock, tokens, http, clock, unit_rand, log, streak: Mutex::new(None), failed_with: Mutex::new(None) }
     }
 
     /// Ein Ergebnis protokollieren, wenn es sich von dem vorigen unterscheidet (`kind`);
@@ -210,7 +228,8 @@ impl SharedPoller {
         let acc = self.tokens.current_account(); // Kontowechsel? (im Normalfall ein stat)
         let c = self.read_cache();
         let same = c.as_ref().filter(|c| account_of(c) == acc.as_deref());
-        if !force && let Some(c) = same
+        let renewed = self.tokens_renewed();
+        if !force && !renewed && let Some(c) = same
             && now < f(c, "next_ts").unwrap_or(0.0)
         {
             return view(c);
@@ -240,16 +259,29 @@ impl SharedPoller {
             }
             fresh["account"] = acc.clone().map_or(Value::Null, Value::from);
             c = fresh;
-        } else if !force && now < f(&c, "next_ts").unwrap_or(0.0) {
+        } else if !force && !renewed && now < f(&c, "next_ts").unwrap_or(0.0) {
             return view(&c); // unter der Sperre schon aktualisiert
         }
+        if renewed {
+            self.log.note("Neue Tokens nach Fehlschlag: Wartezeit aufgehoben, frage sofort");
+        }
         let mut next = self.poll(&c, now, force);
+        let failed = next.get("error").is_some_and(|e| !e.is_null());
+        *self.failed_with.lock().unwrap_or_else(|e| e.into_inner()) =
+            failed.then(|| self.tokens.tokens(false).unwrap_or_default());
         // Das Konto der Tokens, mit denen eben abgefragt wurde, nicht `acc`: bei einem
         // 401 liest `fetch_raw` die Tokens neu, das Konto kann sich dabei noch einmal
         // geändert haben. Steht in JEDEM Schreibweg (Erfolg, 401, 429, Netzfehler).
         next["account"] = self.tokens.account().map_or(Value::Null, Value::from);
         self.write_cache(&next);
         view(&next)
+    }
+
+    /// Gibt es seit dem letzten Fehlschlag andere Tokens? Eine Sperre nach 401 oder 429
+    /// galt den alten; mit den neuen wird einmal sofort gefragt.
+    fn tokens_renewed(&self) -> bool {
+        let failed = self.failed_with.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        failed.is_some_and(|old| self.tokens.tokens(false).is_ok_and(|now| now != old))
     }
 
     /// Ein Abruf und der neue Cache-Stand.

@@ -102,6 +102,30 @@
   }
 }
 
+/* Bewegung (docs/DESIGN.md, „Bewegung“): wenige Dauern, eine Kurve hinein, eine hinaus.
+ * Das Panel selbst gleitet in Rust mit denselben Werten (deck_core::panel_skin). */
+:root {
+  --motion-quick: 120ms; /* Hover, Farbe kleiner Knöpfe */
+  --motion-enter: 150ms; /* Einblenden: Tooltip, Kontenliste, neue Kachel */
+  --motion-exit: 90ms; /* Ausblenden; Rust wartet so lange (panel_motion::FADE_OUT_MS) */
+  --motion-move: 180ms; /* Platz machen, Kacheln rücken nach */
+  --motion-land: 140ms; /* gezogene Kachel landet (useDragSession: LAND_MS) */
+  --motion-blend: 400ms; /* Zustandsfarbe überblenden */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* kommt an: schnell los, weich aus */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1); /* geht weg: weich los, endet am Ziel */
+}
+
+/* „Animationen anzeigen“ aus (Windows) kommt in der Webview als reduced-motion an: dann
+ * steht alles sofort, nur Farben blenden weiter. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-enter: 0ms;
+    --motion-exit: 0ms;
+    --motion-move: 0ms;
+    --motion-land: 0ms;
+  }
+}
+
 *,
 *::before,
 *::after {

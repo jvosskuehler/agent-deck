@@ -1,0 +1,166 @@
+{
+ "info": {
+  "name": "open-open",
+  "load": 6,
+  "clicks": [
+   {
+    "letter": "A",
+    "t": 2508.1,
+    "utc": 639321685070673171,
+    "slot": "A3",
+    "ready_ms": 1620.0
+   },
+   {
+    "letter": "A",
+    "t": 3032.6,
+    "utc": 639321685075918121,
+    "slot": "A4",
+    "ready_ms": 2246.0
+   }
+  ],
+  "expect": {
+   "A": [
+    "A1",
+    "A2",
+    "A3",
+    "A4"
+   ]
+  },
+  "settled": true,
+  "titles": [
+   "A4",
+   "A3",
+   "A1",
+   "A2"
+  ],
+  "before": {
+   "deck_cpu_ms": 282438.0,
+   "deck_ws_mb": 944.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 274344.0,
+   "deck_exe_ws_mb": 96.0,
+   "agent_cpu_ms": 616094.0,
+   "agent_procs": 12
+  },
+  "after": {
+   "deck_cpu_ms": 302391.0,
+   "deck_ws_mb": 917.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 294031.0,
+   "deck_exe_ws_mb": 96.0,
+   "agent_cpu_ms": 625078.0,
+   "agent_procs": 16
+  }
+ },
+ "events": [
+  {
+   "segment": "open-open",
+   "duration_ms": 2364.3,
+   "veil_on_ms": 599.2310000000002,
+   "veil_ms": 1764.5059999999999,
+   "veil_count": 2,
+   "veil_total_ms": 1638.7,
+   "fg_changes": 2,
+   "first_new_visible_ms": 1272.9,
+   "focus": [
+    "A4",
+    1891.3
+   ],
+   "windows": {
+    "A1": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 1,
+     "hidden_moves": 4
+    },
+    "A2": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 2,
+     "hidden_moves": 4
+    },
+    "A3": {
+     "visible_positions": 2,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 8
+    },
+    "A4": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 6
+    }
+   },
+   "ring_missing_ms": 0.0,
+   "ring_stray_ms": 0.0,
+   "ring_blinks": 0,
+   "ring_blink_ms": 0,
+   "visible_moves": 5,
+   "intermediate": 2,
+   "reversals": 3
+  }
+ ],
+ "burst": {
+  "clicks": 2,
+  "click_span_ms": 524.5,
+  "windows": 4,
+  "duplicates": [],
+  "missing": [],
+  "extra": [],
+  "count_ok": true,
+  "order_ok": true,
+  "orders": {
+   "A": {
+    "want": [
+     "A1",
+     "A2",
+     "A3",
+     "A4"
+    ],
+    "got": [
+     "A1",
+     "A2",
+     "A3",
+     "A4"
+    ],
+    "ok": true
+   }
+  },
+  "first_ready_ms": 1620.0,
+  "all_ready_ms": 2770.5,
+  "settled": true
+ },
+ "video": {
+  "offset_ms": 5685.2,
+  "marks_found": 3,
+  "segments": [
+   {
+    "segment": "open-open",
+    "frames": 478,
+    "settle_ms": 4333,
+    "windows": {
+     "A1": {
+      "positions": 4,
+      "intermediate": 2
+     },
+     "A2": {
+      "positions": 32,
+      "intermediate": 29
+     },
+     "A3": {
+      "positions": 1,
+      "intermediate": 0
+     },
+     "A4": {
+      "positions": 1,
+      "intermediate": 0
+     }
+    },
+    "visible_moves": 34,
+    "intermediate": 31,
+    "hole_frames": 0
+   }
+  ]
+ }
+}

@@ -3,13 +3,15 @@
 // Wer hier etwas ändert, ändert zuerst IPC.md. Die Nutzlasten sind die aus Rust
 // erzeugten Bindings; nichts davon wird hier nachgebaut.
 
+import type { AccountListLayout } from "../bindings/AccountListLayout";
+import type { CostView } from "../bindings/CostView";
 import type { DeckView } from "../bindings/DeckView";
 import type { DockView } from "../bindings/DockView";
-import type { GlowSettings } from "../bindings/GlowSettings";
-import type { GlowView } from "../bindings/GlowView";
 import type { SettingsView } from "../bindings/SettingsView";
+import type { StandbyView } from "../bindings/StandbyView";
 import type { TicketView } from "../bindings/TicketView";
 import type { TooltipView } from "../bindings/TooltipView";
+import type { ListSizes } from "../logic/accountList";
 
 /** Ereignisse Rust → Oberfläche. */
 export interface EventPayloads {
@@ -17,12 +19,20 @@ export interface EventPayloads {
   "deck://dock": DockView;
   "deck://tooltip": TooltipView;
   "deck://tooltip-hide": null;
+  /** Rust hat das Fenster mit diesem Label gezeigt (Tooltip, Kontenliste): jetzt einblenden. */
+  "deck://overlay-shown": string;
+  /** Die Kontenliste der Leiste (Fenster `accounts`) ist auf- bzw. zugegangen. */
+  "deck://account-list": boolean;
   "deck://settings": SettingsView;
   "deck://ticket": TicketView;
-  /** Fenster „Glow einstellen“: neuer Stand (nach set_glow oder beim Öffnen). */
-  "deck://glow": GlowView;
+  /** Standby-Ablage: Marken, Karte, Griff und Umriss der Bühne, bei jeder Änderung. */
+  "deck://standby": StandbyView;
   /** Lebenszeichen-Frage an Panel und Griff; Antwort `ui_pong`. */
   "deck://ping": null;
+  /** Kostenfenster: neue Tokenkosten je Ticket (nach jedem Lauf mit Änderung, etwa jede Minute). */
+  "deck://costs": CostView | null;
+  /** Kostenfenster per Kostentaste auf- (true) bzw. zugeklappt (false). */
+  "deck://costs-popup": boolean;
 }
 
 export type EventName = keyof EventPayloads;
@@ -35,8 +45,18 @@ export interface ScreenRect {
   height: number;
 }
 
+/** Woran die Kontenliste hängt: Kontoknopf, untere Leiste und sichtbares Panel. */
+export interface AccountListAnchors {
+  button: ScreenRect;
+  bar: ScreenRect;
+  panel: ScreenRect;
+}
+
 /** Was das freie Panel beim Ziehen tut: verschieben oder an der Ecke zoomen. */
 export type PanelDragMode = "move" | "zoom" | "slide";
+
+/** Woher ein Fenster gegriffen wird: aus dem Raster (Griff) oder aus einer Ablage (Marke, Karte). */
+export type StandbyOrigin = "grid" | "left" | "right";
 
 export type SettingKey = keyof SettingsView;
 
@@ -72,26 +92,56 @@ export interface Commands {
   focus_block: { args: { letter: string }; ret: void };
   /** Der Tooltip meldet seine Größe, damit Rust ihn auf dem Monitor halten kann. */
   tooltip_content_size: { args: { width: number; height: number }; ret: void };
-  /** Ein Dialog (z. B. „Glow einstellen“) meldet seine Inhaltshöhe; das Fenster wächst mit. `width` setzt auch die Breite (Einstellungen kompakt/erweitert). */
+  /** Ein Dialog (z. B. „Tastenkürzel“) meldet seine Inhaltshöhe; das Fenster wächst mit. `width` setzt auch die Breite (Einstellungen kompakt/erweitert). */
   dialog_content_size: { args: { height: number; width?: number }; ret: void };
   /** Inhalt des Ticket-Dialogs (null, solange keiner geöffnet wurde). */
   get_ticket: { args: Record<string, never>; ret: TicketView | null };
   /** Ticket zuweisen (Text) oder abbrechen (null); schließt den Dialog. */
   submit_ticket: { args: { ticket: string | null }; ret: void };
-  /** Inhalt des Fensters „Glow einstellen“. */
-  get_glow: { args: Record<string, never>; ret: GlowView };
-  /** Beide Glows setzen; wirkt sofort am Fokus-Rahmen, Antwort ist der gespeicherte Stand. */
-  set_glow: { args: { glow: GlowSettings }; ret: GlowView };
   /** Fenster „Tastenkürzel“ öffnen (Inhalt aus SettingsView.shortcuts). */
   open_keys: { args: Record<string, never>; ret: void };
-  /** Fenster „Glow einstellen“ öffnen (wie Strg+Alt+G). */
-  open_glow: { args: Record<string, never>; ret: void };
-  /** „Läuft noch ohne Fenster“: eine Zeile beenden (Baum, mit Nachweis; Fehler stehen in der Zeile). */
-  kill_orphan: { args: { id: string }; ret: void };
-  /** „Alle beenden“. */
-  kill_all_orphans: { args: Record<string, never>; ret: void };
+  /** Standby-Ablage: aktueller Stand der Bühne. */
+  get_standby: { args: Record<string, never>; ret: StandbyView };
+  /** Druck auf Marke, Karte oder Griff; x, y = clientX/Y (CSS-Pixel der Bühne). Danach folgt Rust dem Zeiger selbst. */
+  standby_grab: { args: { slot: string; origin: StandbyOrigin; x: number; y: number }; ret: void };
   /** Antwort auf `deck://ping`: diese Seite lebt (Rust erkennt das Fenster selbst). */
   ui_pong: { args: Record<string, never>; ret: void };
+  /**
+   * Konten (docs/IPC.md, „Konten“). Ein abgelehnter Befehl scheitert mit einem Satz in der
+   * Sprache des Decks (Konto nicht angemeldet, Agenten laufen noch darunter, Agenten in WSL).
+   * Der neue Stand kommt über `deck://view` und `deck://settings`.
+   */
+  /** Standardkonto setzen: neue Agenten starten darunter, nicht festgelegte ziehen um. */
+  set_default_account: { args: { id: string }; ret: void };
+  /** Einen Agenten auf ein Konto festlegen; `id: null` = er folgt wieder dem Standard. */
+  set_agent_account: { args: { slot: string; id: string | null }; ret: void };
+  /**
+   * Einen Umzug, der auf das Ende der Antwort wartet, sofort beginnen; die laufende
+   * Antwort geht verloren. Abgelehnt, wenn kein Umzug ansteht oder schon einer läuft.
+   */
+  move_agent_now: { args: { slot: string }; ret: void };
+  /** Neues Konto anlegen und sein Anmeldefenster öffnen; Antwort ist die neue Id. */
+  add_account: { args: Record<string, never>; ret: string };
+  /** Das Anmeldefenster eines Kontos noch einmal öffnen. */
+  sign_in_account: { args: { id: string }; ret: void };
+  /** Konto umbenennen (getrimmt, nicht leer, höchstens 8 Zeichen). */
+  rename_account: { args: { id: string; label: string }; ret: void };
+  /** Konto entfernen; abgelehnt für das erste Konto, das Standardkonto und solange Agenten darunter laufen. */
+  remove_account: { args: { id: string }; ret: void };
+  /** Kostenfenster: Startwert der Tokenkosten (null vor dem ersten Lauf). */
+  get_costs: { args: Record<string, never>; ret: CostView | null };
+  /** Kostenfenster: ist es per Kostentaste aufgeklappt? */
+  get_costs_popup: { args: Record<string, never>; ret: boolean };
+  /** × im aufgeklappten Kostenfenster: zuklappen. */
+  close_costs_popup: { args: Record<string, never>; ret: void };
+  /** Klick auf den Kontoknopf: die Kontenliste (eigenes Fenster) auf, beim zweiten Klick zu. */
+  account_list_toggle: { args: { anchors: AccountListAnchors }; ret: void };
+  /** Die Liste meldet ihre Größe (CSS-Pixel); die Antwort sagt, wie sie die Bühne füllt. */
+  account_list_size: { args: { sizes: ListSizes }; ret: AccountListLayout };
+  /** Die Bühne ist gezeichnet: Rust zeigt das Fenster und gibt ihm den Fokus. */
+  account_list_ready: { args: Record<string, never>; ret: void };
+  /** Liste schließen; der Fokus geht an das Fenster von vorher zurück. */
+  account_list_close: { args: Record<string, never>; ret: void };
 }
 
 export type CommandName = keyof Commands;

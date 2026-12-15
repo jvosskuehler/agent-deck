@@ -76,3 +76,9 @@ pub fn status_label(lang: Lang, status: &str) -> &'static str {
     };
     lang.l(de, en)
 }
+
+/// Anzeigetext einer ungelesenen Antwort, die mit einem API-Fehler endete
+/// (`api_stop::STOP_ERROR`): die Kachel sagt, warum der Agent steht.
+pub fn stop_label(lang: Lang, error: &str) -> &'static str {
+    if error == crate::api_stop::RATE_LIMIT { lang.l("Limit erreicht", "limit reached") } else { lang.l("API-Fehler", "API error") }
+}

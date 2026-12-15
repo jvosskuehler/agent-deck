@@ -271,3 +271,32 @@ fn the_desktop_folder_with_a_config_wins_over_the_first_candidate() {
     std::fs::remove_file(roaming.join("Claude").join("config.json")).unwrap();
     assert_eq!(desktop_dir(&cands), Some(pkg), "ohne config.json: erster Kandidat");
 }
+
+#[test]
+fn an_expired_token_is_not_sent_again_from_memory() {
+    // Ein abgelaufenes Token, das im Speicher bleibt, geht beim nächsten Abruf wieder
+    // hinaus; der Endpoint sperrt dann eine Stunde (Reserve-Konto, 02.12.2026).
+    let disk = Disk::new(&["alt"], &[], Some((1, 1)));
+    let src = disk.source(vec![("alt", "a@x.de")]);
+    assert_eq!(src.tokens(false).unwrap(), ["alt"]);
+    disk.set(|d| d.cli = Ok(Vec::new())); // dieselbe Datei, Token nun abgelaufen
+    assert!(src.tokens(true).is_err(), "nach dem 401 frisch gelesen: nichts Gültiges");
+    assert!(src.tokens(false).is_err(), "und das alte kommt nicht aus dem Speicher zurück");
+}
+
+#[test]
+fn without_a_valid_token_the_account_file_still_names_the_account() {
+    // Neustart des Decks mit abgelaufenem Token: ohne Konto gälte der letzte Wert im
+    // Cache als fremd und verschwände.
+    let disk = Disk::new(&[], &[], Some((1, 1)));
+    let c = disk.clone();
+    let files = TokenFiles {
+        cli: Box::new(|| Ok(Vec::new())),
+        desktop: Box::new(|| Ok(Vec::new())),
+        signature: Box::new(move || c.0.lock().unwrap().sig),
+        cli_account: Box::new(|| Some("a@x.de".into())),
+    };
+    let src = DiskTokens::new(files, TokenAccounts::new(Arc::new(ProfileHttp::new(vec![]))));
+    assert!(src.tokens(false).is_err());
+    assert_eq!(src.current_account().as_deref(), Some("a@x.de"));
+}

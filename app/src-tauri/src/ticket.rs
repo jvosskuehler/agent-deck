@@ -1,7 +1,7 @@
 //! Ein Ticket an einen Agenten geben (`deck/ui/ticket.py`); der Agent legt sich selbst
 //! einen git worktree an und meldet dessen Pfad in `state\<slot>.worktree`. Wird der Slot
-//! frei, vergisst das Deck den Marker; den worktree selbst lässt diese Ausgabe stehen
-//! (eine Erweiterung kann ihn über `on_slot_released` abräumen).
+//! frei, vergisst das Deck den Marker und merkt sich den worktree, bis sein Branch
+//! gemergt ist (`crate::worktree_cleanup`).
 
 use std::fs;
 use std::path::Path;
@@ -66,6 +66,10 @@ impl Deck {
         let ticket = self.store.tickets.get(slot).or_else(|| self.found.get(slot)).cloned();
         for e in self.ext.clone().iter() {
             e.on_slot_released(self, slot, ticket.as_deref());
+        }
+        if let Some(path) = self.worktrees.get(slot).filter(|p| !p.trim().is_empty()) {
+            let wsl = self.env.wsl().and_then(|w| Some((w.distro.clone(), w.to_linux(path)?)));
+            self.services.remember_worktree(path, wsl.as_ref().map(|(d, l)| (d.as_str(), l.as_str())), crate::now());
         }
         self.clear_worktree_marker(slot);
     }

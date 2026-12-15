@@ -1,16 +1,10 @@
 //! Blöcke und Slots pflegen (`deck/ui/windows.py`, Teile von `refresh.py`): Heimat-Block
-//! anlegen, verwaiste Bindungen abräumen, neuen Chat fokussieren, „gesehen“ setzen, neue
-//! Agenten in ihren Startmodus treiben.
+//! anlegen, verwaiste Bindungen abräumen, neuen Chat fokussieren, „gesehen“ setzen.
 
 use std::collections::BTreeSet;
 
-use deck_core::auto_mode::{AutoStep, PendingAuto, decide};
-use deck_core::claude::settings::read_values;
-use deck_core::config::{MODE_START, NEW_AGENT_MODE, WINDOWS};
-use deck_core::deck_settings::{Switch, on, usable_repos_root};
-use deck_core::paths::{load_json, state_path};
-use deck_core::field::number;
-use deck_core::slot_state::{read_all, write_state};
+use deck_core::config::WINDOWS;
+use deck_core::deck_settings::usable_repos_root;
 
 use crate::deck::Deck;
 
@@ -70,69 +64,30 @@ impl Deck {
         self.store.save_bindings();
     }
 
-    /// Neuen ＋-Chat auswählen und fokussieren, sobald sein Slot da ist. Das Vormerken
-    /// für den Startmodus geschieht sofort; das Fokus-Holen nicht, solange ein Dialog
+    /// Von neuen ＋-Chats, sobald ihr Slot da ist, den zuletzt angeklickten auswählen und
+    /// fokussieren. Das Fokus-Holen nicht, solange ein Dialog
     /// des Decks den Fokus hat.
     pub fn autofocus_new(&mut self, now: f64) {
-        let Some(a) = self.await_new.clone() else { return };
-        let fresh: Vec<String> = self.wt.terminals(&a.win).into_iter().filter(|s| !a.before.contains(s)).collect();
-        if let Some(last) = fresh.last().cloned() {
-            self.register_pending_auto(&fresh, now);
-            self.await_new = None;
-            if !self.modal {
-                self.focus_slot(&last);
-            }
-        } else if !self.modal && now - a.ts > 8.0 {
-            self.await_new = None;
+        let Some(mut a) = self.await_new.take() else { return };
+        let mut alive: Vec<String> = Vec::new();
+        for win in a.slots.iter().map(|s| Deck::letter(s)).collect::<BTreeSet<_>>() {
+            alive.extend(self.wt.terminals(&win));
         }
-    }
-
-    /// Frisch angelegte Slots für den Startmodus vormerken. Gibt settings.json einen
-    /// Start-Permission-Modus vor, startet claude schon darin: dann nicht weiterschalten.
-    pub fn register_pending_auto(&mut self, slots: &[String], now: f64) {
-        // Eine übernommene Reserve hat ihre Zustandsdatei selbst geschrieben, sie ist also
-        // schon frisch (sonst wartete der Startmodus vergeblich auf eine neuere). Abgeholt
-        // wird auch, wenn der Startmodus aus ist, sonst bliebe die Marke liegen.
-        let from_reserve: Vec<bool> = slots.iter().map(|s| self.wt.take_from_reserve(s)).collect();
-        if !on(&self.store.settings, Switch::AutoPermissionMode)
-            || NEW_AGENT_MODE.is_empty()
-            || read_values(&self.paths.claude_settings).mode.is_some()
+        let (up, focus) = deck_core::open_batch::arrivals(&a.slots, a.target.as_deref(), &alive);
+        if !up.is_empty() {
+            // Die Marke einer übernommenen Reserve abholen, sonst bliebe sie liegen.
+            for s in &up {
+                self.wt.take_from_reserve(s);
+            }
+            a.slots.retain(|s| !up.contains(s));
+        }
+        if let Some(slot) = a.target.take_if(|_| focus)
+            && !self.modal
         {
-            return;
+            self.focus_slot(&slot);
         }
-        for (slot, reserve) in slots.iter().zip(from_reserve) {
-            let base = if reserve {
-                0.0
-            } else {
-                load_json(&state_path(&self.paths.state_dir, slot)).and_then(|v| number(v.get("ts"))).unwrap_or(0.0)
-            };
-            self.pending_auto.insert(slot.clone(), PendingAuto::new(base, now));
-        }
-    }
-
-    /// Vorgemerkte Agenten in den Startmodus treiben (Regeln in `deck_core::auto_mode`).
-    pub fn apply_pending_auto(&mut self, now: f64, cycle: &[String]) {
-        if self.pending_auto.is_empty() {
-            return;
-        }
-        let Some(target) = cycle.iter().position(|m| m == NEW_AGENT_MODE) else {
-            self.pending_auto.clear();
-            return;
-        };
-        let start = cycle.iter().position(|m| m == MODE_START).unwrap_or(0);
-        let slots: Vec<String> = self.pending_auto.keys().cloned().collect();
-        for slot in slots {
-            let Some(mut p) = self.pending_auto.remove(&slot) else { continue };
-            match decide(&mut p, self.states.get(&slot), now, cycle, target, start) {
-                AutoStep::Forget => continue,
-                AutoStep::Wait => {}
-                AutoStep::Drive { from } => {
-                    if self.set_slot_mode(&slot, NEW_AGENT_MODE, cycle, Some(from)) {
-                        p.sent(now);
-                    }
-                }
-            }
-            self.pending_auto.insert(slot, p);
+        if !a.slots.is_empty() && (self.modal || now - a.ts <= 8.0) {
+            self.await_new = Some(a);
         }
     }
 
@@ -143,11 +98,8 @@ impl Deck {
         if seen.is_empty() {
             return;
         }
-        let states = read_all(&self.paths.state_dir);
         for slot in &seen {
-            if states.get(slot).and_then(|s| s.get("status")).and_then(|v| v.as_str()) == Some("done") {
-                let _ = write_state(&self.paths.state_dir, slot, "idle", now);
-            }
+            self.mark_read_at(slot, now);
         }
         if let Some(last) = seen.iter().rev().find(|s| self.shown_slots.contains(s)) {
             self.active_slot = Some(last.clone());

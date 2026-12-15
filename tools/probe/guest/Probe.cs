@@ -1,4 +1,4 @@
-// Messwerkzeug für den Messstand des Agent Decks (tools/probe/README.md). Wird von den
+﻿// Messwerkzeug für den Messstand des Agent Decks (tools/probe/README.md). Wird von den
 // Gast-Skripten per Add-Type geladen, läuft in der Desktop-Sitzung der Test-VM.
 //
 // - WinLog: jede Lageänderung, jedes Zeigen/Verstecken und jeden Vordergrundwechsel der
@@ -252,6 +252,22 @@ public static class Probe
 
     // ── Maus ──
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+
+    /// Diesen Thread auf echte Pixel stellen: sonst rechnet Windows Mauspunkte und
+    /// Bildschirmfotos bei 125 % auf 96 dpi um.
+    public static void PhysicalPixels() { SetThreadDpiAwarenessContext(new IntPtr(-4)); }
+
+    /// Echter Mausklick auf einen Bildschirmpunkt (echte Pixel), links oder rechts.
+    public static void Click(int x, int y, bool right)
+    {
+        PhysicalPixels();
+        SetCursorPos(x, y);
+        Thread.Sleep(120);
+        mouse_event(right ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(40);
+        mouse_event(right ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero);
+    }
 
     // ── Fenster suchen ──
     delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -274,7 +290,41 @@ public static class Probe
         return d;
     }
 
+    /// Titel aller sichtbaren Agentenfenster, Doppelte eingeschlossen (doppelte Starts).
+    public static List<string> AgentTitles()
+    {
+        var list = new List<string>();
+        EnumWindows((h, l) =>
+        {
+            if (Cls(h) == "CASCADIA_HOSTING_WINDOW_CLASS" && IsWindowVisible(h) && !IsIconic(h)) list.Add(Title(h));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
     public static string ForegroundTitle() { return Title(GetForegroundWindow()); }
+
+    /// Sichtbare Fenster mit dieser Klasse oder diesem Titelanfang: "Klasse|Titel" → Rahmen
+    /// (echte Pixel). So finden die Abläufe Panel, Dialoge und Anmeldefenster. Gleiche
+    /// Namen (Menü und Untermenü) bekommen "#2", "#3" angehängt, in der Reihenfolge von oben.
+    public static Dictionary<string, RECT> Windows(string classOrTitle)
+    {
+        PhysicalPixels();
+        var d = new Dictionary<string, RECT>();
+        EnumWindows((h, l) =>
+        {
+            string c = Cls(h), t = Title(h);
+            if (IsWindowVisible(h) && !IsIconic(h) && (c == classOrTitle || t.StartsWith(classOrTitle)))
+            {
+                RECT r;
+                string key = c + "|" + t;
+                for (int n = 2; d.ContainsKey(key); n++) key = c + "|" + t + "#" + n;
+                if (GetWindowRect(h, out r)) d[key] = r;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return d;
+    }
 
     // ── Bildschirm ──
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

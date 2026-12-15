@@ -1,0 +1,166 @@
+{
+ "info": {
+  "name": "open-open",
+  "load": 6,
+  "clicks": [
+   {
+    "letter": "A",
+    "t": 2637.8,
+    "utc": 639321758230563317,
+    "slot": "A3",
+    "ready_ms": 1874.0
+   },
+   {
+    "letter": "A",
+    "t": 3427.1,
+    "utc": 639321758238456370,
+    "slot": "A4",
+    "ready_ms": 2644.0
+   }
+  ],
+  "expect": {
+   "A": [
+    "A1",
+    "A2",
+    "A3",
+    "A4"
+   ]
+  },
+  "settled": true,
+  "titles": [
+   "A4",
+   "A3",
+   "A1",
+   "A2"
+  ],
+  "before": {
+   "deck_cpu_ms": 271172.0,
+   "deck_ws_mb": 894.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 262609.0,
+   "deck_exe_ws_mb": 87.0,
+   "agent_cpu_ms": 7092562.0,
+   "agent_procs": 15
+  },
+  "after": {
+   "deck_cpu_ms": 292750.0,
+   "deck_ws_mb": 859.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 283938.0,
+   "deck_exe_ws_mb": 85.0,
+   "agent_cpu_ms": 7104828.0,
+   "agent_procs": 19
+  }
+ },
+ "events": [
+  {
+   "segment": "open-open",
+   "duration_ms": 3555.5,
+   "veil_on_ms": 927.2399999999998,
+   "veil_ms": 2627.893,
+   "veil_count": 2,
+   "veil_total_ms": 2293.8,
+   "fg_changes": 2,
+   "first_new_visible_ms": 1978.2,
+   "focus": [
+    "A4",
+    2670.0
+   ],
+   "windows": {
+    "A1": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 1,
+     "hidden_moves": 4
+    },
+    "A2": {
+     "visible_positions": 3,
+     "intermediate": 1,
+     "reversals": 2,
+     "hidden_moves": 4
+    },
+    "A3": {
+     "visible_positions": 2,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 8
+    },
+    "A4": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 6
+    }
+   },
+   "ring_missing_ms": 0.0,
+   "ring_stray_ms": 0.0,
+   "ring_blinks": 0,
+   "ring_blink_ms": 0,
+   "visible_moves": 5,
+   "intermediate": 2,
+   "reversals": 3
+  }
+ ],
+ "burst": {
+  "clicks": 2,
+  "click_span_ms": 789.3,
+  "windows": 4,
+  "duplicates": [],
+  "missing": [],
+  "extra": [],
+  "count_ok": true,
+  "order_ok": true,
+  "orders": {
+   "A": {
+    "want": [
+     "A1",
+     "A2",
+     "A3",
+     "A4"
+    ],
+    "got": [
+     "A1",
+     "A2",
+     "A3",
+     "A4"
+    ],
+    "ok": true
+   }
+  },
+  "first_ready_ms": 1874.0,
+  "all_ready_ms": 3433.3,
+  "settled": true
+ },
+ "video": {
+  "offset_ms": 6155.5,
+  "marks_found": 3,
+  "segments": [
+   {
+    "segment": "open-open",
+    "frames": 537,
+    "settle_ms": 5467,
+    "windows": {
+     "A1": {
+      "positions": 5,
+      "intermediate": 3
+     },
+     "A2": {
+      "positions": 28,
+      "intermediate": 24
+     },
+     "A3": {
+      "positions": 2,
+      "intermediate": 0
+     },
+     "A4": {
+      "positions": 1,
+      "intermediate": 0
+     }
+    },
+    "visible_moves": 32,
+    "intermediate": 27,
+    "hole_frames": 0
+   }
+  ]
+ }
+}

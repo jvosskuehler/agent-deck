@@ -9,7 +9,7 @@ const NOW: f64 = 1_000_000.0;
 const SID: &str = "f9cc922b-c282-46f1-afa7-97d71d17b0b9";
 
 fn ended(slot: &str) -> Ended {
-    Ended { slot: slot.into(), by_deck: false, at_start: false }
+    Ended { slot: slot.into(), by_deck: false, at_start: false, restart_cut: None }
 }
 
 fn state(status: &str) -> SlotState {
@@ -53,6 +53,18 @@ fn closing_by_the_deck_and_deaths_found_at_start_are_never_resumed() {
     assert_eq!(judge_now(&by_deck, Some(&state("running")), 3600.0), Verdict::ByDeck);
     let at_start = Ended { at_start: true, ..ended("B1") };
     assert_eq!(judge_now(&at_start, Some(&state("running")), 3600.0), Verdict::AtStart);
+}
+
+#[test]
+fn an_agent_whose_restart_the_deck_cut_short_by_ending_is_resumed_even_with_someone_at_the_machine() {
+    let cut = Ended { at_start: true, restart_cut: Some(RestartCut { launched: false }), ..ended("B1") };
+    let Verdict::Resume(p) = judge_now(&cut, Some(&state("idle")), 1.0) else { panic!() };
+    assert_eq!((p.slot.as_str(), p.nudge, p.due), ("B1", false, NOW + RESUME_DELAY_S));
+    let line = log_line(&[(cut.clone(), Some("idle".into()), Verdict::Resume(p.clone()))], 1.0).unwrap();
+    assert!(line.contains("B1 (idle): Kontowechsel unterbrochen, wird in 20 s fortgesetzt"), "{line}");
+    let launched = Ended { restart_cut: Some(RestartCut { launched: true }), ..cut };
+    let line = log_line(&[(launched, Some("idle".into()), Verdict::Resume(p))], 1.0).unwrap();
+    assert!(line.contains("das neue Fenster war gestartet; meldet es sich nicht in 60 s, neuer Versuch"), "{line}");
 }
 
 #[test]
@@ -112,7 +124,7 @@ fn the_nudge_contains_no_dashes_or_quotes() {
 }
 
 fn plan() -> Plan {
-    Plan { slot: "B43".into(), session_id: SID.into(), cwd: None, effort: None, mode: None, nudge: true, due: NOW }
+    Plan { slot: "B43".into(), session_id: SID.into(), cwd: None, model: None, effort: None, mode: None, nudge: true, due: NOW }
 }
 
 #[test]
@@ -129,7 +141,7 @@ fn a_pending_resume_waits_for_its_time_then_launches_and_confirms() {
 fn a_launch_that_never_shows_up_is_retried_once_then_given_up() {
     let mut p = Pending::new(plan());
     assert_eq!(p.step(NOW, |_| false), Step::Launch);
-    p.launched_as(None, NOW);
+    p.launched_as(Some("B43".into()), NOW);
     let t = NOW + LAUNCH_WAIT_S;
     assert_eq!(p.step(t, |_| false), Step::Wait);
     assert_eq!(p.step(t + RETRY_DELAY_S - 1.0, |_| false), Step::Wait);
@@ -137,4 +149,25 @@ fn a_launch_that_never_shows_up_is_retried_once_then_given_up() {
     p.launched_as(Some("B44".into()), t + RETRY_DELAY_S);
     assert_eq!(p.holds(), vec!["B43".to_string(), "B44".to_string()]);
     assert_eq!(p.step(t + RETRY_DELAY_S + LAUNCH_WAIT_S, |_| false), Step::GiveUp);
+}
+
+#[test]
+fn a_start_that_was_not_accepted_is_tried_again_after_the_pause_without_waiting_for_a_window() {
+    let mut p = Pending::new(plan());
+    assert_eq!(p.step(NOW, |_| false), Step::Launch);
+    p.launched_as(None, NOW);
+    assert_eq!(p.launched, None, "nichts unterwegs");
+    assert_eq!(p.step(NOW + RETRY_DELAY_S - 1.0, |_| false), Step::Wait);
+    assert_eq!(p.step(NOW + RETRY_DELAY_S, |_| false), Step::Launch);
+    p.launched_as(None, NOW + RETRY_DELAY_S);
+    assert_eq!(p.step(NOW + RETRY_DELAY_S + 1.0, |_| false), Step::GiveUp);
+}
+
+#[test]
+fn a_window_that_shows_up_after_the_wait_counts_as_resumed_instead_of_opening_a_second() {
+    let mut p = Pending::new(plan());
+    p.launched_as(Some("B47".into()), NOW);
+    assert_eq!(p.step(NOW + LAUNCH_WAIT_S, |_| false), Step::Wait, "Wartezeit um, Neuversuch geplant");
+    assert_eq!(p.holds(), vec!["B43".to_string(), "B47".to_string()], "der Name des ersten Versuchs bleibt frei");
+    assert_eq!(p.step(NOW + LAUNCH_WAIT_S + 5.0, |s| s == "B47"), Step::Confirmed("B47".into()));
 }

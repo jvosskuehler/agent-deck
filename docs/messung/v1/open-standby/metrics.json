@@ -1,0 +1,147 @@
+{
+ "info": {
+  "name": "open-standby",
+  "load": 0,
+  "clicks": {
+   "letter": "A",
+   "t": 2392.9,
+   "utc": 639321692011300858,
+   "slot": "A4",
+   "ready_ms": 1517.0
+  },
+  "expect": {
+   "A": [
+    "A1",
+    "A3",
+    "A4"
+   ]
+  },
+  "settled": true,
+  "titles": [
+   "A4",
+   "A1",
+   "A3"
+  ],
+  "before": {
+   "deck_cpu_ms": 76484.0,
+   "deck_ws_mb": 1008.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 70406.0,
+   "deck_exe_ws_mb": 104.0,
+   "agent_cpu_ms": 856922.0,
+   "agent_procs": 14
+  },
+  "after": {
+   "deck_cpu_ms": 96797.0,
+   "deck_ws_mb": 1004.0,
+   "deck_procs": 15,
+   "deck_exe_cpu_ms": 90438.0,
+   "deck_exe_ws_mb": 97.0,
+   "agent_cpu_ms": 864891.0,
+   "agent_procs": 16
+  }
+ },
+ "events": [
+  {
+   "segment": "open-standby",
+   "duration_ms": 998.9,
+   "veil_on_ms": 243.30700000000024,
+   "veil_ms": 754.9119999999998,
+   "veil_count": 1,
+   "veil_total_ms": 754.9,
+   "fg_changes": 1,
+   "first_new_visible_ms": 998.2,
+   "focus": [
+    "A4",
+    446.6
+   ],
+   "windows": {
+    "A1": {
+     "visible_positions": 2,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 2
+    },
+    "A3": {
+     "visible_positions": 2,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 2
+    },
+    "A4": {
+     "visible_positions": 1,
+     "intermediate": 0,
+     "reversals": 0,
+     "hidden_moves": 6
+    }
+   },
+   "ring_missing_ms": 0.0,
+   "ring_stray_ms": 0.0,
+   "ring_blinks": 0,
+   "ring_blink_ms": 0,
+   "visible_moves": 2,
+   "intermediate": 0,
+   "reversals": 0
+  }
+ ],
+ "burst": {
+  "clicks": 1,
+  "click_span_ms": 0.0,
+  "windows": 3,
+  "duplicates": [],
+  "missing": [],
+  "extra": [],
+  "count_ok": true,
+  "order_ok": true,
+  "orders": {
+   "A": {
+    "want": [
+     "A1",
+     "A3",
+     "A4"
+    ],
+    "got": [
+     "A1",
+     "A3",
+     "A4"
+    ],
+    "ok": true
+   }
+  },
+  "first_ready_ms": 1517.0,
+  "all_ready_ms": 1517.0,
+  "settled": true
+ },
+ "video": {
+  "offset_ms": 4777.5,
+  "marks_found": 3,
+  "segments": [
+   {
+    "segment": "open-standby",
+    "frames": 386,
+    "settle_ms": 1117,
+    "windows": {
+     "A1": {
+      "positions": 2,
+      "intermediate": 0
+     },
+     "A2": {
+      "positions": 0,
+      "intermediate": 0
+     },
+     "A3": {
+      "positions": 2,
+      "intermediate": 0
+     },
+     "A4": {
+      "positions": 1,
+      "intermediate": 0
+     }
+    },
+    "visible_moves": 2,
+    "intermediate": 0,
+    "hole_frames": 0
+   }
+  ]
+ }
+}

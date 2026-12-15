@@ -133,14 +133,3 @@ pub fn unix_to_filetime(unix: f64) -> u64 {
     (unix.max(0.0) * 10_000_000.0) as u64 + EPOCH_DIFF
 }
 
-/// Kennung einer Zeile für die Oberfläche: `pid-start`. Als Text, weil eine FILETIME
-/// größer ist, als eine JavaScript-Zahl genau fasst.
-pub fn row_id(key: Key) -> String {
-    format!("{}-{}", key.0, key.1)
-}
-
-/// Umkehrung von [`row_id`].
-pub fn parse_row_id(id: &str) -> Option<Key> {
-    let (pid, start) = id.split_once('-')?;
-    Some((pid.parse().ok()?, start.parse().ok()?))
-}

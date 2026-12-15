@@ -1,0 +1,241 @@
+/* Mehrere Konten im Panel: Pille an der Kachel und ihre Liste, Kontoknopf der Leiste,
+ * Hinweis über der Leiste (docs/DESIGN.md, „Konten“). Flächen und Schrift aus
+ * base.css; die Kontofarben kommen je Konto inline aus logic/palette.ts. */
+
+/* ── Farbpunkt und Haken (Pille, Listen, Kontoknopf) ─────────────────────── */
+
+.pdot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.pdot--list {
+  width: 8px;
+  height: 8px;
+}
+
+.acc-check {
+  flex: none;
+  width: 10px;
+  color: var(--ink);
+}
+
+/* Ein abgelehnter Befehl steht dort, wo geklickt wurde. */
+.acc-error {
+  margin: 0;
+  padding: 5px 9px 3px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--err-ink);
+  white-space: normal;
+}
+
+/* ── Pille an der Kachel ─────────────────────────────────────────────────── */
+
+.pill {
+  position: absolute;
+  top: -8px;
+  left: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 17px;
+  padding: 0 7px 0 6px;
+  border-radius: 9px;
+  background: var(--card);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--meta);
+  white-space: nowrap;
+  transition:
+    opacity var(--motion-quick) ease,
+    background-color var(--motion-quick) ease;
+}
+
+.pill:hover {
+  filter: brightness(1.12);
+}
+
+.pill[data-ring="line"] {
+  box-shadow: 0 0 0 1px var(--hl-high);
+}
+
+/* Das Limit des Kontos ist erreicht. */
+.pill[data-ring="full"] {
+  box-shadow: 0 0 0 2px var(--err-ink);
+}
+
+/* Folgt dem Standard: in Ruhe nichts, erst Hover oder Tastaturfokus zeigt das Konto. */
+.pill[data-quiet] {
+  opacity: 0;
+}
+
+.tile:hover .pill[data-quiet],
+.tile:focus-visible .pill[data-quiet],
+.pill[data-quiet]:focus-visible {
+  opacity: 1;
+}
+
+.block[data-tile-drag] .pill[data-quiet] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ── Liste an der Pille (steht im Panel, Lage aus logic/popover.ts) ──────── */
+
+.pill-pop {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  /* Breiter als die Vorlage (244): „Fest“ mit einem Namen aus acht Zeichen und daneben
+     Woche und Fable brauchen den Platz. */
+  width: 308px;
+  padding: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--card);
+  border: 1px solid var(--hl-med);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px -14px var(--panel-shadow);
+  font-size: 11px;
+  color: var(--ink);
+  cursor: default;
+}
+
+.pill-pop-head {
+  padding: 3px 8px 5px;
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.pill-pop-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.pill-pop-row:hover:not(:disabled),
+.pill-pop-row:focus-visible {
+  background: var(--soft-hover);
+}
+
+.pill-pop-row[data-on] {
+  font-weight: 700;
+}
+
+.pill-pop-row:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.pill-pop-sub {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+/* „Jetzt wechseln“ steht abgesetzt unter den Konten, mit dem Satz, was es kostet. */
+.pill-pop-sep {
+  flex: none;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--hl-med);
+}
+
+.pill-pop-note {
+  margin: 0;
+  padding: 1px 8px 4px 40px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--dim);
+}
+
+/* In der Liste sitzt der Fokusring innen: außen schnitte ihn die rollende Liste ab. */
+.pill-pop-row:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ── Kontoknopf der Leiste ───────────────────────────────────────────────── */
+
+.acc-switch {
+  display: flex;
+  align-items: center;
+}
+
+.acc-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  margin-left: -9px;
+  padding: 0 8px 0 9px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--hl-high);
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  transition: background-color var(--motion-quick) ease;
+}
+
+.acc-btn:hover,
+.acc-btn[data-open] {
+  background: var(--soft-hover);
+}
+
+/* ── Hinweis über der Leiste: Limit des Standardkontos erreicht ──────────── */
+
+.acc-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* Breite 0 und Mindestbreite 100 %: der Hinweis füllt das Panel, macht es aber nie
+     breiter (die Breite des Fensters folgt den Karten), ein langer Text bricht um. */
+  width: 0;
+  min-width: 100%;
+  margin-top: 12px;
+  padding: 7px 8px 7px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn-pig) 22%, var(--panel));
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--warn-ink);
+}
+
+.acc-notice-text {
+  min-width: 0;
+}
+
+.acc-notice-error {
+  display: block;
+  margin-top: 2px;
+  font-weight: 500;
+  color: var(--err-ink);
+}
+
+.acc-notice-btn {
+  flex: none;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--warn-ink);
+  font-weight: 700;
+  color: var(--panel);
+  white-space: nowrap;
+}
+
+.acc-notice-btn:hover {
+  filter: brightness(1.1);
+}

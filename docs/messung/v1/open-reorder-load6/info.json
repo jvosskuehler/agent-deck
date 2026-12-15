@@ -1,0 +1,44 @@
+{
+  "name": "open-reorder",
+  "load": 6,
+  "clicks": {
+    "letter": "A",
+    "t": 3182.7,
+    "utc": 639321690895297789,
+    "slot": "A4",
+    "ready_ms": 1638.0
+  },
+  "expect": {
+    "A": [
+      "A3",
+      "A1",
+      "A2",
+      "A4"
+    ]
+  },
+  "settled": true,
+  "titles": [
+    "A4",
+    "A1",
+    "A3",
+    "A2"
+  ],
+  "before": {
+    "deck_cpu_ms": 1631094.0,
+    "deck_ws_mb": 357.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 1610578.0,
+    "deck_exe_ws_mb": 51.0,
+    "agent_cpu_ms": 815094.0,
+    "agent_procs": 14
+  },
+  "after": {
+    "deck_cpu_ms": 1647906.0,
+    "deck_ws_mb": 358.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 1627078.0,
+    "deck_exe_ws_mb": 51.0,
+    "agent_cpu_ms": 822922.0,
+    "agent_procs": 16
+  }
+}

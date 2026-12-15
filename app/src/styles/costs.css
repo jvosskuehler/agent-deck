@@ -1,0 +1,324 @@
+/* Kostenfenster (src/views/costs, deck_core::costs). Liegt in der freien Kachel neben den
+ * Agentenfenstern, so groß wie sie: Grund wie das Panel, eine Karte wie die Agentenkarten
+ * (Radius 14), Segmente wie in den Einstellungen. Ticketfarben aus einer geprüften
+ * Palette für Diagramme (8 Plätze), je Thema eigene Stufen; die Statusfarben der Karten
+ * bleiben dem Zustand vorbehalten. */
+
+:root {
+  --c1: #2a78d6;
+  --c2: #eb6834;
+  --c3: #1baf7a;
+  --c4: #eda100;
+  --c5: #e87ba4;
+  --c6: #0ca30c;
+  --c7: #6250d6;
+  --c8: #e34948;
+  --c-more: #a9a4ad;
+  --c-none: #cecacd;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c1: #3987e5;
+    --c2: #d95926;
+    --c3: #199e70;
+    --c4: #c98500;
+    --c5: #d55181;
+    --c6: #0ca30c;
+    --c7: #9085e9;
+    --c8: #e66767;
+    --c-more: #8e8a84;
+    --c-none: #5f5b57;
+  }
+}
+
+.costs-window {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.costs-window[data-popup] {
+  border: 1px solid var(--hl-high);
+}
+
+/* In der freien Kachel eckig wie die Agentenfenster daneben: in runden Ecken schiene der
+ * Desktop durch. */
+.costs-window:not([data-popup]) {
+  border-radius: 0;
+}
+
+.costs-popup-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 4px 0 14px;
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.costs-close {
+  margin-left: auto;
+  width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--subtle);
+  font-size: 18px;
+  line-height: 1;
+  transition:
+    background-color var(--motion-quick) ease,
+    color var(--motion-quick) ease;
+}
+
+.costs-close:hover {
+  background: var(--hl-med);
+  color: var(--ink);
+}
+
+.costs-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+}
+
+.costs-card {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.costs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 30px;
+  color: var(--subtle);
+  font-weight: 600;
+}
+
+.costs-stand {
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.costs-seg {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--overlay);
+}
+
+.costs-seg button {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-quick) ease,
+    color var(--motion-quick) ease;
+}
+
+.costs-seg button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.costs-seg button[data-on] {
+  background: var(--seg-on);
+  box-shadow: 0 1px 2px var(--panel-shadow);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: default;
+}
+
+.costs-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 10px;
+}
+
+.costs-big b {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.costs-sub {
+  color: var(--subtle);
+  font-family: var(--font-sans);
+}
+
+.costs-strong {
+  font-weight: 600;
+}
+
+.costs-mix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+  color: var(--subtle);
+  font-size: 12px;
+}
+
+.costs-mix b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.costs-models {
+  margin-left: auto;
+}
+
+.costs-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.costs-empty {
+  margin: 14px 0 0;
+  color: var(--subtle);
+  font-family: var(--font-sans);
+}
+
+/* ── Rangliste ─────────────────────────────────────────────────────────── */
+
+.costs-rank {
+  width: 210px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.costs-rank button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  color: var(--ink);
+  text-align: left;
+  transition: background-color var(--motion-quick) ease;
+}
+
+.costs-rank button:hover {
+  background: var(--overlay);
+}
+
+.costs-rank button[data-on] {
+  background: var(--hl-med);
+}
+
+.costs-rank button[data-dim] {
+  opacity: 0.45;
+}
+
+.costs-rank-l {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.costs-rank-l i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.costs-rank-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.costs-rank-l b {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.costs-rank-bar {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--overlay);
+}
+
+.costs-rank-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+
+.costs-hint {
+  margin: auto 0 0;
+  padding-top: 8px;
+  color: var(--subtle);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Schmales Fenster (die freie Kachel neben vielen Agenten): Der Graph bekommt die volle
+   Breite, die Rangliste steht als zweispaltige Legende darunter, ohne Balken. */
+@media (max-width: 760px) {
+  .costs-row {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .costs-rank {
+    width: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+    row-gap: 0;
+    overflow: visible;
+  }
+
+  .costs-rank button {
+    padding: 3px 6px;
+  }
+
+  .costs-rank-bar {
+    display: none;
+  }
+
+  .costs-hint {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 2px 6px 0;
+  }
+}

@@ -14,15 +14,6 @@ body:has(.settings) {
   scrollbar-width: none;
 }
 
-/* Unsichtbare Vormessung der Ansicht nach dem Umschalten (SettingsView, `pending`). */
-.settings-probe {
-  position: fixed;
-  left: 0;
-  top: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
 .settings-stage {
   min-height: 100vh;
   background: var(--panel);
@@ -32,12 +23,10 @@ body:has(.settings) {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  /* Feste Breite statt „so breit wie das Fenster“: beim Umschalten misst sich die
-     Ansicht schon in der Zielbreite, bevor das Fenster nachzieht. Sonst stünde der
-     erweiterte Inhalt einen Augenblick in der schmalen Spalte, wäre sehr hoch, und das
-     Fenster spränge hoch und wieder herunter (18.11.2026). */
+  /* Feste Breite statt „so breit wie das Fenster“: im Browser-Mock begrenzt sie hier,
+     im Fenster setzt Rust dieselbe (useDialogFit). */
   box-sizing: border-box;
-  width: 960px;
+  width: 480px;
   padding: 20px;
   background: var(--panel);
   color: var(--ink);
@@ -97,11 +86,6 @@ body:has(.settings) {
   font-weight: 700;
 }
 
-.set-hint {
-  font-size: 12px;
-  color: var(--dim);
-}
-
 .set-divider {
   height: 1px;
   background: var(--hl-med);
@@ -140,8 +124,8 @@ body:has(.settings) {
   text-align: center;
   white-space: nowrap;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color var(--motion-quick) ease,
+    color var(--motion-quick) ease;
 }
 
 .seg-item:hover {
@@ -156,37 +140,6 @@ body:has(.settings) {
   color: var(--ink);
   font-weight: 600;
   cursor: default;
-}
-
-/* ── Schalterzeilen: Text links, An/Aus rechts ──────────────────────── */
-
-.set-row {
-  display: grid;
-  grid-template-columns: 1fr 118px;
-  align-items: center;
-  gap: 12px;
-}
-
-.set-row-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.set-row-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.set-row-hint {
-  font-size: 11px;
-  color: var(--dim);
-}
-
-.set-row-seg .seg-item {
-  height: 26px;
 }
 
 /* ── Textfeld und Ordner ─────────────────────────────────────────────── */
@@ -231,12 +184,6 @@ body:has(.settings) {
   color: var(--ink);
 }
 
-.set-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
 .set-path {
   display: flex;
   align-items: center;
@@ -269,11 +216,11 @@ body:has(.settings) {
 }
 
 /* Ordner fehlt oder taugt nicht: die Zeile in der Farbe von „Rückfrage“. */
-.set-field[data-alert] .set-label {
+.set-line[data-alert] .set-line-label {
   color: var(--warn-ink);
 }
 
-.set-field[data-alert] .set-path {
+.set-line[data-alert] .set-path {
   box-shadow: inset 0 0 0 1.5px var(--warn-pig);
 }
 
@@ -300,8 +247,8 @@ body:has(.settings) {
   font-size: 11px;
   color: var(--subtle);
   transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
+    background-color var(--motion-quick) ease,
+    border-color var(--motion-quick) ease;
 }
 
 .tool-btn:hover {
@@ -349,34 +296,82 @@ body:has(.settings) {
   color: var(--ink);
 }
 
-/* Zwei Spalten, damit das Fenster auch mit „Konto und Ordner“ und „Automatik“ ohne
-   Rollbalken auf einen 1080p-Bildschirm passt (feedback: Dialoge ohne Rollbalken).
-   Links das, was neue Agenten betrifft, rechts das Deck selbst. */
-.set-cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 32px;
-  align-items: start;
+/* ── Einstellungsfenster: jede Einstellung eine Zeile, Name links ─────── */
+
+.settings--rows {
+  gap: 16px;
 }
 
-.set-col {
+.settings--rows .set-section,
+.set-rows {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  min-width: 0;
+  gap: 6px;
 }
 
-/* Kompakt eine Spalte wie vor „Erweitert“; im Browser-Mock begrenzt die Breite hier, im
-   Fenster setzt Rust sie (useDialogFit). */
-.settings:not([data-wide]) {
-  width: 480px;
+/* Abschnittstitel: klein und in Versalien, damit er neben den Zeilennamen zurücktritt. */
+.set-cap {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.set-cap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-cap-row .set-cap {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.set-line {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+}
+
+.set-line-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.set-line-hint {
+  grid-column: 2;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.set-line .seg-item {
+  height: 26px;
+}
+
+.set-line .set-input {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .set-footer {
   display: flex;
-  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
 }
 
-.set-more {
+/* Die Knöpfe hier stehen in keiner Kopfzeile: kein Ausgleich nach oben. */
+.settings--rows .tool-btn {
   margin: 0;
+  white-space: nowrap;
+}
+
+.settings--rows .tool-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

@@ -1,14 +1,13 @@
-//! Der Dienst gegen ein simuliertes System: Datei, Zeilen, Beenden samt Nachweis.
+//! Der Dienst gegen ein simuliertes System: Datei, Wartezeit, Beenden samt Nachweis.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use deck_core::i18n::Lang;
 use deck_core::orphans::model::unix_to_filetime;
-use deck_core::orphans::{Key, ProcDetails, ProcRow, row_id};
+use deck_core::orphans::{END_AFTER_S, Key, ProcDetails, ProcRow};
 
-use super::{ACCESS_DENIED, OrphanWatch, ProcSource};
+use super::{ACCESS_DENIED, OrphanWatch, ProcSource, SCAN_EVERY, SCAN_PAUSE_MAX, scan_pause};
 
 const T0: f64 = 1_800_000_000.0;
 
@@ -94,80 +93,71 @@ fn key(pid: u32, started: f64) -> Key {
     (pid, unix_to_filetime(started))
 }
 
+/// Wann die Wartezeit nach dem Schließen (bei T0 + 12) um ist.
+const DUE: f64 = T0 + 12.0 + END_AFTER_S;
+
 #[test]
-fn the_closed_agents_processes_become_one_row_and_land_in_the_file() {
+fn a_closed_agents_processes_land_in_the_file_and_survive_a_deck_restart() {
     let (tmp, _sys, w) = setup(FakeSys::default());
-    let rows = w.rows(T0 + 72.0, Lang::German);
-    assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0].pid, rows[0].port_text.as_str(), rows[0].origin.as_str()), (102, ":3000", "A2 · zu seit 1 min"));
-    // Ein neuer Dienst (Neustart des Decks) kennt sie aus der Datei.
+    assert_eq!(w.tracker().orphans().len(), 2);
     let again = OrphanWatch::new(Arc::new(FakeSys::default()), tmp.path(), &tmp.path().join("state"));
     assert_eq!(again.tracker().orphans().len(), 2);
 }
 
 #[test]
-fn killing_a_row_terminates_its_tree_top_down_with_exact_start_times() {
+fn nothing_is_ended_before_the_wait_is_over() {
     let (_tmp, sys, w) = setup(FakeSys::default());
-    w.kill(&row_id(key(102, T0 + 2.0)), T0 + 20.0, Lang::German).unwrap();
+    assert!(w.end_abandoned(DUE - 1.0).is_empty());
+    assert!(sys.killed.lock().unwrap().is_empty());
+}
+
+#[test]
+fn after_the_wait_the_tree_is_ended_top_down_with_exact_start_times() {
+    let (_tmp, sys, w) = setup(FakeSys::default());
+    let ended = w.end_abandoned(DUE);
     assert_eq!(*sys.killed.lock().unwrap(), vec![key(102, T0 + 2.0), key(103, T0 + 3.0)]);
-    assert!(w.rows(T0 + 21.0, Lang::German).is_empty());
+    assert_eq!(ended.len(), 1);
+    let e = &ended[0];
+    assert_eq!((e.slot.as_str(), e.program.as_str(), e.pids.clone(), e.ports.clone()), ("A2", "node", vec![102, 103], vec![3000]));
+    assert_eq!(e.result, Ok(()));
+    assert!(w.end_abandoned(DUE + 5.0).is_empty(), "weg ist weg");
 }
 
 #[test]
-fn a_row_that_is_already_gone_counts_as_killed_and_an_unknown_one_kills_nothing() {
-    let (_tmp, sys, w) = setup(FakeSys::default());
-    sys.remove(102);
-    sys.remove(103);
-    assert_eq!(w.kill(&row_id(key(102, T0 + 2.0)), T0 + 20.0, Lang::German), Ok(()));
-    assert!(w.kill("kaputt", T0 + 20.0, Lang::German).is_err());
+fn a_slot_that_was_opened_again_keeps_its_servers() {
+    let (tmp, sys, w) = setup(FakeSys::default());
+    let state = tmp.path().join("state");
+    std::fs::write(state.join("A2.wtpid"), format!(r#"{{"pid":300,"created":{},"slot":"A2"}}"#, unix_to_filetime(T0 + 15.0))).unwrap();
+    sys.add(300, 1, "pwsh.exe", T0 + 15.0);
+    w.scan(T0 + 16.0);
+    assert!(w.end_abandoned(DUE + 60.0).is_empty());
     assert!(sys.killed.lock().unwrap().is_empty());
 }
 
 #[test]
-fn a_process_whose_window_is_open_or_that_is_protected_is_never_killed() {
-    let sys = FakeSys::default();
-    let (_tmp, sys, w) = setup(sys);
-    // claude 101 lief weiter (hier wieder lebend eingetragen): geschützt.
-    sys.add(104, 1, "pwsh.exe", T0 + 30.0);
-    assert!(w.kill(&row_id(key(104, T0 + 30.0)), T0 + 31.0, Lang::German).is_err());
-    assert!(w.kill(&row_id(key(103, T0 + 3.0)), T0 + 31.0, Lang::German).is_err(), "nur die Wurzel ist eine Zeile");
-    assert!(sys.killed.lock().unwrap().is_empty());
-}
-
-#[test]
-fn a_process_that_survives_the_kill_shows_an_error_on_its_row() {
-    let (_tmp, _sys, w) = setup(FakeSys { immortal: HashSet::from([103]), ..FakeSys::default() });
-    let err = w.kill(&row_id(key(102, T0 + 2.0)), T0 + 20.0, Lang::German).unwrap_err();
+fn a_process_that_survives_is_reported_once_and_not_tried_again() {
+    let (_tmp, sys, w) = setup(FakeSys { immortal: HashSet::from([103]), ..FakeSys::default() });
+    let ended = w.end_abandoned(DUE);
+    let err = ended[0].result.clone().unwrap_err();
     assert!(err.contains("läuft noch: PID 103"), "{err}");
     assert!(err.contains("Port noch belegt :3000 (PID 103)"), "{err}");
-    let rows = w.rows(T0 + 21.0, Lang::German);
-    assert_eq!(rows[0].pid, 103, "103 ist jetzt die Wurzel");
+    let tries = sys.killed.lock().unwrap().len();
+    // 103 ist jetzt selbst die Wurzel, scheitert einmal und bleibt dann liegen.
+    let again = w.end_abandoned(DUE + 10.0);
+    assert_eq!(again.len(), 1);
+    assert!(w.end_abandoned(DUE + 20.0).is_empty(), "kein dritter Versuch");
+    assert_eq!(sys.killed.lock().unwrap().len(), tries + 1);
 }
 
 #[test]
-fn access_denied_reads_as_such_in_the_row() {
+fn access_denied_reads_as_such() {
     let (_tmp, _sys, w) = setup(FakeSys { denied: HashSet::from([102]), ..FakeSys::default() });
-    let err = w.kill(&row_id(key(102, T0 + 2.0)), T0 + 20.0, Lang::English).unwrap_err();
-    assert!(err.contains("PID 102: access denied (elevated?)"), "{err}");
-    let rows = w.rows(T0 + 21.0, Lang::English);
-    assert_eq!(rows[0].error.as_deref(), Some(err.as_str()));
-    assert!(!rows[0].busy);
+    let err = w.end_abandoned(DUE)[0].result.clone().unwrap_err();
+    assert!(err.contains("PID 102: kein Zugriff (läuft erhöht?)"), "{err}");
 }
 
 #[test]
-fn kill_all_stops_every_row() {
-    let (_tmp, sys, w) = setup(FakeSys::default());
-    sys.add(110, 100, "dotnet.exe", T0 + 5.0);
-    // 110 hing an der (inzwischen toten) Shell und wird beim nächsten Blick erkannt.
-    w.scan(T0 + 13.0);
-    assert_eq!(w.rows(T0 + 14.0, Lang::German).len(), 2);
-    w.kill_all(T0 + 14.0, Lang::German).unwrap();
-    assert!(w.rows(T0 + 15.0, Lang::German).is_empty());
-    assert_eq!(sys.killed.lock().unwrap().len(), 3);
-}
-
-#[test]
-fn a_server_whose_launching_tool_shell_vanished_unseen_is_found_by_its_marker_and_killed() {
+fn a_server_whose_launching_tool_shell_vanished_unseen_is_found_by_its_marker_and_ended() {
     let tmp = tempfile::tempdir().unwrap();
     let state = tmp.path().join("state");
     std::fs::create_dir_all(&state).unwrap();
@@ -189,9 +179,15 @@ fn a_server_whose_launching_tool_shell_vanished_unseen_is_found_by_its_marker_an
     sys.remove(200);
     sys.remove(201);
     w.scan(T0 + 8.0);
-    let rows = w.rows(T0 + 9.0, Lang::German);
-    assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0].pid, rows[0].port_text.as_str(), rows[0].origin.as_str()), (203, ":5173", "B3 · gerade zu"));
-    w.kill(&rows[0].id, T0 + 10.0, Lang::German).unwrap();
+    let ended = w.end_abandoned(T0 + 8.0 + END_AFTER_S);
+    assert_eq!((ended[0].slot.as_str(), ended[0].ports.clone()), ("B3", vec![5173]));
     assert_eq!(*sys.killed.lock().unwrap(), vec![key(203, T0 + 5.0)]);
+}
+
+#[test]
+fn a_slow_process_list_is_looked_at_less_often() {
+    assert_eq!(scan_pause(Duration::from_millis(8)), SCAN_EVERY, "schnell: der feste Takt");
+    assert_eq!(scan_pause(Duration::from_millis(60)), Duration::from_secs(6));
+    assert_eq!(scan_pause(Duration::from_secs(5)), SCAN_PAUSE_MAX);
+    assert!(SCAN_PAUSE_MAX.as_secs_f64() < deck_core::orphans::tracker::STALE_SEEN_S, "sonst gälte jede geschlossene Shell als vor dem letzten Blick geschlossen");
 }

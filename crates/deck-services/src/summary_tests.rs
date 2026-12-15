@@ -195,3 +195,129 @@ fn the_real_runner_starts_nothing_in_tests() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!(ClaudeCli.run("x", "haiku", Duration::from_secs(1), d.path()), None);
 }
+
+/// Antwortet, was gerade eingestellt ist, und merkt sich, unter welchem Konto gefragt wurde.
+struct Scripted {
+    answer: Mutex<std::result::Result<String, String>>,
+    asked_as: Mutex<Vec<Option<PathBuf>>>,
+}
+
+impl Scripted {
+    fn new(answer: std::result::Result<&str, &str>) -> Arc<Scripted> {
+        Arc::new(Scripted { answer: Mutex::new(answer.map(String::from).map_err(String::from)), asked_as: Mutex::new(Vec::new()) })
+    }
+
+    fn calls(&self) -> usize {
+        self.asked_as.lock().unwrap().len()
+    }
+}
+
+impl ClaudeRunner for Scripted {
+    fn run(&self, _: &str, _: &str, _: Duration, _: &Path) -> Option<String> {
+        unreachable!("der Dienst ruft run_as")
+    }
+
+    fn run_as(&self, _: &str, _: &str, _: Duration, _: &Path, config_dir: Option<&Path>) -> std::result::Result<String, String> {
+        self.asked_as.lock().unwrap().push(config_dir.map(Path::to_path_buf));
+        self.answer.lock().unwrap().clone()
+    }
+}
+
+#[test]
+fn a_refused_run_is_not_repeated_while_the_session_rests() {
+    let r = rig();
+    transcript(&r, "s1", 0);
+    let claude = Scripted::new(Err("Limit erreicht"));
+    let svc = SummaryService::new(r.cfg.clone(), claude.clone());
+    for _ in 0..5 {
+        assert_eq!(svc.generate("s1", Some(CWD), Lang::German), None);
+    }
+    assert_eq!(claude.calls(), 1, "sonst startete jede Nachfrage einen neuen Prozess");
+}
+
+#[test]
+fn claude_runs_under_the_account_the_app_names() {
+    let r = rig();
+    transcript(&r, "s1", 0);
+    transcript(&r, "s2", 0);
+    let claude = Scripted::new(Ok(ANSWER));
+    let svc = SummaryService::new(r.cfg.clone(), claude.clone());
+    svc.generate("s1", Some(CWD), Lang::German);
+    svc.set_account_dir(Some(PathBuf::from(r"C:\app\accounts\a2")));
+    svc.generate("s2", Some(CWD), Lang::German);
+    assert_eq!(*claude.asked_as.lock().unwrap(), [None, Some(PathBuf::from(r"C:\app\accounts\a2"))]);
+}
+
+#[test]
+fn the_log_gets_the_first_failure_and_the_recovery_not_every_attempt() {
+    let r = rig();
+    for sid in ["s1", "s2", "s3"] {
+        transcript(&r, sid, 0);
+    }
+    let claude = Scripted::new(Err("Limit erreicht"));
+    let svc = SummaryService::new(r.cfg.clone(), claude.clone());
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let sink = lines.clone();
+    svc.set_log(Arc::new(move |line| sink.lock().unwrap().push(line)));
+    svc.generate("s1", Some(CWD), Lang::German);
+    svc.generate("s2", Some(CWD), Lang::German);
+    *claude.answer.lock().unwrap() = Ok(ANSWER.into());
+    svc.generate("s3", Some(CWD), Lang::German);
+    let lines = lines.lock().unwrap();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("Limit erreicht"), "{}", lines[0]);
+    assert!(lines[1].contains("nach 2 Fehlschlägen"), "{}", lines[1]);
+}
+
+#[test]
+fn the_same_request_is_not_started_again_right_away() {
+    let r = rig();
+    transcript(&r, "s1", 0);
+    let svc = SummaryService::new(r.cfg.clone(), FakeClaude::new(Some(ANSWER), Duration::ZERO));
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let cb: InfoCallback = Arc::new(move |_, info| {
+        if matches!(info, ChatInfo::Summary(_)) {
+            tx.lock().unwrap().send(()).unwrap();
+        }
+    });
+    assert!(svc.request("s1", Some(CWD), Lang::German, false, cb.clone()));
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(!svc.request("s1", Some(CWD), Lang::German, false, cb.clone()), "der Takt fragt laufend nach");
+    assert!(svc.request("s1", Some(CWD), Lang::German, true, cb), "mit Lagebild ist eine andere Anfrage");
+}
+
+#[test]
+fn a_change_of_account_ends_the_rest() {
+    let r = rig();
+    transcript(&r, "s1", 0);
+    let claude = Scripted::new(Err("Limit erreicht"));
+    let svc = SummaryService::new(r.cfg.clone(), claude.clone());
+    svc.generate("s1", Some(CWD), Lang::German);
+    svc.generate("s1", Some(CWD), Lang::German);
+    assert_eq!(claude.calls(), 1);
+
+    std::thread::sleep(Duration::from_millis(20));
+    svc.set_account_dir(Some(PathBuf::from(r"C:\app\accounts\a2")));
+    *claude.answer.lock().unwrap() = Ok(ANSWER.into());
+    assert!(svc.generate("s1", Some(CWD), Lang::German).is_some(), "die Pause galt dem vollen Konto");
+    svc.set_account_dir(Some(PathBuf::from(r"C:\app\accounts\a2")));
+    assert_eq!(claude.calls(), 2);
+}
+
+#[test]
+fn an_answer_without_a_briefing_is_no_recovery() {
+    let r = rig();
+    transcript(&r, "s1", 0);
+    transcript(&r, "s2", 0);
+    let claude = Scripted::new(Err("Limit erreicht"));
+    let svc = SummaryService::new(r.cfg.clone(), claude.clone());
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let sink = lines.clone();
+    svc.set_log(Arc::new(move |line| sink.lock().unwrap().push(line)));
+    svc.generate("s1", Some(CWD), Lang::German);
+    *claude.answer.lock().unwrap() = Ok("Es geht ums Deck.".into());
+    svc.generate("s2", Some(CWD), Lang::German);
+    assert_eq!(lines.lock().unwrap().len(), 1, "{:?}", lines.lock().unwrap());
+}

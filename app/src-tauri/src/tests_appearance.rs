@@ -17,7 +17,6 @@ fn a_new_install_follows_windows_and_new_agents_get_no_fixed_scheme() {
     let mut r = rig();
     let v = r.deck.settings_view();
     assert_eq!(v.appearance, "system");
-    assert!(!v.sun_place_name.is_empty(), "Ort aus der Zeitzone");
     r.wt_block("C", "repo");
     r.deck.create_agent("C", 100.0);
     assert_eq!(last_scheme(&r), None);
@@ -45,6 +44,6 @@ fn only_known_values_are_saved_and_there_is_no_place_setting() {
     assert!(r.deck.set_setting("appearance", &json!("lila")).is_err());
     assert!(r.deck.set_setting("appearance", &json!(true)).is_err());
     assert!(!r.deck.store.settings.contains_key("appearance"));
-    assert!(r.deck.set_setting("sunPlace", &json!("wien")).is_err(), "Ortswahl gibt es nur mit Erweiterung");
+    assert!(r.deck.set_setting("sunPlace", &json!("wien")).is_err(), "eine Ortswahl gibt es nicht");
     assert_eq!(r.deck.store.settings.len(), 1, "nur die Version, kein Ort: {:?}", r.deck.store.settings);
 }

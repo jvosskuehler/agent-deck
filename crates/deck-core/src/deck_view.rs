@@ -8,10 +8,11 @@
 
 use std::collections::HashMap;
 
+use crate::accounts_view::AccountsInput;
 use crate::bind_store::BindStore;
 use crate::claude::refs::Refs;
 use crate::config::{STALE_S, TICKET_AUTODETECT_ON_CARD, WINDOWS};
-use crate::i18n::{Lang, status_label};
+use crate::i18n::{Lang, status_label, stop_label};
 use crate::ordering::{apply_order, pin_first};
 use crate::field::text;
 use crate::prompt_cache::tile_cache;
@@ -65,7 +66,10 @@ pub struct DeckInput<'a> {
     pub active_slot: Option<&'a str>,
     pub now: f64,
     pub lang: Lang,
+    /// Nutzung des Standardkontos.
     pub usage: Option<UsageView>,
+    /// Die Konten, wenn es mehr als eines gibt; sonst bleibt alles, wie es ohne war.
+    pub accounts: Option<AccountsInput<'a>>,
 }
 
 /// Merkt sich je Slot den zuletzt gezeigten Status und seit wann, für
@@ -230,10 +234,17 @@ impl DeckInput<'_> {
         let session_id = str_field(st, "session_id");
         let (ticket, pr) = self.refs(slot, &session_id);
         let title = lv.and_then(|l| l.get("session_name")).and_then(|v| v.as_str()).map(String::from);
+        // Zieht der Agent auf ein anderes Konto um, sagt die Kachel das statt des Status.
+        let (account, moving) = match self.accounts.as_ref().map(|a| a.tile(slot, shown, self.now, self.lang)) {
+            Some((a, text)) => (Some(a), text),
+            None => (None, None),
+        };
+        // Eine Antwort, die an der API scheiterte, ist ungelesen wie jede andere, nennt aber den Grund.
+        let stopped = st.and_then(|s| text(s.get(crate::api_stop::STOP_ERROR))).filter(|_| key == "done").map(|e| stop_label(self.lang, e));
         let tile = TileView {
             slot: slot.to_string(),
             status: shown,
-            status_label: status_label(self.lang, &key).to_string(),
+            status_label: moving.or_else(|| stopped.map(String::from)).unwrap_or_else(|| status_label(self.lang, &key).to_string()),
             model: short_model(&str_field(lv, "model")),
             effort,
             mode,
@@ -243,6 +254,7 @@ impl DeckInput<'_> {
             cache: tile_cache(st, lv, self.now, self.lang),
             selected: self.active_slot == Some(slot),
             status_changed_at: memory.observe(slot, shown, self.now),
+            account,
         };
         (tile, key)
     }
@@ -283,5 +295,14 @@ pub fn build_deck_view(input: &DeckInput, memory: &mut StatusMemory) -> DeckView
         k @ ("waiting" | "done" | "lost" | "thinking") => Some(to_status(k)),
         _ => None,
     };
-    DeckView { blocks, usage: input.usage.clone(), urgent, lang: input.lang.code().into(), orphans: Vec::new() }
+    let alive: Vec<String> = blocks.iter().flat_map(|b| b.tiles.iter().map(|t| t.slot.clone())).collect();
+    let acc = input.accounts.as_ref();
+    DeckView {
+        blocks,
+        usage: input.usage.clone(),
+        urgent,
+        lang: input.lang.code().into(),
+        accounts: acc.map(|a| a.views(&alive, input.now, input.lang)).unwrap_or_default(),
+        account_notice: acc.and_then(|a| a.notice(input.now, input.lang)),
+    }
 }

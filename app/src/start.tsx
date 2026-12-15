@@ -12,11 +12,13 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { viewFor } from "./extensions";
 import { commands, getBackend, isNative } from "./ipc";
-import { GlowView } from "./views/glow/GlowView";
+import { AccountListView } from "./views/accounts/AccountListView";
+import { CostsView } from "./views/costs/CostsView";
 import { HandleView } from "./views/handle/HandleView";
 import { KeysView } from "./views/keys/KeysView";
 import { PanelView } from "./views/panel/PanelView";
 import { SettingsView } from "./views/settings/SettingsView";
+import { StandbyView } from "./views/standby/StandbyView";
 import { TicketView } from "./views/ticket/TicketView";
 import { TooltipView } from "./views/tooltip/TooltipView";
 import "./styles/base.css";
@@ -39,14 +41,18 @@ function App() {
       return <HandleView />;
     case "tooltip":
       return <TooltipView />;
+    case "accounts":
+      return <AccountListView />;
     case "settings":
       return <SettingsView />;
     case "ticket":
       return <TicketView />;
-    case "glow":
-      return <GlowView />;
     case "keys":
       return <KeysView />;
+    case "costs":
+      return <CostsView />;
+    case "standby":
+      return <StandbyView />;
     default: {
       // Fenster einer Erweiterung, sonst das Panel.
       const Extra = viewFor(route);

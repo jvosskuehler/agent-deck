@@ -3,7 +3,9 @@
 //! erreicht das echte System. Zusätzlich sperrt jeder Test `forbid_effects()`.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use deck_win::arrange::ClassWindow;
 use deck_win::console_input::Step;
@@ -13,6 +15,8 @@ use deck_win::monitor::Monitor;
 use deck_win::taskbar::TaskbarGroup;
 use deck_win::procs::ProcessInfo;
 use deck_win::{Hwnd, Rect, Result, WindowInfo};
+
+use deck_services::account_dirs::{AccountDirs, LinkReport, SignIn};
 
 use crate::wt_setup::Launcher;
 
@@ -43,6 +47,9 @@ struct Desk {
     visibility: Vec<(Hwnd, bool)>,
     /// Beim Verstecken „tippt“ jemand: die Eingabe ist dann gerade eben gewesen.
     type_on_hide: bool,
+    /// Gibt es einen Vorhang ([`FakeDesktop::use_curtain`]), und wie oft wurde er gezogen?
+    curtain: bool,
+    curtains: usize,
 }
 
 #[derive(Default)]
@@ -67,6 +74,14 @@ impl FakeDesktop {
     pub fn set_input_idle(&self, secs: f64) {
         self.0.lock().unwrap().idle_s = secs;
     }
+    /// Ein anderes Programm zeigt ein verstecktes Fenster wieder (nicht in `visibility`).
+    pub fn show_by_other(&self, hwnd: Hwnd) {
+        let mut g = self.0.lock().unwrap();
+        let d = &mut *g;
+        if let Some(i) = d.hidden.iter().position(|(w, _)| w.hwnd == hwnd) {
+            d.wt.push(d.hidden.remove(i));
+        }
+    }
     /// Jedes Verstecken (`false`) und Zeigen (`true`), in Reihenfolge.
     pub fn visibility(&self) -> Vec<(Hwnd, bool)> {
         self.0.lock().unwrap().visibility.clone()
@@ -74,6 +89,13 @@ impl FakeDesktop {
     /// Während das Deck ein Fenster versteckt, wird getippt (Eingabe vor 0 s).
     pub fn type_while_hiding(&self) {
         self.0.lock().unwrap().type_on_hide = true;
+    }
+    /// Ab jetzt gibt es einen Vorhang (ohne Wirkung, gezählt).
+    pub fn use_curtain(&self) {
+        self.0.lock().unwrap().curtain = true;
+    }
+    pub fn curtains(&self) -> usize {
+        self.0.lock().unwrap().curtains
     }
     pub fn placed(&self) -> Vec<(Hwnd, Rect)> {
         self.0.lock().unwrap().placed.clone()
@@ -272,6 +294,19 @@ impl Desktop for FakeDesktop {
         self.0.lock().unwrap().grouped.push((hwnd, group.app_id.clone()));
         Ok(())
     }
+    fn curtain(&self, _: &[Rect]) -> Option<Box<dyn deck_win::effects::Curtain>> {
+        let mut d = self.0.lock().unwrap();
+        d.curtains += usize::from(d.curtain);
+        d.curtain.then(|| Box::new(FakeCurtain) as Box<dyn deck_win::effects::Curtain>)
+    }
+}
+
+/// Vorhang ohne Bild und ohne Wartezeit.
+struct FakeCurtain;
+
+impl deck_win::effects::Curtain for FakeCurtain {
+    fn wait(&self, _: std::time::Duration) {}
+    fn lift(self: Box<Self>) {}
 }
 
 /// Prozesse: `pid → Startzeit`; merkt sich, was beendet werden sollte.
@@ -279,16 +314,23 @@ impl Desktop for FakeDesktop {
 pub struct FakeProcesses {
     pub alive: Mutex<BTreeMap<u32, u64>>,
     pub killed: Mutex<Vec<u32>>,
+    /// Beenden scheitert (kein Zugriff): nichts wird vermerkt.
+    pub refuse_kill: AtomicBool,
+    /// Die Prozessliste; `None` = nicht lesbar.
+    pub listed: Mutex<Option<Vec<ProcessInfo>>>,
 }
 
 impl Processes for FakeProcesses {
     fn list(&self) -> Option<Vec<ProcessInfo>> {
-        None
+        self.listed.lock().unwrap().clone()
     }
     fn process_start(&self, pid: u32) -> Option<u64> {
         self.alive.lock().unwrap().get(&pid).copied()
     }
     fn kill_tree(&self, pid: u32) -> Result<()> {
+        if self.refuse_kill.load(Ordering::SeqCst) {
+            return Err(deck_win::Error::Rejected("kein Zugriff".into()));
+        }
         self.killed.lock().unwrap().push(pid);
         Ok(())
     }
@@ -311,5 +353,69 @@ impl Launcher for FakeLauncher {
     fn launch(&self, argv: &[String]) -> bool {
         self.0.lock().unwrap().push(argv.to_vec());
         true
+    }
+}
+
+/// Konto-Ordner ohne Platte: merkt sich, was angelegt, nachgepflegt und entfernt werden
+/// sollte; angemeldet ist ein Ordner, sobald der Test es sagt.
+#[derive(Default)]
+pub struct FakeAccountDirs {
+    pub created: Mutex<Vec<PathBuf>>,
+    pub repaired: Mutex<Vec<PathBuf>>,
+    pub removed: Mutex<Vec<PathBuf>>,
+    /// Konfigurationsordner → E-Mail der Anmeldung.
+    signed_in: Mutex<BTreeMap<PathBuf, String>>,
+    /// Entfernen scheitert (Datei gesperrt).
+    pub refuse_remove: AtomicBool,
+}
+
+impl FakeAccountDirs {
+    /// Das Konto in diesem Ordner ist angemeldet.
+    pub fn sign_in_dir(&self, dir: &Path, mail: &str) {
+        self.signed_in.lock().unwrap().insert(dir.to_path_buf(), mail.into());
+    }
+    pub fn sign_out_dir(&self, dir: &Path) {
+        self.signed_in.lock().unwrap().remove(dir);
+    }
+}
+
+impl AccountDirs for FakeAccountDirs {
+    fn create(&self, _: &Path, _: &Path, dir: &Path) -> std::io::Result<LinkReport> {
+        self.created.lock().unwrap().push(dir.to_path_buf());
+        Ok(LinkReport::default())
+    }
+    fn repair(&self, _: &Path, dir: &Path) -> LinkReport {
+        self.repaired.lock().unwrap().push(dir.to_path_buf());
+        LinkReport::default()
+    }
+    fn remove(&self, dir: &Path) -> std::io::Result<()> {
+        if self.refuse_remove.load(Ordering::SeqCst) {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "gesperrt"));
+        }
+        self.removed.lock().unwrap().push(dir.to_path_buf());
+        Ok(())
+    }
+    fn sign_in(&self, credentials: &Path, _: &Path) -> SignIn {
+        let dir = credentials.parent().unwrap_or(credentials);
+        match self.signed_in.lock().unwrap().get(dir) {
+            Some(mail) => SignIn { signed_in: true, mail: Some(mail.clone()) },
+            None => SignIn::default(),
+        }
+    }
+}
+
+/// Sitzung von Windows nach Vorgabe des Tests (Systemstart, Anmeldung).
+#[derive(Default)]
+pub struct FakeSession(pub Mutex<deck_core::restore::SessionKey>);
+
+impl FakeSession {
+    pub fn set(&self, boot: f64, logon: f64) {
+        *self.0.lock().unwrap() = deck_core::restore::SessionKey { boot, logon };
+    }
+}
+
+impl crate::restore::SystemSession for FakeSession {
+    fn key(&self) -> deck_core::restore::SessionKey {
+        *self.0.lock().unwrap()
     }
 }

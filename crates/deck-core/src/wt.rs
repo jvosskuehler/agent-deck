@@ -12,13 +12,15 @@
 //! * Die PID-Datei `state\<slot>.wtpid` nennt die Shell des Panes samt Startzeit; die
 //!   Startzeit schützt vor einer wiederverwendeten PID.
 
-use serde_json::{Value, json};
-
+use serde_json::Value;
 
 pub const WINDOW_PREFIX: &str = "deck-";
 /// Verstecktes Profil mit `closeOnExit: always` (sonst bleibt „[process exited …]“).
 pub const PROFILE: &str = "Agent Deck";
 pub const PID_SUFFIX: &str = ".wtpid";
+/// Marke eines laufenden Neustarts durch das Deck (`{"launched": bool}`): endet das Deck
+/// mittendrin, weiß das nächste, dass der Agent nicht abgestürzt ist.
+pub const RESTART_SUFFIX: &str = ".restart";
 /// Taskleisten-Kennung der Agentenfenster: eine eigene Gruppe neben den normalen
 /// Terminals (`deck_win::taskbar`). Ohne Firmennamen, das Repo ist öffentlich.
 pub const TASKBAR_APP_ID: &str = "AgentDeck.Agents";
@@ -191,57 +193,7 @@ pub fn shlex_split(s: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-fn b64_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(B64[((n >> (18 - 6 * i)) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
-fn b64_decode(s: &str) -> Option<Vec<u8>> {
-    let vals: Vec<u32> = s
-        .bytes()
-        .filter(|b| *b != b'=')
-        .map(|b| B64.iter().position(|x| *x == b).map(|p| p as u32))
-        .collect::<Option<_>>()?;
-    let mut out = Vec::new();
-    for chunk in vals.chunks(4) {
-        let n = chunk.iter().enumerate().fold(0u32, |acc, (i, v)| acc | (v << (18 - 6 * i)));
-        for i in 0..chunk.len().saturating_sub(1) {
-            out.push((n >> (16 - 8 * i)) as u8);
-        }
-    }
-    Some(out)
-}
-
-/// Was das Startskript im Pane wissen muss, als Base64-JSON: Slot, State-Ordner,
-/// claude-Argumente. Base64, weil die Zeile durch zwei Parser muss (wt.exe, dann
-/// PowerShell) und weder `;` noch Anführungszeichen beide unbeschadet überstehen.
-pub fn launch_spec(slot: &str, state_dir: &str, argv: &[String]) -> String {
-    encode_spec(&json!({"slot": slot, "state": state_dir, "args": argv}))
-}
-
-/// JSON als Base64 für eine Kommandozeile durch wt.exe (auch `wsl_launch::WslSpec`).
-pub fn encode_spec(v: &Value) -> String {
-    b64_encode(v.to_string().as_bytes())
-}
-
-/// Umkehrung von `launch_spec` (Tests und Diagnose).
-pub fn decode_spec(spec: &str) -> Option<Value> {
-    let bytes = b64_decode(spec)?;
-    serde_json::from_slice(&bytes).ok()
-}
+pub use crate::wt_spec::{decode_spec, encode_spec, launch_spec};
 
 /// Rand eines Agentenfensters um das Zeichenraster (Innenabstand, Platz des Rollbalkens,
 /// Fensterrand), Pixel bei 100 %. Gemessen 11.11.2026 an WT 1.24 im Fokus-Modus:

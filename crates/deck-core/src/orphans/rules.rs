@@ -1,4 +1,4 @@
-//! Was nie angeboten und nie beendet wird, und wie ein Prozess in der Zeile heißt.
+//! Was nie beendet wird, und wie ein Prozess im Log heißt.
 //!
 //! WICHTIGER als das Finden ist das NICHT-Finden: aus einem Agentenfenster laufen auch
 //! Claude selbst, der Konsolenwirt und manchmal das Deck. Die Sperrliste nennt zu jedem
@@ -141,42 +141,4 @@ pub fn split_cmdline(s: &str) -> Vec<String> {
         out.push(cur);
     }
     out
-}
-
-/// Laufzeitumgebungen, deren erstes Argument das eigentliche Programm ist.
-const INTERPRETERS: [&str; 7] = ["node", "bun", "deno", "python", "pythonw", "py", "dotnet"];
-const SCRIPT_EXTS: [&str; 5] = [".js", ".cjs", ".mjs", ".ts", ".py"];
-
-/// Ein Pfad (absolut, UNC, mit `\` oder relativ mit `./`), kein Stück Code (`node -e …`)
-/// und keine Adresse (`http://…`).
-fn looks_like_path(a: &str) -> bool {
-    if a.contains(char::is_whitespace) || a.contains(['(', ')', ';', '\'', '=', ',']) {
-        return false;
-    }
-    let b = a.as_bytes();
-    let drive = b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
-    drive || a.contains('\\') || a.starts_with('/') || a.starts_with("./") || a.starts_with("../")
-}
-
-/// Kommandozeile für die Zeile: ohne das Programm selbst, Pfade auf ihren Dateinamen
-/// gekürzt, bei node & Co. das Skript ohne Endung (`node …\pnpm.cjs nx serve` →
-/// `pnpm nx serve`). Leer → Programmname.
-pub fn display_command(cmdline: Option<&str>, exe: &str) -> String {
-    let stem = exe_stem(exe);
-    let args = cmdline.map(split_cmdline).unwrap_or_default();
-    let mut parts: Vec<String> = Vec::new();
-    for (i, a) in args.iter().enumerate().skip(1) {
-        let mut shown = if looks_like_path(a) && !a.starts_with('-') { file_name(a).to_string() } else { a.clone() };
-        if i == 1 && INTERPRETERS.contains(&stem.as_str()) {
-            let lower = shown.to_ascii_lowercase();
-            if let Some(ext) = SCRIPT_EXTS.iter().find(|e| lower.ends_with(**e)) {
-                shown.truncate(shown.len() - ext.len());
-            }
-        }
-        if !shown.is_empty() {
-            parts.push(shown);
-        }
-    }
-    let text = parts.join(" ");
-    if text.is_empty() { stem } else { text }
 }

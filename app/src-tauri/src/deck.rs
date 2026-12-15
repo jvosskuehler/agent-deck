@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use deck_core::appearance::Appearance;
 use deck_core::auto_compact::CompactMemo;
-use deck_core::auto_mode::PendingAuto;
 use deck_core::bind_store::BindStore;
 use deck_core::claude::refs::Refs;
 use deck_core::claude::settings::{BYPASS_MODE, DefaultModeCache};
@@ -22,8 +21,9 @@ use deck_core::crash_resume::{Pending, ResumeMemo};
 use deck_core::deck_view::{DeckInput, StatusMemory, WindowInfo, build_deck_view, chat_worktree, slot_dirs};
 use deck_core::front::BackToggle;
 use deck_core::i18n::Lang;
+use deck_core::api_stop::{ApiStopWatch, STOP_ERROR};
 use deck_core::query_end::QueryWatch;
-use deck_core::slot_state::{SlotState, read_all, read_found_tickets, read_found_worktrees, read_live};
+use deck_core::slot_state::{SlotState, StateFolder};
 use deck_core::status_model::{adopt_hook_mode, mode_cycle};
 use deck_core::view::{DeckView, RefView};
 use deck_win::effects::Desktop;
@@ -34,11 +34,16 @@ use crate::refs_files::RefsFiles;
 use crate::services::Services;
 use crate::wt_host::WtHost;
 
-/// Ein per ＋ angeforderter Agent, dessen Slot noch nicht gemeldet ist.
+/// Per ＋ angeforderte Agenten, deren Slot noch nicht gemeldet ist.
 #[derive(Debug, Clone)]
 pub struct AwaitNew {
+    /// Block des zuletzt angeforderten.
     pub win: String,
-    pub before: Vec<String>,
+    /// Noch nicht gemeldete, in Klickreihenfolge.
+    pub slots: Vec<String>,
+    /// Bekommt die Tastatur, sobald er da ist: der zuletzt angeklickte.
+    pub target: Option<String>,
+    /// Zeit des letzten Klicks.
     pub ts: f64,
 }
 
@@ -59,7 +64,6 @@ pub struct Deck {
     pub slot_mode: HashMap<String, usize>,
     /// Slot → `ts` der zuletzt übernommenen Hook-Meldung mit Modus.
     pub mode_ts: HashMap<String, f64>,
-    pub pending_auto: HashMap<String, PendingAuto>,
     pub await_new: Option<AwaitNew>,
     /// Buchstabe des Heimat-Blocks (Windows Terminal über allen Repos).
     pub home_win: Option<String>,
@@ -72,6 +76,7 @@ pub struct Deck {
     pub live: HashMap<String, SlotState>,
     pub found: HashMap<String, String>,
     pub worktrees: HashMap<String, String>,
+    state_folder: StateFolder,
     /// Session-ID → im Chat erkannte Ticket-/PR-Bezüge (vom Hintergrund gefüllt).
     pub detected_refs: HashMap<String, Refs>,
     /// Slot → Ticket und PR, wie die zuletzt gebaute Ansicht sie zeigt (für den Tooltip).
@@ -88,14 +93,24 @@ pub struct Deck {
     pub resumes: Vec<Pending>,
     /// Wann welche Session zuletzt fortgesetzt wurde (gegen Kreisläufe).
     pub resume_memo: ResumeMemo,
+    /// Monotone Uhr für die Fristen der Warteschlangen (`deck_core::steady`); `None` in
+    /// Tests, die die Zeit vorgeben.
+    pub mono: Option<fn() -> f64>,
+    steady: deck_core::steady::Steady,
+    /// Chats nach einem Neustart des Rechners wiederherstellen (`restore.rs`).
+    pub restore: crate::restore::Restore,
     /// Erweiterungen dieser Ausgabe (`extension.rs`); in der Team-Ausgabe keine.
     pub ext: Extensions,
     /// Letzte Reserve-Pflege (`reserve_agent.rs`).
     pub reserve_ts: f64,
+    /// Mehrere Claude-Konten: Anmeldestand, laufende Umzüge (`accounts.rs`).
+    pub acc: crate::accounts::AccountsState,
     last_cycle: Option<Vec<String>>,
     memory: StatusMemory,
     /// Rückfragen, die ohne Hook endeten (abgelehnt, abgebrochen), aus dem Transcript.
     queries: QueryWatch,
+    /// Antworten, die ohne Hook an der API scheiterten (Limit), aus dem Transcript.
+    stops: ApiStopWatch,
     mode_cache: DefaultModeCache,
 }
 
@@ -117,7 +132,6 @@ impl Deck {
             active_slot: None,
             slot_mode: HashMap::new(),
             mode_ts: HashMap::new(),
-            pending_auto: HashMap::new(),
             await_new: None,
             home_win: None,
             repos_root: None,
@@ -126,6 +140,7 @@ impl Deck {
             live: HashMap::new(),
             found: HashMap::new(),
             worktrees: HashMap::new(),
+            state_folder: StateFolder::default(),
             detected_refs: HashMap::new(),
             tile_refs: HashMap::new(),
             refs_files,
@@ -134,31 +149,49 @@ impl Deck {
             compact_memo: CompactMemo::default(),
             resumes: Vec::new(),
             resume_memo: ResumeMemo::default(),
+            mono: None,
+            steady: deck_core::steady::Steady::default(),
+            restore: crate::restore::Restore::default(),
             ext: Extensions::default(),
             reserve_ts: f64::NEG_INFINITY,
+            acc: crate::accounts::AccountsState::default(),
             last_cycle: None,
             memory: StatusMemory::default(),
             queries: QueryWatch::default(),
+            stops: ApiStopWatch::default(),
             mode_cache: DefaultModeCache::new(),
         }
     }
 
     /// Ein Takt des Polls (alle 400 ms). Liefert die neue Ansicht.
     pub fn tick(&mut self, now: f64) -> DeckView {
+        // Beim Start schon geschehen (`lib.rs`); hier nur für Aufrufer ohne Start.
+        self.plan_restore(now);
         self.prune_stale_bindings();
         self.autofocus_new(now);
         self.mark_seen_read(now);
-        self.read_files();
+        self.read_files(now);
         // Ohne das Deck verschwundene Agenten: protokollieren und fortsetzen.
-        self.handle_ended(now);
-        self.drive_resumes(now);
+        self.apply_session_end(now);
+        let steady = self.steady_now(now);
+        self.handle_ended(now, steady);
+        self.drive_resumes(steady);
+        self.drive_restores(now, steady);
+        self.hand_holds_to_host();
+        // Konten: Anmeldestand, Usage je Konto, bei vollem Standardkonto wechseln.
+        self.refresh_accounts(now);
+        self.wt.front_login_windows();
         let cycle = self.mode_cycle();
         self.adopt_hook_modes(&cycle);
-        self.apply_pending_auto(now, &cycle);
         let sessions = self.sessions();
         self.services.set_ticket_prefix(&self.ticket_prefix());
+        self.services.set_summary_account(self.summary_account_dir(now));
         self.detected_refs = self.services.detected_refs(&sessions);
+        self.settle_moves(now);
         let view = self.view(now);
+        self.sync_restore(&view, now);
+        // Wer auf ein anderes Konto soll und gerade nichts tut, zieht jetzt um.
+        self.drive_moves(&view, now);
         for e in self.ext.clone().iter() {
             e.on_tick(self, &view, now);
         }
@@ -171,6 +204,11 @@ impl Deck {
         let settled = self.settled_sessions();
         self.services.prefetch(now, &sessions, &settled, self.lang);
         view
+    }
+
+    /// Die Zeit für Fristen der Warteschlangen: ohne Sprünge der Wanduhr.
+    pub fn steady_now(&mut self, now: f64) -> f64 {
+        self.steady.at(now, self.mono.map(|f| f()))
     }
 
     /// `(session_id, cwd)` der angezeigten Agenten.
@@ -195,25 +233,51 @@ impl Deck {
             .collect()
     }
 
-    fn read_files(&mut self) {
-        let dir = &self.paths.state_dir;
-        self.states = read_all(dir);
-        self.live = read_live(dir);
-        self.found = read_found_tickets(dir);
+    fn read_files(&mut self, now: f64) {
+        let files = self.state_folder.read(&self.paths.state_dir);
+        self.states = files.states;
+        self.live = files.live;
+        self.found = files.tickets;
         // Agenten in WSL melden ihren worktree als Linux-Pfad.
-        self.worktrees = read_found_worktrees(dir).into_iter().map(|(s, p)| (s, self.env.to_windows(&p))).collect();
-        self.drop_inherited();
+        self.worktrees = files.worktrees.into_iter().map(|(s, p)| (s, self.env.to_windows(&p))).collect();
+        let slots: std::collections::BTreeSet<&String> = self.states.keys().chain(self.live.keys()).chain(self.worktrees.keys()).collect();
+        let live_dirs = slots.into_iter().flat_map(|s| deck_core::deck_view::slot_dirs(s, &self.states, &self.live, &self.worktrees)).collect();
+        self.services.set_live_dirs(live_dirs);
+        let busy = self.shown_slots.iter().filter_map(|s| self.states.get(s)).any(|st| deck_core::prompt_cache::WORKING.contains(&st.get("status").and_then(|v| v.as_str()).unwrap_or("")));
+        self.services.set_update_gate(deck_core::update::enabled(&self.store.settings), busy);
+        self.drop_inherited(now);
         for (slot, end) in self.queries.settle(&mut self.states) {
             crate::applog::note(format!("Rückfrage {slot} {} (ohne Hook, aus dem Transcript)", end.label()));
+        }
+        for (slot, error) in self.stops.settle(&mut self.states) {
+            crate::applog::note(format!("Agent {slot}: Antwort endete mit einem API-Fehler ({error}), gilt als fertig (ohne Hook, aus dem Transcript)"));
         }
     }
 
     /// Meldungen des Vorgängers im selben Slot wegwerfen (`wt::inherited`): der Agent ist
-    /// neu, was in seinen Dateien steht, ist älter als seine Shell.
-    fn drop_inherited(&mut self) {
+    /// neu, was in seinen Dateien steht, ist älter als seine Shell. Nicht nach einem Umzug
+    /// auf ein anderes Konto (`account_moves.rs`): dort ist die neue Shell dieselbe
+    /// Session, und nach `--resume` meldet kein Hook sie neu. Die Zustandsdatei bekommt
+    /// dann einen frischen Zeitstempel und den Status des neuen claude: es steht an der
+    /// Eingabezeile, also idle (auch nach „Jetzt wechseln“ mitten in einer Antwort oder
+    /// Rückfrage, die sonst stehen bliebe); eine ungelesene Antwort bleibt ungelesen.
+    /// `live.json` verfällt wie sonst, die Statuszeile schreibt sie gleich wieder.
+    fn drop_inherited(&mut self, now: f64) {
         let ts = |st: Option<&SlotState>| st.and_then(|s| deck_core::field::number(s.get("ts")));
         for (slot, start) in self.wt.started() {
-            if deck_core::wt::inherited(ts(self.states.get(&slot)), start) {
+            let stale = deck_core::wt::inherited(ts(self.states.get(&slot)), start);
+            // Jünger als die letzte Meldung ist nur die neue Shell: mit ihr endet das Mitnehmen.
+            if stale && self.acc.carry.remove(&slot) {
+                if let Some(st) = self.states.get_mut(&slot) {
+                    st.insert("ts".into(), start.max(now).into());
+                    if st.get("status").and_then(|v| v.as_str()) != Some("done") {
+                        st.insert("status".into(), "idle".into());
+                    }
+                    st.remove(STOP_ERROR);
+                    st.insert("activity".into(), "".into());
+                    let _ = deck_core::paths::save_json(&deck_core::paths::state_path(&self.paths.state_dir, &slot), &serde_json::Value::Object(st.clone()));
+                }
+            } else if stale {
                 deck_core::slot_state::clear_state(&self.paths.state_dir, &slot);
                 self.states.remove(&slot);
                 self.slot_mode.remove(&slot);
@@ -256,8 +320,14 @@ impl Deck {
         let mut out = Vec::new();
         for w in WINDOWS {
             let connected = self.wt.has(w);
-            let terminals = if connected { self.wt.terminals(w) } else { Vec::new() };
-            let (screen, screen_cols) = if connected { self.wt.screen_rows(w) } else { (Vec::new(), 0) };
+            let mut terminals = if connected { self.wt.terminals(w) } else { Vec::new() };
+            let (mut screen, mut screen_cols) = if connected { self.wt.screen_rows(w) } else { (Vec::new(), 0) };
+            // Ein Agent im Umzug hat kurz kein Fenster: seine Kachel bleibt, wo sie war.
+            if connected && let Some(kept) = self.screen_during_move(w) {
+                let moving = self.acc.moves.iter().map(|m| &m.slot).filter(|s| Deck::letter(s) == *w && !terminals.contains(s));
+                terminals.extend(moving.cloned().collect::<Vec<_>>());
+                (screen, screen_cols) = kept;
+            }
             out.push(WindowInfo { letter: w.to_string(), connected, terminals, screen, screen_cols });
         }
         out
@@ -266,7 +336,12 @@ impl Deck {
     /// Die Ansicht aus dem zuletzt gelesenen Stand bauen.
     pub fn view(&mut self, now: f64) -> DeckView {
         let windows = self.window_infos();
-        let usage = self.services.usage_view(self.lang);
+        // Konten: die Leiste zeigt die Nutzung des Standardkontos.
+        let accounts = self.account_list();
+        let default = self.default_account(&accounts);
+        let info = self.account_info(&accounts);
+        let in_flight = self.moves_in_flight();
+        let usage = info.get(&default).and_then(|i| i.usage.as_ref()).map(|s| deck_core::claude::usage::usage_view(s, now, self.lang));
         // Branches nur für die Ordner der Agenten, die gleich gezeigt werden.
         let dirs: Vec<String> = windows
             .iter()
@@ -297,9 +372,16 @@ impl Deck {
             now,
             lang: self.lang,
             usage,
+            accounts: deck_core::accounts::several(&accounts).then_some(deck_core::accounts_view::AccountsInput {
+                accounts: &accounts,
+                default: &default,
+                slots: &self.store.slot_accounts,
+                info: &info,
+                in_flight: &in_flight,
+            }),
         };
         let mut view = build_deck_view(&input, &mut self.memory);
-        view.orphans = self.services.orphan_rows(now, self.lang);
+        self.mark_failed_restores(&mut view);
         self.shown_slots = view.blocks.iter().flat_map(|b| b.tiles.iter().map(|t| t.slot.clone())).collect();
         self.tile_refs = view.blocks.iter().flat_map(|b| b.tiles.iter()).map(|t| (t.slot.clone(), (t.ticket.clone(), t.pr.clone()))).collect();
         self.refs_files.sync(&self.tile_refs);

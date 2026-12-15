@@ -106,19 +106,20 @@ impl ReserveState {
 impl WtHost {
     /// Das Rezept, mit dem ein neuer Agent in `win` starten würde (`None` = kein Block
     /// oder unbrauchbare Argumente).
-    pub fn recipe(&self, win: &str, model: Option<&str>, args: Option<&str>) -> Option<Recipe> {
+    pub fn recipe(&self, win: &str, model: Option<&str>, args: Option<&str>, account: Option<&LaunchAccount>) -> Option<Recipe> {
         let folder = self.folder(win)?;
         let argv = wt::claude_argv(model, args).ok()?;
-        Some(self.recipe_for(win, &folder, &argv))
+        Some(self.recipe_for(win, &folder, &argv, account))
     }
 
-    fn recipe_for(&self, win: &str, folder: &str, argv: &[String]) -> Recipe {
+    fn recipe_for(&self, win: &str, folder: &str, argv: &[String], account: Option<&LaunchAccount>) -> Recipe {
         Recipe {
             win: win.to_string(),
             folder: folder.to_string(),
             argv: argv.to_vec(),
             scheme: self.scheme.map(String::from),
             wsl: self.setup.wsl.as_ref().map(|l| l.wsl.distro.clone()),
+            account: account.cloned(),
         }
     }
 
@@ -145,7 +146,9 @@ impl WtHost {
         });
         match plan {
             Plan::Keep => {}
-            Plan::Retire(why) => self.retire_reserve(why, now, why != reserve::LEFT_OVER),
+            // Ein verdorbener Versuch ist kein Fehlschlag: die nächste kommt nach der
+            // nächsten ruhigen Minute, das reicht als Pause.
+            Plan::Retire(why) => self.retire_reserve(why, now, why != reserve::LEFT_OVER && why != reserve::SPOILED),
             Plan::Spawn => {
                 if let Some(w) = want {
                     self.spawn_reserve(w, now);
@@ -172,9 +175,13 @@ impl WtHost {
                 note(format!("Reserve-Agent {}: nicht angelegt, es war nicht mehr ruhig", r.slot));
                 self.reserve.set(None);
             }
-            // Getipptes steht womöglich in der Reserve: nie übergeben. Die nächste kommt
-            // nach der nächsten ruhigen Minute, das reicht als Pause.
-            Outcome::Typed => self.retire_reserve("Eingabe während des Anlegens", now, false),
+            // Getipptes steht womöglich in der Reserve: nie übergeben. Beendet wird sie
+            // erst nach `CLAUDE_BOOT_S` ([`reserve::decide`]).
+            Outcome::Typed => {
+                note(format!("Reserve-Agent {}: {}, wird nie übergeben", r.slot, reserve::SPOILED));
+                r.spoiled = true;
+                self.reserve.set(Some(r));
+            }
         }
     }
 
@@ -184,18 +191,18 @@ impl WtHost {
         let name = wt::next_slot(&win, &self.taken(&win));
         let (spot, _, _) = self.next_spot(&win);
         let target = spot.as_ref().map(|(_, r)| *r);
-        let line = self.window_line(&name, &recipe.folder, &recipe.argv, spot.as_ref().map(|(sp, _)| sp));
+        let line = self.window_line(&name, &recipe.folder, &recipe.argv, spot.as_ref().map(|(sp, _)| sp), recipe.account.as_ref());
         // Ein Rest gleichen Namens (früherer Agent) soll der Reserve nichts vererben.
         deck_core::slot_state::clear_state(&self.setup.state_dir, &name);
-        self.reserve.set(Some(Reserve { slot: name.clone(), recipe, since: now, ready: false }));
+        self.reserve.set(Some(Reserve { slot: name.clone(), recipe, since: now, ready: false, spoiled: false }));
         let outcome: OutcomeSlot = Arc::new(Mutex::new(None));
         self.reserve.outcome = outcome.clone();
         self.reserve.spawning = true;
-        let (launcher, d, hold) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone());
+        let (launcher, d) = (self.fx.launcher.clone(), self.fx.desktop.clone());
         note(format!("Reserve-Agent {name} wird angelegt"));
         self.worker.run(move || {
             let d = d.as_ref();
-            let result = spawn_hidden(d, &*launcher, &line, &name, target, &hold);
+            let result = spawn_hidden(d, &*launcher, &line, &name, target);
             if let Ok(mut o) = outcome.lock() {
                 *o = Some(result);
             }
@@ -225,62 +232,39 @@ impl WtHost {
     }
 
     /// Passt die Reserve zu diesem Start, wird sie übernommen: an ihren Platz im Raster,
-    /// zeigen, fokussieren. `false` = keine passende, der Aufrufer startet kalt.
-    pub(super) fn claim_reserve(&mut self, win: &str, folder: &str, argv: &[String]) -> bool {
-        let ask = self.recipe_for(win, folder, argv);
+    /// zeigen, fokussieren. Liefert ihren Slot-Namen; `None` = keine passende: kalt starten.
+    pub(super) fn claim_reserve(&mut self, win: &str, folder: &str, argv: &[String], account: Option<&LaunchAccount>) -> Option<String> {
+        let ask = self.recipe_for(win, folder, argv, account);
         self.alive_slots();
         if !reserve::fits(self.reserve.current.as_ref(), &ask) || self.reserve.pid.is_none() {
-            return false;
+            return None;
         }
-        let Some(r) = self.reserve.current.clone() else { return false };
+        let r = self.reserve.current.clone()?;
         let name = r.slot.clone();
         // Fenster weg (von Hand geschlossen, WT neu gestartet): abräumen, kalt starten.
         if self.fx.desktop.find_window(wt::WINDOW_CLASS, &name).is_none() {
             self.retire_reserve("Fenster fehlt", (self.clock)(), true);
-            return false;
+            return None;
         }
         let (spot, order, ahead) = self.next_spot(win);
         let target = spot.as_ref().map(|(_, r)| *r);
         self.reserve.set(None);
         self.reserve.pid = None;
         self.reserve.claimed.insert(name.clone());
+        // Eine früher beendete Reserve gleichen Namens steht noch hier; ihre Pid-Datei ist weg,
+        // also räumt `alive_slots` den Eintrag nie ab, und jeder Kontoumzug übergeht den Agenten.
+        self.closing.remove(&name);
         self.alive_ts = -1.0;
         self.screen.remove(win);
         note(format!("Reserve-Agent {name} übernommen (wartete {:.0} s)", (self.clock)() - r.since));
-        let (d, hold) = (self.fx.desktop.clone(), self.frame_hold.clone());
-        self.worker.run(move || {
-            let d = d.as_ref();
-            under_curtain(d, target, &hold, |wait| {
-                let Some(h) = d.find_window(wt::WINDOW_CLASS, &name) else {
-                    note(format!("Reserve-Agent {name}: Fenster beim Übernehmen weg"));
-                    return;
-                };
-                // Wie beim kalten Öffnen (`open_agent`): die liegenden rücken beiseite, das
-                // neue kommt in die frei gewordene Kachel, alles unter dem Vorhang.
-                let mut block = order;
-                block.extend(ahead.into_iter().filter(|n| wt_tiles::hwnd_of(d, n).is_some()));
-                if !block.is_empty() {
-                    wt_tiles::tile(d, &block, 1);
-                }
-                if let Some(t) = target {
-                    let _ = d.place(h, t);
-                }
-                if let Err(e) = d.set_visible(h, true) {
-                    note(format!("Reserve-Agent {name}: zeigen ging nicht ({e})"));
-                }
-                block.push(name.clone());
-                match wait {
-                    Some(w) => place_until_still(d, &block, w, OPEN_ROUNDS),
-                    None => {
-                        wt_tiles::tile(d, &block, 0);
-                    }
-                }
-                if let Err(e) = d.focus(h) {
-                    note(format!("Reserve-Agent {name}: Fokus ging nicht ({e})"));
-                }
-            });
-        });
-        true
+        // Durch dieselbe Schlange wie ein kaltes Öffnen: steht gerade ein Sammelvorhang,
+        // kommt sie unter ihn, statt danach einen zweiten zu ziehen (`wt_open.rs`).
+        if let Ok(mut q) = self.opens.lock() {
+            q.push_back(OpenRequest { win: win.to_string(), name: name.clone(), line: Vec::new(), target, order, ahead: ahead.len(), reserve: true });
+        }
+        let (launcher, d, queue, parked) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.opens.clone(), self.parked_now.clone());
+        self.worker.run(move || open::open_queued(d.as_ref(), launcher.as_ref(), &queue, &parked));
+        Some(name)
     }
 
     fn kill_reserve_shell(&mut self, slot: &str, pid: u32) {
@@ -335,14 +319,14 @@ impl WtHost {
 /// Auf dem Arbeiter-Thread: die Reserve unter dem Vorhang starten, ihr Fenster verstecken
 /// und den Fokus zurückgeben. Vorher noch einmal nach Ruhe fragen (der Auftrag kann hinter
 /// anderen gewartet haben), hinterher, ob in der Zwischenzeit jemand getippt hat.
-fn spawn_hidden(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launcher, line: &[String], name: &str, target: Option<Rect>, hold: &FrameHold) -> Outcome {
+fn spawn_hidden(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launcher, line: &[String], name: &str, target: Option<Rect>) -> Outcome {
     let before = d.foreground();
     if !reserve::quiet(d.input_idle_s(), before.as_ref().map(|w| w.class.as_str())) {
         return Outcome::Skipped;
     }
     let started = Instant::now();
     let mut result = Outcome::NoWindow;
-    under_curtain(d, target, hold, |wait| {
+    under_curtain(d, target, |wait| {
         let pause = |t: Duration| match wait {
             Some(w) => w(t),
             None => std::thread::sleep(t),

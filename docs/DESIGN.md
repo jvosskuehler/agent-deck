@@ -103,8 +103,29 @@ den ganzen Block gibt es bewusst nicht.
 
 Das Deck kachelt die Agentenfenster eines Blocks auf dem Monitor (`arrange::tile_grid`).
 Geht das Raster nicht auf (5 Fenster als 3 + 2), bleibt am Ende der letzten Reihe eine
-Kachel frei (`wt_gap.rs`). Diese Ausgabe zeigt dort nichts; ein Info-Fenster liegt in
-einer eigenen Ausgabe, angebunden über `extension.rs` (`docs/IPC.md`, „Erweiterungen“).
+Kachel frei (`wt_gap.rs`). Dort liegt das **Kostenfenster** (`#/costs`,
+`app/src/views/costs`, `styles/costs.css`, `costs-chart.css`): Tokenkosten je Ticket über 1 Std., 24 Std.,
+7 Tage oder 30 Tage.
+
+- So groß wie die Kachel, ohne Rahmen und eckig wie die Agentenfenster, direkt hinter
+  dem vordersten Agentenfenster. Ohne Lücke ist es versteckt.
+- Per Kostentaste (Strg+Alt+D) mitten auf dem Monitor unter dem Zeiger, so groß wie eine
+  Kachel im Raster 3 × 2, Rand 1 px hl-high, Radius 8, oben eine Leiste mit „Tokenkosten“
+  und ×.
+- Grund Panelfarbe, eine Karte (Kartengrund, Radius 14). Kopf: „Tokenkosten“, Stand,
+  rechts die Zeiträume als Segmente wie in den Einstellungen. Darunter die Summe groß
+  (30 px), Satz dazu in Sans, Zusammensetzung (Cache lesen, Cache schreiben, Output, Input)
+  und Modelle in 12 px gedämpft.
+- Graph: gestapelte Flächen je Ticket, Trennlinie in Kartenfarbe nur an der Oberkante,
+  zwei Gitterlinien (Overlay), Achse 11 px. Fadenkreuz und Tooltip (Overlay, hl-high)
+  beim Überfahren. Geglättet wird nur die Zeichnung, Tooltip und Summen bleiben echt.
+- Ticketfarben fest je Ticket über alle Zeiträume, acht Plätze aus einer geprüften
+  Diagrammpalette (hell `#2a78d6` `#eb6834` `#1baf7a` `#eda100` `#e87ba4` `#0ca30c`
+  `#6250d6` `#e34948`, dunkel eigene Stufen), weitere Tickets grau, ohne Ticket hellgrau.
+  Die Statusfarben der Karten kommen im Graphen nicht vor.
+- Rangliste rechts (210 px): Farbe, Ticket, Summe, dünner Balken; Klick zeigt nur dieses
+  Ticket. Unter 760 px Breite steht sie als zweispaltige Legende ohne Balken unter dem
+  Graphen.
 
 ## Panel, Leiste, Griff
 
@@ -115,26 +136,192 @@ einer eigenen Ausgabe, angebunden über `extension.rs` (`docs/IPC.md`, „Erweit
   links Ampelpunkt + „Session 34 %“ und „Woche 61 %“ (Prozent fett in Textfarbe), alt =
   matt; Hover zeigt Resets, weitere Limits, Stand, Fehler; Klick öffnet
   claude.ai/settings/usage. Rechts das **normale Zahnrad-Symbol** (Lucide `settings`),
-  öffnet die Einstellungen. Links vom Zahnrad steht, nur wenn es welche gibt, leise
-  „2 ohne Fenster“ (gedämpft, Hover wie die Nutzung); Hover oder Klick öffnet darüber
-  rechtsbündig die Liste **„Läuft noch ohne Fenster“** (Canvas
-  https://claude.ai/artifact/6U2pYMKFAPm2tfN1zckQZG, Zeichenfläche „Läuft noch ohne
-  Fenster“): Fläche Panel, Rand hl-med, Radius 12; Kopf 12 px fett mit „Alle beenden“
-  rechts; je Prozess eine Zeile auf dem Overlay (Radius 10): Port fett (ohne Port
-  „kein Port“ gedämpft), Programm, Befehl mit Auslassung (Hover zeigt die ganze Zeile),
-  Herkunft „A2 · zu seit 14 min“ gedämpft, Knopf „Beenden“ im Kartengrund (Hover rot);
-  ein Fehler steht rot unter seiner Zeile; unten klein, was nie angeboten wird. Die
-  Ampelfarben aus Rust (`usage.rs`) werden zu den Pigmenten
-  von ungelesen, Rückfrage, getrennt und idle.
+  öffnet die Einstellungen.
 - Eingeklappt bleibt nur der **Griff**: Kapsel 120 × 7, Radius 7, im Pigment des
   dringlichsten Zustands mit leichtem Schein, atmet bei Rückfrage/denkt; alles ruhig =
   `#9893a5` (dunkel `#6f6b66`). Zeiger auf den Griff klappt das Panel aus, Zeiger weg
   klappt es ein.
 - Aus-/Einklappen gleitet senkrecht zur Kante (≈ 220 ms raus, 180 ms rein), nie halb offen
-  stehen bleiben.
+  stehen bleiben. Liegt hinter der Kante nichts Sichtbares, fährt das ganze Panel samt
+  Inhalt hinaus; grenzt dort ein Monitor oder die Taskleiste an, wandert nur der Umriss
+  über den stehenden Inhalt (siehe „Bewegung“).
 - Passt das Panel nicht auf den Monitor, wird es als Ganzes kleiner gezoomt, nie
   abgeschnitten. Frei schwebend lässt es sich an leerer Fläche verschieben; unten rechts
   sitzt eine kleine Ecke (hl-high, Hover gedämpft), an der man es zoomt.
+
+## Standby-Ablage
+
+Gewählt von Jorrit im Design-Canvas, Farbschema „Deck“: Marken und Karte in
+der Statusfläche. Agentenfenster lassen sich an den Rand parken: **links Langläufer**
+(der Agent arbeitet stundenlang weiter), **rechts Brachliegendes** (man wartet auf einen
+Menschen). Gezeichnet wird in einem durchsichtigen Fenster über der ganzen Arbeitsfläche
+(„Bühne“, `views/standby`); Maße und Farbwahl stehen in `logic/standby.ts`.
+
+- **Marke** 22 × 40, je Seite gestapelt, Ecken weg von der Bildschirmkante Radius 7.
+  Fläche in der Statusfläche, Rand `0 0 0 1px` hl-high, an der Innenkante ein Streifen
+  3 px im Pigment; meldet der Agent Fortschritt, ist der Streifen von unten bis dorthin
+  kräftig und darüber matt (Pigment zu 30 % im Panelgrund). Slotname senkrecht, Plex
+  Mono 10,5 px fett, Ink. In Ruhe schauen 5 px heraus. Ganz aus fahren die Marken einer
+  Seite (260 ms), wenn der Zeiger 0,4 s am Rand auf Höhe der Marken ruht, sofort bei einem
+  Druck auf eine Marke und wenn ein Fenster gezogen wird. Bloßes Darüberfahren (auf dem
+  Weg zum Nachbarmonitor) öffnet nichts. Ein, wenn der Zeiger 0,25 s außer Reichweite
+  ist; zurück vor Ablauf, bleibt alles stehen. Ist ihre Karte offen: Breite 27, Ring
+  1,5 px Ink, weicher Schatten. Wird sie herausgezogen oder fliegt zurück: Deckkraft 0,35.
+- **Blinken:** Eine Marke, die sich meldet (fertig oder Rückfrage) und noch nicht
+  angesehen wurde, schaut 12 px heraus, und eine Ebene im Pigment blinkt (Deckkraft
+  0 ↔ 1 in 1,1 s). Das ist die eine bewusste Ausnahme von „nur Rückfrage und denkt
+  atmen“: eine geparkte Marke bemerkt sonst niemand.
+- **Karte** der Marke unter dem Zeiger: 344 breit, 31 von der Kante, mittig an der
+  Marke, nie über die Bühne hinaus. Radius 14, Statusfläche, Rand 1 px panel-border,
+  Schatten wie das Panel. Von oben: Slot (Mono fett, Ink), Ticket und PR (Ticketfarbe),
+  rechts „seit …“; Titel (Plex Sans 15 px halbfett); bei angesagten Schritten der
+  laufende Schritt und die Restzeit (fett, Ink) über einer Segmentleiste (7 hoch, Lücke
+  2, Breite nach Zeitanteil; erledigt Pigment, laufend 70 % und atmend, offen 24 %),
+  darunter Prozent und Zähler; sonst eine Zeile zum Stand (Mono 12 px halbfett, Ink).
+  „Was läuft“ je Zeile: Name links, Wert rechts (fett, Ink), darunter eine Spur 4 px
+  (Pigment 26 %) mit Füllung; ist die Dauer unbekannt, läuft ein Licht durch die Spur
+  (2,2 s); ein Dauerläufer hat keine Spur und steht matt (0,55). Danach Zeilen aus
+  Etikett (Mono 10,5 px gedämpft, 70 breit) und Text (Plex Sans 12,5 px), zuletzt leise
+  der Cache. Sie gleitet 24 px von ihrer Kante herein (200 ms). Zeigen zeigt nur die
+  Karte. Der Chat daneben (Vorschau, Breite 480, 14 neben der Karte) erscheint erst nach
+  einem Linksklick auf die Karte. Er gehört zu dieser Karte: er bleibt, solange der Zeiger
+  auf eigener Marke, Karte, dem Spalt oder der Vorschau steht (12 px Rand), und geht 0,25 s
+  nachdem er diese Fläche verlassen hat, in jede Richtung, auch wenn die Seite offen bleibt.
+  Die Marke eines anderen Chats zeigt sofort dessen Karte, ohne Chat.
+  Mausrad und Touchpad über der Vorschau scrollen den Chat darin; geht sie zu oder kommt
+  der Chat zurück, steht er wieder am Ende. Ein Klick auf die Vorschau tut nichts.
+- **Klicken:** Ein Klick auf eine ruhende Marke öffnet ihre Seite, ein Klick auf die Karte
+  zeigt den Chat daneben (beim Loslassen; ein zweiter einzelner Klick auf dieselbe Karte tut
+  nichts), sonst tut ein Klick nichts. Ein
+  **Doppelklick** auf Marke, Karte oder Zusammenfassung holt den Chat zurück als letzte
+  Kachel seines Blocks: sein Abbild wächst aus der Marke (maßstabsgetreu, 56 hoch, blendet
+  im ersten Siebtel ein, 280 ms) bzw. fliegt aus der Vorschau an den Platz, die Marke klappt
+  weg, die anderen rücken unter dem Vorhang, das Fenster kommt nach vorn.
+- **Weglegen** (Ziehen oder Taste): das Abbild schrumpft maßstabsgetreu an die Kante neben
+  der Marke (`mark_seed`) und blendet in der zweiten Hälfte aus (240 ms, langsam los und
+  weich an), erst danach rückt das Raster. Eine neue Marke fährt dabei aus der Kante
+  (240 ms); nicht die, die aus dem freien Platz wird. Danach bleibt die Seite
+  zu, bis der Zeiger den Rand verlassen hat. Gezogen wird erst, wenn der Zeiger bei
+  gedrückter Taste 6 px wandert.
+- **Freier Platz** beim Ziehen: eine Marke an der Stelle, an der das Fenster landen
+  würde. Erst Panelgrund, innen ein Ring 1,5 px Ink (65 %), darin „+“; daneben
+  (38 von der Kante) ein Schildchen (28 hoch, Radius 14, Overlay, Rand hl-high, Mono
+  11,5 px): links „Langläufer arbeitet weiter“, rechts „Brachliegend wartet auf dich“
+  (englisch „Long runner keeps working“, „On hold waiting for you“), der zweite Teil
+  gedämpft. Nimmt der Platz an (Loslassen legt ab), wird er zur Marke des Fensters
+  (Statusfläche, Ring, Slotname, Breite 27), und das Schildchen blendet aus.
+- **Umriss** des Landeplatzes im Raster: gestrichelt 2 px im Pigment, 6 px innerhalb
+  der Zelle, Radius 8, Statusfläche zu 45 %; wandert in 200 ms.
+- **Griff** am Fenster unter dem Zeiger: Kapsel 84 × 5, Radius 3, kleiner als die am
+  Panel (er liegt auf dem Terminal und soll dort nicht stören), in Textfarbe mit 4 px Hof
+  im Panelgrund, 12 px unter der Oberkante des Fensters, blendet in 120 ms ein;
+  Trefferfläche 200 × 30. Er erscheint erst, wenn der Zeiger 0,7 s in dieser Fläche ruht
+  (höchstens 8 px Wanderung); wer zu Titelleiste oder Tabs fährt, sieht ihn nicht. Liegt
+  ein Fenster des Decks (Panel, Tooltip, Kontenliste, Dialog, Menü) über dem Zeiger oder
+  über der Kapsel, kommt kein Griff, ebenso wenig, solange der Zeiger auf dem Griff des
+  Panels steht. An ihm zieht man ein Fenster in die
+  Ablage oder an einen anderen Platz im Raster, an Marke oder Karte wieder heraus.
+- **Umsortieren im Raster:** Ein am Griff gezogenes Fenster, das über einer anderen Kachel
+  seines Rasters losgelassen wird, kommt dorthin; alle dazwischen rücken um eins weiter
+  (einfügen, nicht tauschen: `A B [D] / C E`, D nach oben links, wird `D A B / C E`).
+  Während des Ziehens zeigt der Umriss den Zielplatz, über der eigenen Kachel diese; die
+  anderen Fenster bleiben stehen. Beim Loslassen gleitet das Abbild an den Zielplatz, und
+  alle springen im selben Bild an ihre neuen Plätze, ohne Vorhang (gleich große Kacheln).
+  Die Karten im Panel folgen wie nach dem Umsortieren dort, auch nach einem Neustart. Am
+  Rand gilt weiter Weglegen; über der eigenen Kachel, dem Panel oder neben dem Raster
+  (anderer Monitor) ändert Loslassen nichts, das Fenster gleitet zurück.
+
+Die Bühne nimmt den Zeiger nur auf ausgefahrenen Marken, der Karte und dem Griff an, in
+Ruhe auf dem Stück einer Marke, das herausschaut, und nie, solange er auf einem Fenster
+des Decks steht: das Panel am selben Rand öffnet keine Marken.
+
+## Konten
+
+Nur mit mehr als einem Claude-Konto (`DeckView.accounts` nicht leer); mit einem sieht das
+Panel aus wie ohne. Gewählt im Canvas als Variante „B · Ein Schalter, ruhige Kacheln“
+(27.11.2026): wer dem Standard folgt, trägt in Ruhe nichts.
+
+- **Kontofarben** nach der Stelle des Kontos in der Liste, fünf je Modus
+  (`logic/palette.ts`, ab dem sechsten von vorn): hell `#7d6212` `#1c7069` `#93398c`
+  `#3d62a8` `#6a4fa3`, dunkel `#d9c27a` `#7fc8c2` `#d59ad0` `#9bb7e8` `#c9b0f0`. Schrift
+  auf gefüllter Fläche: hell `#ffffff`, dunkel `#141413`. Sie sind keine Statusfarben
+  und färben nur Punkt und Pille, nie die Karte.
+- **Pille an der Karte**: oben links auf der Kante (oben −8, links 10, 17 hoch, Radius 9,
+  10 px fett). Folgt der Agent dem Standard: Kartengrund, Rand 1 px hl-high, Farbpunkt
+  und Name; in Ruhe unsichtbar, sichtbar bei Hover, Tastaturfokus, offener Liste und im
+  Umzug. Festgelegt: in der Kontofarbe gefüllt, Schloss statt Punkt, immer sichtbar. Im
+  Umzug atmet sie, der Statustext nennt das Ziel („nach Antwort → Privat“, „wechselt zu
+  Privat“) und „Modell · Effort“ weicht ihm. Limit des Kontos erreicht: Ring 2 px in der
+  Fehlerfarbe. Ein Druck auf die Pille ist weder Klick auf die Karte noch Ziehen.
+- **Liste an der Pille** (308 breit, Kartengrund, Rand hl-med, Radius 10): Kopf „Konto für
+  B3“ gedämpft, dann „Folgt Standard“ (rechts „zurzeit Arbeit“) und je Konto „Fest
+  <Name>“ mit Farbpunkt und den Wochenwerten („Woche 61 % · Fable 43 %“: Woche und jedes
+  Modell mit eigenem Wochenlimit; wer festlegt, plant für Tage); Zeilen 28 hoch, die jetzige Wahl fett mit Haken,
+  ein nicht angemeldetes Konto matt und nicht wählbar. Sie steht unter der Pille, sonst
+  darüber, sonst so weit hochgeschoben und so niedrig, dass sie im Panel bleibt
+  (`logic/popover.ts`): das Fenster schneidet alles außerhalb ab.
+  Wartet der Umzug auf das Ende der Antwort, folgen unter einer Trennlinie (1 hoch,
+  hl-med) die Zeile „Jetzt wechseln“ mit „zu <Konto>“ rechts und darunter gedämpft
+  (10.5, bündig mit dem Text der Zeilen) der Satz „Die laufende Antwort geht dabei
+  verloren.“
+- **Kontoknopf der Leiste**, links von der Nutzung: 26 hoch, Radius 8, Rand innen 1 px
+  hl-high, Farbpunkt, Name des Standardkontos fett, Winkel nach unten (unten angedockt
+  nach oben). Die Nutzung daneben ist die des Standardkontos.
+- **Kontenliste** (404 breit, Fläche wie die Liste an der Pille) als **eigenes Fenster
+  unter dem Panel** (seit 27.11.2026; vorher im Panel über der Leiste, wo sie die Kacheln
+  verdeckte und bei einer Kartenreihe rollen musste): linke Kante an der des Kontoknopfs,
+  6 unter der Unterkante des Panels. Reicht der Monitor darunter nicht (unten angedockt,
+  tief schwebend), steht sie 6 über der Leiste, über dem Panel. Nie außerhalb der
+  Arbeitsfläche des Monitors (`deck_core::account_list`). Sie ist so groß wie ihr Inhalt
+  und rollt nie; das Fenster hat rundum Luft, damit der Schatten nicht abgeschnitten wird
+  (seitlich 18, oben 8, unten 30), und wird wie das Panel gezoomt. Alles steht ohne Hover
+  in der Liste (gewählt am 09.12.2026, Fassung „C kompakt“): je Konto ein Block (Abstand
+  3), Kopfzeile 15 hoch mit Farbpunkt 8, Name 12 px fett, „Domain der Mail · 4 Agenten“
+  gedämpft, beim Standardkonto rechts „Standard“ (9,5 px halbfett, gedämpft). Darunter,
+  bündig unter dem Namen, je Limit eine Zeile 12 hoch: Name (gedämpft, Spalte so breit
+  wie der längste Limit-Name aller Konten), Balken 4 hoch in der Ampelfarbe auf hl-med,
+  Zahl fett rechtsbündig (38), Kreispfeil und Restzeit bis zum Reset (106, gedämpft);
+  erst Session, Woche und Modell-Wochenlimits wie in der Leiste, dann die weiteren
+  („Woche Opus“). So stehen die Werte über Zeilen und Konten hinweg untereinander.
+  Unbekannt oder hinter dem Reset: „—“ ohne Balken; ein alter Wert macht die Limits matt,
+  „Stand vor … · alter Wert“ und ein Abruffehler stehen als Zeile darunter (10 px, der
+  Fehler in der Fehlerfarbe). Das **Standardkonto** ist der ganze Block: Overlay, Rand
+  innen 1 px hl-high, links ein Streifen 3 in der Kontofarbe; kein Haken, Screenreader
+  hören es über `aria-checked`. Ein **Konto im Limit** (Session oder Woche bei 100 %,
+  nicht ein einzelnes Modell) ist eine einzige Zeile in der Fläche von „verloren“ mit
+  Rand in der Fehlerfarbe: Name, Zahl der Agenten (nur wenn sie ganz passt), rechts fett
+  „Woche voll · frei in 5 Std. 20 Min.“ und ein Winkel nach unten. Ein Klick klappt sie
+  auf: getönt bleibt sie, rechts steht „Woche voll“, das volle Limit zeigt seine Restzeit
+  fett, der Winkel zeigt nach oben; ein weiterer Klick klappt sie wieder zu. Ein Konto im
+  Limit lässt sich hier nicht zum Standard machen: Aufklappen heißt nachsehen, und ein
+  Standard im Limit schickte alle Agenten in die Sperre. Beim Öffnen ist alles wieder
+  zugeklappt. Nicht angemeldet steht statt der Limits „nicht angemeldet“, der Block ist
+  matt. Klick macht das Konto zum Standard und schließt die Liste. Unter einer Haarlinie
+  „+ Konto hinzufügen“ (öffnet die Einstellungen). Der Hover-Text der Nutzung in der
+  Leiste bleibt im Panel.
+- Die Kontenliste geht nur durch einen Klick auf den Knopf auf und nimmt dann den
+  Tastaturfokus (Panel, Griff und Tooltip nehmen ihn nie). Sie schließt mit einem zweiten
+  Klick auf den Knopf, einem Klick irgendwo anders, Escape, der Wahl eines Kontos, wenn das
+  Panel einklappt oder seine Größe ändert und wenn der Zeiger Panel und Liste länger als
+  1,5 s verlassen hat. Solange sie offen ist, klappt das Panel nicht ein. Danach hat das
+  Fenster den Fokus wieder, das ihn vorher hatte.
+- **Hinweis über der Leiste**, wenn das Limit des Standardkontos erreicht oder es nicht
+  mehr angemeldet ist („Privat ist nicht angemeldet.“): wie der
+  Hinweis im Einstellungsfenster (Pigment von „Rückfrage“ 22 % über Panel, Schrift Ink,
+  11,5 px halbfett, Radius 10), rechts der Knopf „Auf <Name> wechseln“ (Fläche Ink,
+  Schrift Panel), wenn ein Konto frei ist.
+- Beide Listen schließen mit Escape oder einem Klick daneben, die Pfeiltasten wandern
+  durch die Zeilen (die Liste an der Pille steht weiter im Panel). Ein abgelehnter Befehl steht als Satz in der Liste, in der geklickt
+  wurde.
+- **Einstellungen, Abschnitt „Konten“**: unter „Deck“, sobald es Konten gibt (bei Agenten
+  in WSL nicht). Im Kopf rechts der Knopf „+ Konto“ (Tooltip: öffnet die Anmeldung im
+  Browser). Je Konto eine Zeile im Raster `10px 76px 1fr auto 22px`: Farbpunkt, Name fett
+  (sieht aus wie Text, unter der Maus und im Fokus ein Feld; höchstens 8 Zeichen),
+  Zustand („angemeldet“, „nicht angemeldet“, atmend „Anmeldung läuft im Browser …“; die
+  Mail im Tooltip), „✓ Standard“ oder der Knopf „Als Standard“ bzw. „Anmelden“, rechts
+  „×“ zum Entfernen (Hover in der Fehlerfarbe; nicht beim ersten und nicht beim
+  Standardkonto). Keinen Verbrauch: den zeigt die Leiste. Keine Wahl beim Limit: ein
+  volles Standardkonto gibt den Standard von selbst ab (`docs/BETRIEB.md`, „Konten“).
 
 ## Tooltip
 
@@ -143,56 +330,78 @@ max. 360 px. Ganz oben klein (11 px, gedämpft) die Herkunft „Repo · Fenster 
 einem worktree darunter „↳ wt/<Ordner>“; dann Ticket und PR (Ticketfarbe, je mit der
 Herkunft klein dahinter: zugewiesen, Branch, Ordner, Claude Code, Titel, Chat), darunter die
 KI-Zusammenfassung (IBM Plex Sans 13 px), solange sie rechnet die letzte Frage gedämpft.
-Bleibt auf dem Monitor der Karte.
+Bleibt auf dem Monitor der Karte. Blendet ein und aus wie die Kontenliste („Bewegung“).
+
+## Bewegung
+
+Wenige Dauern und zwei Kurven, als CSS-Variablen in `app/src/styles/base.css`; das Panel
+gleitet in Rust mit denselben Werten (`deck_core::panel_skin`, `panel_motion`).
+
+| Variable | Wert | Wofür |
+|---|---|---|
+| `--motion-quick` | 120 ms | Hover, Farbe kleiner Knöpfe |
+| `--motion-enter` | 150 ms | Einblenden: Tooltip, Kontenliste, neue Kachel |
+| `--motion-exit` | 90 ms | Ausblenden: Tooltip, Kontenliste, verschwundene Kachel |
+| `--motion-move` | 180 ms | Kacheln und Blöcke rücken an ihren neuen Platz |
+| `--motion-land` | 140 ms | gezogene Kachel landet |
+| `--motion-blend` | 400 ms | Zustandsfarbe überblenden (keine Bewegung) |
+| `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | was ankommt: Panel aus, Einblenden, Rücken |
+| `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | was geht: Ausblenden |
+
+- **Nichts springt, was der Nutzer verfolgen soll.** Kacheln, die durch Schließen,
+  Hinzufügen oder eine Reihenfolge aus Rust den Platz wechseln, gleiten dorthin
+  (`useFlip`); eine neue Kachel blendet aus 94 % Größe ein, eine verschwundene an ihrer
+  alten Stelle aus. Was beim Öffnen des Panels schon da ist, kommt nicht herein.
+- **Eigene Fenster blenden erst ein, wenn Rust sie gezeigt hat** (`deck://overlay-shown`):
+  das erste Bild eines frisch gezeigten Fensters ist oft noch das alte oder halb
+  gezeichnet. Beim Verbergen blenden sie aus, das Fenster geht danach.
+- **„Animationen anzeigen“ aus** (Windows, kommt als `prefers-reduced-motion` an): alle
+  Dauern außer Farbe und Hover sind 0, das Panel steht sofort offen oder zu.
+- **Eingeklappt ruht alles.** Das Panel hält seine Animationen an (Atmen, Aufblühen), der
+  Griff atmet weiter.
 
 ## Einstellungen
 
-Eigenes Fenster im Aufbau von `einstellungen-glas.html`, im Papier-Look: Grund in
-Panelfarbe, Segmente auf dem Overlay (gewählt hell als Blatt im Kartengrund, dunkel eine
-Stufe heller). Die Höhe folgt dem Inhalt (`useDialogFit`), höchstens bis zur
-Arbeitsfläche, darüber rollt es.
+Eigenes Fenster im Papier-Look: Grund in Panelfarbe, Segmente auf dem Overlay (gewählt
+hell als Blatt im Kartengrund, dunkel eine Stufe heller). Die Höhe folgt dem Inhalt
+(`useDialogFit`), höchstens bis zur Arbeitsfläche, darüber rollt es.
 
-**Kompakt und erweitert** (seit 17.11.2026, Wunsch von Jorrit): Das Fenster geht kompakt
-auf wie vor den Einstellungen für Kolleginnen und Kollegen, eine Spalte, 480 breit, nur
-„Neue Agenten“ (Modell, Modus, Effort) und „Deck“ (Sprache, Andocken, Hell/Dunkel,
-Auto-/compact, die drei kleinen Knöpfe). Unten links ein leiser Knopf „Erweitert“
-(`tool-btn`) zieht das Fenster auf 960 und zwei Spalten mit allen Bereichen auf, dort
-heißt er „Weniger“. Die Wahl merkt sich die Oberfläche (`localStorage`). Taugt der
-Repos-Ordner nicht, stehen Hinweis und Ordnerzeile auch kompakt über „Neue Agenten“.
-Erweitert sind es drei Bereiche, durch Haarlinien getrennt (links Konto und Ordner, Neue
-Agenten; rechts Deck), dazu rechts unter „Deck“ die Abschnitte von Erweiterungen:
+**Aufs Nötigste** (seit 09.12.2026, Jorrits Wahl „A Zeilen“ im Canvas „Agent Deck:
+Einstellungen aufs Nötigste“): ein Fenster, eine Spalte, 480 breit, jede Einstellung
+eine Zeile im Raster `88px 1fr` (Name links 12 px, die Bedienung rechts; Segmente 26 px
+hoch, Felder 32 px). Abschnittstitel klein in Versalien (11 px, halbfett, gedämpft),
+Abschnitte durch Haarlinien getrennt. Erklärungen stehen nur dort, wo eine Wahl über das
+Deck hinaus wirkt, klein unter der Bedienung in Spalte 2:
 
-- **Konto und Ordner** („gilt für dieses Konto“): Repos-Ordner als Pfad in Plex Mono auf
-  dem Overlay (Radius 9, zu lang: vorn gekürzt) mit dem leisen Knopf „Ändern…“ rechts
-  darin, der den Ordner-Dialog von Windows öffnet.
-- **Neue Agenten** (Modell mit „Standard“ = ohne `--model`, Modus, Effort als Segmente;
-  erweitert dazu der Schalter „Neue Agenten in Auto schalten“).
-- **Deck** (Sprache, Andocken, Hell/Dunkel als Segmente; Schalter Auto-Compact).
-  Hell/Dunkel hat vier Segmente „System | Hell | Dunkel | Sonnenstand“ (englisch
-  „System | Light | Dark | Sunrise/sunset“) und steht auch kompakt. Darunter klein und
-  gedämpft, was die Wahl über das Deck hinaus tut: bei Hell und Dunkel „Nur Deck und
-  Agenten. Offene Agentenfenster wechseln beim nächsten Start.“, bei Sonnenstand „Schaltet
-  Windows bei Sonnenaufgang hell und bei Sonnenuntergang dunkel (Zeitzone Mitteleuropa).“;
-  bei System nichts. Den Ort in der Klammer nennt Rust (`sunPlaceName`, grob aus der
-  Zeitzone von Windows); eine Auswahl dafür gibt es nicht, sie wäre eine Frage mehr, die
-  kaum jemand beantworten will. „Panel neu starten“ steht als kleiner, leiser Knopf
-  rechts in der Kopfzeile, so hoch wie der Hinweis neben „Neue Agenten“.
-- **Abschnitte von Erweiterungen** (`SettingsView.extras`, `extensions.ts`): je einer
-  unter einer Haarlinie, in der Reihenfolge, in der Rust sie meldet; kompakt nur die ohne
-  `advancedOnly`. Der Kern bringt keinen mit.
+- **Neue Agenten**: Modell („Standard“ = ohne `--model`), Modus, Effort.
+- **Deck**: Hell/Dunkel „System | Hell | Dunkel | Sonne“ (englisch „Sun“; darunter bei
+  Hell und Dunkel „Nur Deck und Agenten.“, bei Sonne „Schaltet auch Windows um.“), Andocken.
+- **Konten** (eigener Abschnitt weiter oben).
+- **Einmal einrichten**, zugeklappt: Repos-Ordner als Pfad in Plex Mono auf dem Overlay
+  (zu lang: vorn gekürzt) mit „Ändern…“ darin, „Agenten in“ Windows | WSL (samt Distro),
+  Sprache, darunter die Zeilen von Erweiterungen (`SettingsView.extras`, ohne eigenen
+  Titel, in der Reihenfolge, in der Rust sie meldet). Der Kern bringt keine mit.
 
-Ein Schalter ist eine Zeile: links der Name (12 px, Textfarbe) und darunter klein und
-gedämpft, was er nach außen tut; rechts „An | Aus“ als schmale Segmente (118 px, 26 px
-hoch). So bleiben viele Schalter kurz, ohne eine zweite Bedienform einzuführen.
+Unten eine Fußzeile aus leisen Knöpfen (`tool-btn`): links „Einrichtung ▸/▾“ klappt den
+letzten Abschnitt auf und zu (die Oberfläche merkt es sich, `localStorage`), rechts
+„Tastenkürzel“, „Neu starten“.
+
+**Keine Ein- und Ausschalter.** Was das Deck kann, läuft: Auto-Compact, Chats nach einem
+Neustart wiederherstellen, Standby-Ablage, beim Limit von selbst das Konto wechseln. Ein
+Startmodus „Auto“ ist der Modus „Auto“ (Claude Code liest ihn aus `settings.json`), kein
+Tastendruck des Decks. Den Ort für „Sonne“ nimmt das Deck aus der Zeitzone von Windows,
+eine Auswahl dafür gibt es nicht. Wer etwas Neues ins Fenster bringen will, prüft zuerst,
+ob es nicht einfach immer gelten kann.
 
 Taugt der Repos-Ordner nicht (nicht gewählt, nicht gefunden, kein git-Repo darin), steht
 unter der Kopfzeile ein Hinweis in der Farbe von „Rückfrage“ (Fläche Pigment 22 % über
 Panel, Schrift Ink, halbfett, Radius 10), und die Ordnerzeile trägt einen Ring im
-Pigment, ihr Name die Ink-Farbe. Das Deck öffnet das Fenster dann beim Start selbst.
+Pigment, ihr Name die Ink-Farbe; „Einmal einrichten“ steht dann offen, und der Knopf in
+der Fußzeile ruht, bis der Ordner taugt. Das Deck öffnet das Fenster dann beim Start selbst.
 Kein Speichern-Knopf: jede Änderung gilt sofort, ein kurzes „Gespeichert“ bestätigt.
 
-**Kein Dialog zeigt von sich aus einen Rollbalken** (Einstellungen, Tastenkürzel, Ticket,
-Glow und jeder neue): das Fenster ist so hoch wie sein Inhalt (`useDialogFit` +
+**Kein Dialog zeigt von sich aus einen Rollbalken** (Einstellungen, Tastenkürzel, Ticket
+und jeder neue): das Fenster ist so hoch wie sein Inhalt (`useDialogFit` +
 `fit_dialog`). Gerollt wird nur, wenn der Inhalt höher als der Bildschirm ist. Wer einem
 Dialog Zeilen hinzufügt oder einen neuen baut, prüft das am Screenshot.
 

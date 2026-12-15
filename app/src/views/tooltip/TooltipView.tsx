@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from "react";
 import { isNative, commands } from "../../ipc";
-import { useTooltip } from "../../ipc/hooks";
+import { useOverlayPhase, useTooltip } from "../../ipc/hooks";
 import { TooltipCard } from "./TooltipCard";
 import "../../styles/tooltip.css";
 
@@ -12,12 +12,14 @@ import "../../styles/tooltip.css";
 const TIP_GUTTER = 8;
 
 export function TooltipView() {
-  const tip = useTooltip();
+  const { tip, showing } = useTooltip();
+  const phase = useOverlayPhase("tooltip", showing);
   const ref = useRef<HTMLDivElement>(null);
 
+  // Je Zeigen neu melden: Rust wartet nach jedem Verbergen auf die Größe, auch beim selben Slot.
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !showing) return;
     let last = "";
     const report = () => {
       const w = Math.ceil(el.offsetWidth) + 2 * TIP_GUTTER;
@@ -31,10 +33,10 @@ export function TooltipView() {
     ro.observe(el);
     report();
     return () => ro.disconnect();
-  }, [tip?.slot]);
+  }, [tip?.slot, showing]);
 
   const content = tip && (
-    <div className="tip-window" style={{ padding: TIP_GUTTER }}>
+    <div className="tip-window" data-phase={isNative() ? phase : undefined} style={{ padding: TIP_GUTTER }}>
       <TooltipCard ref={ref} tip={tip} />
     </div>
   );

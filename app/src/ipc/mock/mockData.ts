@@ -4,11 +4,9 @@
 // drei Agenten, einer davon getrennt. Die Texte entsprechen
 // denen der Vorlagen in docs/design-refs, damit Screenshots vergleichbar sind.
 
-import type { GlowSettings } from "../../bindings/GlowSettings";
 import type { BlockView } from "../../bindings/BlockView";
 import type { CacheStage } from "../../bindings/CacheStage";
 import type { CacheView } from "../../bindings/CacheView";
-import type { OrphanView } from "../../bindings/OrphanView";
 import type { RefSource } from "../../bindings/RefSource";
 import type { RefView } from "../../bindings/RefView";
 import type { SettingsView } from "../../bindings/SettingsView";
@@ -45,7 +43,7 @@ export function urgentOf(blocks: readonly BlockView[]): Status | null {
   return best;
 }
 
-type TileSeed = Omit<TileView, "statusLabel" | "statusChangedAt" | "selected" | "ticket" | "pr" | "cache"> &
+type TileSeed = Omit<TileView, "statusLabel" | "statusChangedAt" | "selected" | "ticket" | "pr" | "cache" | "account"> &
   Partial<Pick<TileView, "ticket" | "pr" | "cache">>;
 
 const ORIGIN: Record<RefSource, [string, string]> = {
@@ -73,7 +71,7 @@ const HOME: TileSeed[] = [
   { slot: "B3", status: "done", model: "Fable 5.2", effort: "high", mode: "auto", title: "PR 180 Review-Threads schließen", ticket: ref("DEMO-4116", "folder"), pr: ref("#1234", "statusline"), cache: cache("42 min", "warm") },
   { slot: "B4", status: "lost", model: "Opus 5.5", effort: "xhigh", mode: "auto", title: "DEMO-3192 Mehrfach-RDS auf der Test-VM", ticket: ref("DEMO-3192", "assigned"), cache: cache("kalt", "cold") },
   { slot: "B5", status: "idle", model: "Opus 5.5", effort: "max", mode: "auto", title: "Agent Deck neues Design", ticket: ref("DEMO-4116", "chat"), pr: ref("#347", "chat"), cache: cache("kalt", "cold") },
-  { slot: "B6", status: "idle", model: "Opus 5.5", effort: "high", mode: "auto", title: "Makropad-Raster", cache: cache("18 min", "warm") },
+  { slot: "B6", status: "idle", model: "Opus 5.5", effort: "high", mode: "auto", title: "Raster neu legen", cache: cache("18 min", "warm") },
   { slot: "B7", status: "done", model: "Opus 5.5", effort: "xhigh", mode: "auto", title: "DEMO-4256 Tests laufen parallel", ticket: ref("DEMO-4256", "folder"), pr: ref("#213", "statusline"), cache: cache("31 min", "warm") },
   { slot: "B8", status: "thinking", model: "Opus 5.5", effort: "xhigh", mode: "bypass", title: "Backend-Monorepo: Module verschieben", ticket: ref("DEMO-4257", "branch") },
 ];
@@ -96,6 +94,8 @@ function tile(seed: TileSeed, lang: Lang, selected: string, now: number): TileVi
     statusLabel: statusText(seed.status, lang),
     selected: seed.slot === selected,
     statusChangedAt: now,
+    // Das Konto setzt `mockAccounts.ts` (mit nur einem Konto bleibt es leer).
+    account: null,
   };
 }
 
@@ -125,50 +125,27 @@ export function initialBlocks(lang: Lang, now: number, extra = false, home: numb
   return blocks;
 }
 
-export function usage(lang: Lang): UsageView {
+/** Ampel wie `deck_core::claude::usage::severity_color` ohne Angabe der API. */
+function light(percent: number): string {
+  if (percent < 50) return "#6ee7a8";
+  return percent < 80 ? "#ffc48a" : "#ff6b6b";
+}
+
+/** Nutzung eines Kontos; ohne `of` die des Hauptkontos (34 % Session, 61 % Woche). */
+export function usage(lang: Lang, of: { session: number; week: number; account: string | null } = { session: 34, week: 61, account: "a@example.org" }): UsageView {
   const de = lang !== "en";
   return {
     primary: [
-      { label: "Session", percent: 34, color: "#6ee7a8", resets: "16:40" },
-      { label: de ? "Woche" : "Week", percent: 61, color: "#ffc48a", resets: de ? "Mo 09:00" : "Mon 09:00" },
-      { label: "Fable", percent: 43, color: "#6ee7a8", resets: de ? "Mo 09:00" : "Mon 09:00" },
+      { label: "Session", percent: of.session, color: light(of.session), resets: de ? "2 Std. 10 Min." : "2h 10min" },
+      { label: de ? "Woche" : "Week", percent: of.week, color: light(of.week), resets: de ? "4 Tg. 9 Std." : "4d 9h" },
+      { label: "Fable", percent: 43, color: "#6ee7a8", resets: de ? "4 Tg. 9 Std." : "4d 9h" },
     ],
-    extra: [{ label: de ? "Woche Opus" : "Week Opus", percent: 22, color: "#6ee7a8", resets: de ? "Mo 09:00" : "Mon 09:00" }],
+    extra: [{ label: de ? "Woche Opus" : "Week Opus", percent: 22, color: "#6ee7a8", resets: de ? "4 Tg. 9 Std." : "4d 9h" }],
     stale: false,
-    account: "jorrit@example.com",
+    account: of.account,
     error: null,
-    asOf: de ? "Stand: 23:41" : "As of: 23:41",
+    asOf: "",
   };
-}
-
-/**
- * „Läuft noch ohne Fenster“, wie Rust die Zeilen schickt (zuletzt geschlossenes Fenster
- * zuerst). Mit `failed` trägt die zweite Zeile einen Fehler vom letzten Beenden.
- */
-export function orphans(lang: Lang, failed = false): OrphanView[] {
-  const de = lang !== "en";
-  const ago = (slot: string, de1: string, en1: string) => `${slot} · ${de ? `zu seit ${de1}` : `closed ${en1} ago`}`;
-  return [
-    {
-      id: "41236-134387263575552467", pid: 41236, ports: [3000], portText: ":3000", program: "node",
-      command: "pnpm nx serve management-ui",
-      commandFull: String.raw`"C:\Program Files\nodejs\node.exe" C:\Users\jv\AppData\Roaming\npm\node_modules\pnpm\bin\pnpm.cjs nx serve management-ui`,
-      origin: ago("A2", "14 min", "14 min"), busy: false, error: null,
-    },
-    {
-      id: "38820-134387211170000000", pid: 38820, ports: [5116, 7116], portText: ":5116 :7116", program: "dotnet",
-      command: "Demoprojekt.Management.Api.dll",
-      commandFull: String.raw`"C:\Program Files\dotnet\dotnet.exe" C:\Users\jv\Repos\wt\4062-api\bin\Debug\net9.0\Demoprojekt.Management.Api.dll`,
-      origin: ago("A3", "2 h", "2 h"), busy: false,
-      error: failed ? (de ? "PID 38820: kein Zugriff (läuft erhöht?)" : "PID 38820: access denied (elevated?)") : null,
-    },
-    {
-      id: "29404-134387200000000000", pid: 29404, ports: [], portText: de ? "kein Port" : "no port", program: "node",
-      command: "vitest --watch",
-      commandFull: String.raw`"C:\Program Files\nodejs\node.exe" C:\Users\jv\Repos\wt\4116-ui\node_modules\vitest\vitest.mjs --watch`,
-      origin: ago("A1", "3 h", "3 h"), busy: false, error: null,
-    },
-  ];
 }
 
 export function initialSettings(): SettingsView {
@@ -178,20 +155,20 @@ export function initialSettings(): SettingsView {
     effort: "xhigh",
     language: "german",
     dockEdge: "top",
-    autoCompact: true,
     reposRoot: "C:/Users/name/Repos",
     reposState: "ok",
     agentEnv: "windows",
     wslDistro: "",
     wslDistros: ["Ubuntu", "Debian"],
-    autoPermissionMode: true,
     appearance: "system",
-    sunPlaceName: "Zeitzone Mitteleuropa",
+    autoUpdate: true,
+    version: "0.4.0",
+    // Die Konten trägt `mockAccounts.ts` bei jedem Senden ein.
+    accounts: [],
     extras: [],
     shortcuts: [
       { keys: "Strg+<", action: "Zum Agenten, der am längsten wartet" },
       { keys: "Strg+Shift+<", action: "Alle Agenten nach vorn, nochmal: zurück" },
-      { keys: "Strg+Alt+G", action: "Glow einstellen" },
       { keys: "Alt+V", action: "Bild aus der Zwischenablage einfügen" },
     ],
   };
@@ -202,27 +179,10 @@ export function freshSettings(): Partial<SettingsView> {
   return {
     model: "",
     mode: "default",
-    autoCompact: false,
     reposRoot: "",
     reposState: "unset",
     agentEnv: "wsl",
     wslDistro: "Ubuntu",
-    autoPermissionMode: false,
-  };
-}
-
-/** Vorgaben wie `deck_core::glow`. */
-export function initialGlow(): GlowSettings {
-  return {
-    light: { kind: "weichlicht", animation: "still", color: "#FF4B00", outer: "#FF3300", intensity: 1.05, width: 0.7, speed: 1 },
-    dark: { kind: "weichlicht", animation: "still", color: "#796200", outer: "#B76400", intensity: 0.75, width: 0.95, speed: 1 },
-    savedLight: [],
-    savedDark: [
-      {
-        name: "Ecklicht · Umlauf · 12.11. 14:05",
-        style: { kind: "ecklicht", animation: "umlauf", color: "#C4A7E7", outer: "#8A7BE0", intensity: 1.3, width: 0.8, speed: 1 },
-      },
-    ],
   };
 }
 

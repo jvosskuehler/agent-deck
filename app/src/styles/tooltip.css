@@ -4,6 +4,25 @@
   display: inline-block;
 }
 
+/* Erst einblenden, wenn Rust das Fenster gezeigt hat (useOverlayPhase), dann ausblenden,
+ * bevor es verborgen wird. */
+.tip-window[data-phase="waiting"] {
+  opacity: 0;
+  transform: scale(0.98);
+  transition: none;
+}
+
+.tip-window[data-phase="in"] {
+  transition:
+    opacity var(--motion-enter) var(--ease-out),
+    transform var(--motion-enter) var(--ease-out);
+}
+
+.tip-window[data-phase="out"] {
+  opacity: 0;
+  transition: opacity var(--motion-exit) var(--ease-in);
+}
+
 .tip-card {
   width: max-content;
   max-width: 360px;

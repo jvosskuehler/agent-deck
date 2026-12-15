@@ -445,10 +445,6 @@ function Copy-Programs($Source) {
 
 function Write-DeckSettings([string]$Repos) {
     $s = [ordered]@{ settings_version = 1; repos_root = $Repos }
-    # Alles mit Wirkung nach außen ist aus, bis es jemand in den Einstellungen anschaltet.
-    # Auto-Compact ist an: es schreibt nur in den eigenen wartenden Agenten.
-    $s.auto_permission_mode = $false
-    $s.auto_compact = $true
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
     Write-Utf8 $SettingsFile ($s | ConvertTo-Json -Depth 4)
     Write-Verbose "Einstellungen: $SettingsFile"
@@ -508,7 +504,7 @@ function Invoke-Main {
     $wsl = $null
     if ($script:AgentEnvChoice -eq 'wsl') {
         . (Join-Path $source.Scripts 'install-wsl.ps1')
-        if (-not $firstRun) { $wsl = Get-WslFromSettings $SettingsFile }
+        if (-not $firstRun) { $wsl = Get-WslFromSettings $SettingsFile $ask (Join-Path $source.Dir 'deck-setup.exe') }
         if (-not $wsl) { $wsl = Initialize-WslAgents $ask (Join-Path $source.Dir 'deck-setup.exe') }
     }
 

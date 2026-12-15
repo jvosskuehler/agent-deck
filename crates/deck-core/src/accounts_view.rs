@@ -1,0 +1,176 @@
+//! Die Konten fertig für die Oberfläche: Pille und Statustext der Kachel, Kontenliste,
+//! Hinweis bei erreichtem Limit, Einträge des Kachelmenüs. Regeln in `account_rules.rs`
+//! und `account_limit.rs`, Typen in `view_accounts.rs`.
+
+use std::collections::{BTreeMap, HashMap};
+
+use crate::account_limit::{Candidate, Load, suggestion};
+use crate::account_rules::{AgentAccount, agent_account, turn_over};
+use crate::accounts::{Account, MAIN, SlotAccount, index_of, resolve};
+use crate::claude::usage::{UsageSnapshot, usage_view};
+use crate::i18n::Lang;
+use crate::view::Status;
+use crate::view_accounts::{AccountNotice, AccountView, TileAccount};
+
+/// Was die App über ein Konto weiß.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AccountInfo {
+    pub signed_in: bool,
+    /// E-Mail der Anmeldung (aus `.claude.json`).
+    pub mail: Option<String>,
+    /// Stand des Usage-Pollers dieses Kontos.
+    pub usage: Option<UsageSnapshot>,
+}
+
+/// Alles, woraus die Konten-Ansicht entsteht.
+pub struct AccountsInput<'a> {
+    /// Alle Konten, das Hauptkonto zuerst (`accounts::list`).
+    pub accounts: &'a [Account],
+    /// Id des Standardkontos.
+    pub default: &'a str,
+    /// `slot_account.json`.
+    pub slots: &'a BTreeMap<String, SlotAccount>,
+    pub info: &'a HashMap<String, AccountInfo>,
+    /// Slots, deren Fenster gerade unter einem anderen Konto neu aufgeht: Slot → Ziel.
+    pub in_flight: &'a HashMap<String, String>,
+}
+
+impl AccountsInput<'_> {
+    pub fn agent(&self, slot: &str) -> AgentAccount {
+        agent_account(self.slots.get(slot), self.default, self.accounts)
+    }
+
+    fn label(&self, id: &str) -> String {
+        resolve(self.accounts, id).label.clone()
+    }
+
+    fn load(&self, id: &str, now: f64) -> Load {
+        self.info.get(id).and_then(|i| i.usage.as_ref()).map(|s| Load::of(s, now)).unwrap_or_default()
+    }
+
+    fn signed_in(&self, id: &str) -> bool {
+        self.info.get(id).is_some_and(|i| i.signed_in)
+    }
+
+    /// Ist das Limit dieses Kontos erreicht?
+    pub fn full(&self, id: &str, now: f64) -> bool {
+        self.load(id, now).full()
+    }
+
+    /// Die Ids aller vollen Konten.
+    pub fn full_ids(&self, now: f64) -> Vec<&str> {
+        self.accounts.iter().map(|a| a.id.as_str()).filter(|id| self.full(id, now)).collect()
+    }
+
+    /// Unter welchem Konto das Deck selbst `claude` aufruft (Lagebild): das Standardkonto,
+    /// solange es angemeldet und nicht voll ist, sonst das erste solche. Gibt es keins,
+    /// bleibt es beim Standardkonto. Das Hauptkonto gilt immer als angemeldet.
+    pub fn service_account(&self, now: f64) -> &str {
+        let usable = |id: &str| (id == MAIN || self.signed_in(id)) && !self.full(id, now);
+        if usable(self.default) {
+            return self.default;
+        }
+        self.accounts.iter().map(|a| a.id.as_str()).find(|id| usable(id)).unwrap_or(self.default)
+    }
+
+    /// Unter welchem Konto ein neuer Agent startet: das Standardkonto, solange es angemeldet
+    /// ist, sonst das Hauptkonto. Unter einem abgemeldeten stünde claude nur vor der
+    /// Anmeldung; zieht der Agent nachher um, sobald der Standard wieder angemeldet ist.
+    pub fn start_account(&self) -> &str {
+        if self.default == MAIN || self.signed_in(self.default) { self.default } else { MAIN }
+    }
+
+    /// Wohin sich ein Wechsel vom Standardkonto lohnt (`account_limit::suggestion`).
+    pub fn suggestion(&self, now: f64) -> Option<&str> {
+        let cands: Vec<Candidate> = self
+            .accounts
+            .iter()
+            .map(|a| Candidate { id: &a.id, signed_in: self.signed_in(&a.id), load: self.load(&a.id, now) })
+            .collect();
+        suggestion(&cands, self.default)
+    }
+
+    /// Pille der Kachel und, wenn der Agent umzieht, der Statustext dazu („wechselt zu
+    /// Privat“, vor dem Ende der Antwort „nach Antwort → Privat“). `status` ist der
+    /// gezeigte Status der Kachel.
+    pub fn tile(&self, slot: &str, status: Status, now: f64, lang: Lang) -> (TileAccount, Option<String>) {
+        let a = self.agent(slot);
+        let run = resolve(self.accounts, &a.running);
+        let (moving_to, after_answer) = match self.in_flight.get(slot) {
+            Some(to) => (Some(self.label(to)), false),
+            None if a.moving() => (Some(self.label(&a.target)), !turn_over(status)),
+            None => (None, false),
+        };
+        let text = moving_to.as_ref().map(|to| {
+            if after_answer {
+                format!("{} → {to}", lang.l("nach Antwort", "after reply"))
+            } else {
+                format!("{} {to}", lang.l("wechselt zu", "switching to"))
+            }
+        });
+        let tile = TileAccount {
+            id: run.id.clone(),
+            label: run.label.clone(),
+            index: index_of(self.accounts, &run.id) as u32,
+            pinned: a.pinned,
+            moving_to,
+            after_answer,
+            full: self.full(&run.id, now),
+        };
+        (tile, text)
+    }
+
+    /// Die Kontenliste. `alive` sind die Slots der offenen Agenten: nur sie zählen in
+    /// `agents` (ein Eintrag eines längst geschlossenen Slots zählt nicht).
+    pub fn views(&self, alive: &[String], now: f64, lang: Lang) -> Vec<AccountView> {
+        self.accounts
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let info = self.info.get(&a.id);
+                let signed_in = info.is_some_and(|i| i.signed_in);
+                AccountView {
+                    id: a.id.clone(),
+                    label: a.label.clone(),
+                    index: i as u32,
+                    is_default: a.id == self.default,
+                    signed_in,
+                    mail: info.and_then(|i| i.mail.clone()),
+                    agents: alive.iter().filter(|s| self.agent(s).running == a.id).count() as u32,
+                    usage: info.filter(|_| signed_in).and_then(|i| i.usage.as_ref()).map(|s| usage_view(s, now, lang)),
+                }
+            })
+            .collect()
+    }
+
+    /// Hinweis über der Leiste, wenn das Standardkonto nicht angemeldet oder sein Limit
+    /// erreicht ist; mit Ziel, wenn ein anderes Konto frei ist.
+    pub fn notice(&self, now: f64, lang: Lang) -> Option<AccountNotice> {
+        let signed_out = self.default != MAIN && !self.signed_in(self.default);
+        if !signed_out && !self.full(self.default, now) {
+            return None;
+        }
+        let name = self.label(self.default);
+        let target = self.suggestion(now);
+        let text = match (signed_out, target.is_some(), lang.is_english()) {
+            (true, true, false) => format!("{name} ist nicht angemeldet."),
+            (true, true, true) => format!("{name} is not signed in."),
+            (true, false, false) => format!("{name} ist nicht angemeldet, kein anderes Konto ist frei."),
+            (true, false, true) => format!("{name} is not signed in, no other account is free."),
+            (false, true, false) => format!("Limit von {name} erreicht."),
+            (false, true, true) => format!("{name} has reached its limit."),
+            (false, false, false) => format!("Limit von {name} erreicht, kein anderes Konto ist frei."),
+            (false, false, true) => format!("{name} has reached its limit, no other account is free."),
+        };
+        Some(AccountNotice { text, target_id: target.map(String::from), target_label: target.map(|t| self.label(t)) })
+    }
+
+    /// Einträge des Untermenüs „Konto“ einer Kachel: Text, Konto (`None` = folgt dem
+    /// Standard) und ob der Haken dort sitzt.
+    pub fn menu(&self, slot: &str, lang: Lang) -> Vec<(String, Option<String>, bool)> {
+        let pin = self.slots.get(slot).and_then(SlotAccount::pin).map(|p| resolve(self.accounts, p).id.clone());
+        let mut rows = vec![(lang.l("Folgt Standard", "Follows default").to_string(), None, pin.is_none())];
+        rows.extend(self.accounts.iter().map(|a| (a.label.clone(), Some(a.id.clone()), pin.as_deref() == Some(a.id.as_str()))));
+        rows
+    }
+}

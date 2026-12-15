@@ -5,33 +5,58 @@
 //! (Einbaustellen in `services.rs`). Andere Ausgaben bauen über [`extension`] an; diese
 //! hier startet ohne Erweiterung (`main.rs`).
 
+pub mod account_commands;
+pub mod account_list;
+pub mod account_menu;
+pub mod account_moves;
+pub mod accounts;
+pub mod summary_account;
 pub mod actions;
 pub mod agent_env;
 pub mod appearance;
 pub mod auto_compact;
 pub mod app_paths;
 pub mod applog;
+pub mod closed_reopen;
 pub mod crash_resume;
 pub mod commands;
+pub mod cost_window;
+pub mod costs;
 pub mod deck;
 pub mod dialog_fit;
 pub mod dock;
 pub mod dock_drag;
 pub mod extension;
-pub mod focus_frame;
-pub mod group_shadow;
-pub mod glow;
+pub mod agent_windows;
+pub mod autoscroll;
 pub mod hotkey;
 pub mod instance_guard;
 pub mod launcher;
 pub mod menu;
 pub mod native;
 pub mod orphans;
+pub mod updater;
+pub mod worktree_cleanup;
+pub mod panel_skin;
+pub mod peek_scroll;
 pub mod poll;
 pub mod refs_files;
 pub mod reserve_agent;
+pub mod restore;
+pub mod restore_sync;
 pub mod services;
 pub mod settings;
+pub mod standby;
+pub mod standby_drag;
+pub mod standby_grip;
+pub mod standby_info;
+pub mod standby_live;
+pub mod standby_park;
+pub mod standby_peek;
+pub mod standby_press;
+pub mod standby_reorder;
+pub mod standby_rescue;
+pub mod standby_return;
 pub mod state;
 pub mod ticket;
 pub mod ticket_dialog;
@@ -42,6 +67,7 @@ pub mod window_sync;
 pub mod worker;
 pub mod wt_host;
 pub mod wt_setup;
+pub mod wt_sharp;
 pub mod wt_tiles;
 pub mod wt_gap;
 
@@ -50,7 +76,23 @@ mod testing;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_account_close;
+#[cfg(test)]
+mod tests_account_login;
+#[cfg(test)]
+mod tests_account_restart;
+#[cfg(test)]
+mod tests_account_signed_out;
+#[cfg(test)]
+mod tests_account_settle;
+#[cfg(test)]
+mod tests_account_stalled;
+#[cfg(test)]
+mod tests_accounts;
+#[cfg(test)]
 mod tests_appearance;
+#[cfg(test)]
+mod tests_burst;
 #[cfg(test)]
 mod tests_compact;
 #[cfg(test)]
@@ -64,7 +106,21 @@ mod tests_refs;
 #[cfg(test)]
 mod tests_reserve;
 #[cfg(test)]
+mod tests_restore;
+#[cfg(test)]
+mod tests_restore_dirs;
+#[cfg(test)]
+mod tests_restore_names;
+#[cfg(test)]
+mod tests_restore_queue;
+#[cfg(test)]
+mod tests_restore_shutdown;
+#[cfg(test)]
+mod tests_reopen_closed;
+#[cfg(test)]
 mod tests_resume;
+#[cfg(test)]
+mod tests_standby;
 #[cfg(test)]
 mod tests_tiles;
 
@@ -98,9 +154,19 @@ pub fn now() -> f64 {
 pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn extension::DeckExtension>>) {
     // Wurde das Deck aus einem Agentenfenster gestartet, trägt es dessen Herkunftsmarke;
     // alles, was es selbst startet (auch Windows Terminal), gälte sonst als Prozess dieses
-    // Agenten („Läuft noch ohne Fenster“, `deck_core::orphans::marker`).
+    // Agenten (`deck_core::orphans::marker`) und würde mit ihm beendet.
     // SAFETY: ganz am Anfang, bevor irgendein anderer Thread läuft.
     unsafe { std::env::remove_var(deck_core::orphans::MARKER_VAR) };
+    // Ebenso das Konto dieses Agenten: zeigt `CLAUDE_CONFIG_DIR` in den Ordner eines
+    // weiteren Kontos, hielte das Deck den für den des Hauptkontos.
+    let inherited = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| deck_core::accounts::is_account_dir(std::path::Path::new(d), &deck_core::paths::app_dir()));
+    // SAFETY: wie oben, noch läuft kein anderer Thread.
+    unsafe {
+        std::env::remove_var(deck_core::accounts::ENV_LABEL);
+        if inherited.is_some() {
+            std::env::remove_var("CLAUDE_CONFIG_DIR");
+        }
+    }
     let paths = Paths::from_env();
     let log = applog::install(&paths.app_dir);
     // Ein Absturz steht im Herzschlag, damit er sich von einem Beenden unterscheiden lässt
@@ -112,6 +178,9 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         prev(info);
     }));
     note(format!("--- Start agent-deck {} (pid {}), Log {} ---", env!("CARGO_PKG_VERSION"), std::process::id(), log.display()));
+    if inherited.is_some() {
+        note("CLAUDE_CONFIG_DIR zeigte auf den Ordner eines weiteren Kontos (aus einem Agentenfenster gestartet): nicht übernommen");
+    }
     // Agenten in WSL: Claudes Ordner (Einstellungen, Transcripts) liegt in der Distro.
     let env = agent_env::resolve(&paths.app_dir, &deck_services::wsl_cli::WslExe);
     let paths = paths.with_claude_dir(agent_env::claude_dir(&env));
@@ -134,7 +203,6 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     let setup = wt_setup::real_setup(&paths.app_dir, &paths.state_dir, paths.wt_agent_script(), &env, (&paths.wsl_launcher(), &paths.wt_agent_sh()));
     let wt = WtHost::new(setup, fx, Worker::spawn("wt-host"), now);
     let host_map = wt.host_map();
-    let frame_hold = wt.frame_hold();
     let agent_group = deck_win::taskbar::TaskbarGroup {
         app_id: deck_core::wt::TASKBAR_APP_ID.into(),
         icon: paths.agent_icon(),
@@ -146,9 +214,14 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     for e in ext.iter() {
         note(format!("Erweiterung {} geladen", e.name()));
     }
+    let mut services = services;
+    services.start_updater(&paths, ext.self_update());
     let mut deck = Deck::new(paths.clone(), wt, desktop.clone(), services);
     deck.ext = ext.clone();
+    deck.mono = Some(standby::mono);
     deck.ensure_home_terminal();
+    // Vor der Ablage: sie liest `standby.json`, in die das Wiederherstellen Weggelegte einträgt.
+    deck.plan_restore(now());
     let edge = deck.dock_edge();
     let along = deck_core::dock::saved_along(&deck.store.settings);
     let mut dock_ctl = DockCtl::new(edge, along);
@@ -160,20 +233,26 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         _ => JUMP_HOTKEY.to_string(),
     };
     let front_combos = deck_core::front::combos(deck.store.settings.get("front_hotkeys"), &FRONT_HOTKEYS);
-    let frame_season = deck.store.settings.get("frame_season").cloned();
-    let glow_combo = deck_core::shortcuts::single(&deck.store.settings, "glow_hotkey", deck_core::config::GLOW_HOTKEY);
     let new_agent_combo =
         deck_core::shortcuts::single(&deck.store.settings, "new_agent_hotkey", deck_core::config::NEW_AGENT_HOTKEY);
     let fullscreen_combo =
         deck_core::shortcuts::single(&deck.store.settings, "fullscreen_hotkey", deck_core::config::FULLSCREEN_HOTKEY);
-    let glow = glow::GlowState::new(deck_core::glow::GlowSettings::from_settings(&deck.store.settings));
-    // Gemeinsamer Schatten für bündig liegende Agenten; `false` lässt jedem seinen eigenen.
-    let group_shadow = deck.store.settings.get("group_shadow").and_then(serde_json::Value::as_bool).unwrap_or(true);
+    let reopen_combo =
+        deck_core::shortcuts::single(&deck.store.settings, "reopen_closed_hotkey", deck_core::config::REOPEN_CLOSED_HOTKEY);
+    let costs_combo = deck_core::shortcuts::single(&deck.store.settings, "costs_hotkey", deck_core::config::COSTS_HOTKEY);
+    let middle_scroll =
+        deck.store.settings.get(deck_core::autoscroll::SETTING).and_then(serde_json::Value::as_bool).unwrap_or(true);
     let repos_problem = {
         let state = deck_core::deck_settings::repos_state(deck_core::deck_settings::repos_root_local(&deck.store.settings).as_deref());
         (state != deck_core::deck_settings::ReposState::Ok).then_some(state)
     };
     let english = deck.lang.is_english();
+    let standby_keys = [
+        deck_core::shortcuts::single(&deck.store.settings, "standby_left_hotkey", deck_core::config::STANDBY_LEFT_HOTKEY),
+        deck_core::shortcuts::single(&deck.store.settings, "standby_right_hotkey", deck_core::config::STANDBY_RIGHT_HOTKEY),
+        deck_core::shortcuts::single(&deck.store.settings, "standby_back_hotkey", deck_core::config::STANDBY_BACK_HOTKEY),
+    ];
+    let standby_ctl = standby::StandbyCtl::new(&paths.app_dir, true, english);
     let watch_dir = paths.app_dir.clone();
     let state = Arc::new(AppState {
         deck: Mutex::new(deck),
@@ -184,7 +263,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         restarting: AtomicBool::new(false),
         ticket_slot: Mutex::new(None),
         desktop: desktop.clone(),
-        glow: glow.clone(),
+        standby: Mutex::new(standby_ctl),
     });
 
     let core_handler: extension::InvokeHandler = Box::new(tauri::generate_handler![
@@ -209,15 +288,26 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         commands::focus_block,
         commands::get_ticket,
         commands::submit_ticket,
-        commands::get_glow,
-        commands::set_glow,
-        commands::open_glow,
         commands::open_keys,
         commands::show_block_menu,
         commands::panel_hold,
         commands::panel_drag,
-        orphans::kill_orphan,
-        orphans::kill_all_orphans,
+        commands::get_standby,
+        commands::standby_grab,
+        account_commands::set_default_account,
+        account_commands::set_agent_account,
+        account_commands::move_agent_now,
+        account_commands::add_account,
+        account_commands::sign_in_account,
+        account_commands::rename_account,
+        account_commands::remove_account,
+        account_list::account_list_toggle,
+        account_list::account_list_size,
+        account_list::account_list_ready,
+        account_list::account_list_close,
+        costs::get_costs,
+        costs::get_costs_popup,
+        costs::close_costs_popup,
         ui_watch::ui_pong,
     ]);
     let ext_handlers = ext.handlers();
@@ -256,13 +346,23 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
                 ui_windows::present(handle, ui_windows::SETTINGS);
             }
             dock::start(handle);
+            costs::start(handle);
             poll::start(handle);
             hotkey::start(handle, combo);
             hotkey::start_front(handle, front_combos);
-            hotkey::start_glow(handle, glow_combo);
             hotkey::start_new_agent(handle, new_agent_combo);
             hotkey::start_fullscreen(handle, fullscreen_combo);
-            focus_frame::start(glow, desktop, host_map, frame_hold, Some(agent_group), frame_season, group_shadow);
+            hotkey::start_reopen_closed(handle, reopen_combo, host_map.clone());
+            hotkey::listen(handle, costs_combo, "Kostentaste", cost_window::toggle);
+            autoscroll::start(desktop.clone(), host_map.clone(), middle_scroll);
+            standby::start(handle);
+            standby_live::start(handle);
+            restore::watch_session_end(handle);
+            let [left, right, back] = standby_keys;
+            hotkey::listen(handle, left, "Ablage-links-Taste", |app| standby_park::park_front(app, deck_core::standby::Side::Left));
+            hotkey::listen(handle, right, "Ablage-rechts-Taste", |app| standby_park::park_front(app, deck_core::standby::Side::Right));
+            hotkey::listen(handle, back, "Ablage-zurück-Taste", standby_return::back_latest);
+            agent_windows::start(desktop, host_map, Some(agent_group));
             ui_watch::start(handle, watch_dir);
             for e in setup_ext.iter() {
                 if let Err(why) = e.setup(handle) {

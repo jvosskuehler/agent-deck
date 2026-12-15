@@ -84,9 +84,8 @@ fn print(r: &Report) {
 /// `claude.exe` als Symbol des Terminal-Profils: auf dem PATH, sonst dort, wo der
 /// Installer von Claude Code es ablegt. Ein npm-`claude.cmd` taugt nicht als Symbol.
 fn claude_icon() -> Option<String> {
-    let local = deck_core::paths::home_dir().join(".local").join("bin").join("claude.exe");
     deck_win::which::which("claude.exe")
-        .or_else(|| local.is_file().then_some(local))
+        .or_else(|| deck_win::which::claude_beside(&deck_core::paths::home_dir()))
         .map(|p| p.to_string_lossy().into_owned())
 }
 

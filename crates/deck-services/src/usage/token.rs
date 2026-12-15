@@ -201,6 +201,12 @@ impl TokenFiles {
             cli_account: Box::new(move || super::account::read_cli_account_at(&account)),
         }
     }
+
+    /// Ein weiteres Konto des Decks (`per_account.rs`): nur die Dateien in seinem Ordner.
+    /// Claude Desktop bleibt draußen, dessen Token gehört zum Hauptkonto.
+    pub fn account_in(credentials: PathBuf, account: PathBuf) -> TokenFiles {
+        TokenFiles { desktop: Box::new(|| Ok(Vec::new())), ..TokenFiles::system_in(credentials, account) }
+    }
 }
 
 /// Was zuletzt gelesen wurde. `sig` ist `None`, solange noch nie gelesen wurde
@@ -266,6 +272,15 @@ impl TokenSource for DiskTokens {
         let cli_acc = cli.first().and_then(|t| account_of(t).or_else(|| (self.files.cli_account)()));
         let (tokens, account) = select_tokens(&cli, cli_acc.as_deref(), &desk, &account_of);
         if tokens.is_empty() {
+            // Abgelaufen oder abgewiesen: nie wieder schicken. Sonst ginge es beim nächsten
+            // Abruf erneut hinaus, und der Endpoint antwortet darauf mit 429 und einer
+            // Stunde Sperre (Reserve-Konto, 02.12.2026).
+            held.tokens.clear();
+            // Wem die Datei gehört, steht auch ohne gültiges Token fest. Ohne Konto verwürfe
+            // der Poller den letzten Wert als fremd, etwa nach einem Neustart des Decks.
+            if let Some(acc) = (self.files.cli_account)() {
+                held.account = Some(acc);
+            }
             return Err(if errors.is_empty() { "kein Token gefunden".into() } else { errors.join("; ") });
         }
         *held = Held { tokens: tokens.clone(), sig: Some(sig), account };

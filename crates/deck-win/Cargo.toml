@@ -12,6 +12,11 @@ authors.workspace = true
 name = "deck-console"
 path = "src/bin/deck-console.rs"
 
+# Handprobe für die Vorschaubilder (src/thumbs.rs) in der Test-VM; wird nicht ausgeliefert.
+[[bin]]
+name = "thumb-demo"
+path = "src/bin/thumb-demo.rs"
+
 [dependencies]
 thiserror = "2.0.21"
 windows = { version = "0.62.2", features = [

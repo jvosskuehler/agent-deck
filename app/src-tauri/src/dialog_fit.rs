@@ -114,7 +114,7 @@ fn apply(w: &WebviewWindow) -> tauri::Result<()> {
         with(w.label(), |f| f.placed = Some(to));
         let (ow, oh) = (want_w + chrome_x, want + chrome);
         let hwnd = w.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-        crate::native::move_to(hwnd, Area { left: to.0, top: to.1, right: to.0 + ow as i32, bottom: to.1 + oh as i32 });
+        crate::native::move_in_place(hwnd, Area { left: to.0, top: to.1, right: to.0 + ow as i32, bottom: to.1 + oh as i32 });
         return Ok(());
     }
     if needs_resize((inner.width, inner.height), (want_w, want)) {

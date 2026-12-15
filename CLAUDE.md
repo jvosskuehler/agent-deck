@@ -26,23 +26,24 @@ und zwar in einer Windows-VM auf dem Titan (`titan vm`), nie auf Jorrits Laptop.
 crates/deck-core/       Fachkern: Zustände, Konfiguration, Reihenfolge, WT-Rechnung, Ticket/PR,
                         Usage, Anzeigemodell (view.rs). Kein Win32, kein Tauri, voll getestet.
 crates/deck-win/        Win32: Fenster, Monitore, DPI, Prozesse, Tasten an Konsolen,
-                        Fokus-Rahmen (GPU), globale Tastenkürzel.
+                        Vorhang, Vorschaubilder, globale Tastenkürzel.
 crates/deck-hooks/      Claude-Code-Hooks: deck-report, deck-statusline.
 crates/deck-services/   Hintergrunddienste: Usage-Poller, Zusammenfassung, Hell/Dunkel,
-                        deck-setup. Wirkung nach außen hinter Traits.
+                        Prozesse geschlossener Chats, worktree-Aufräumen, Tokenkosten,
+                        Selbst-Update, deck-setup. Wirkung nach außen hinter Traits.
 app/src-tauri/          Die App: Fenster, Andocken, WT-Host, Poll-Schleife, Befehle,
                         Erweiterungsschnittstelle (extension.rs).
 app/src/                React-Oberfläche. app/src/bindings/ ist aus Rust erzeugt, nie von Hand.
 ```
 
-Dieses Repo ist die schlanke Ausgabe fürs Team. Persönliche Teile (Info-Fenster,
-PR-Automatik, Diktiermikrofon, Store-Update, worktree-Aufräumen, Jira-Kürzel) liegen in
-einer eigenen Ausgabe, die eine eigene Binärdatei gegen `agent_deck_lib::run_with` baut
+Dieses Repo ist die schlanke Ausgabe fürs Team. Persönliche Teile (PR-Automatik,
+Reviews, Testserver, Diktiermikrofon, Store-Update, Jira-Kürzel) liegen in einer eigenen
+Ausgabe, die eine eigene Binärdatei gegen `agent_deck_lib::run_with` baut
 und über `extension.rs` bzw. `app/src/extensions.ts` anbaut (`docs/IPC.md`,
 „Erweiterungen“). Hier kommt davon nichts hinein, auch kein Schalter:
 `crates/deck-core/tests/lean_edition.rs` sucht im Quellbaum nach Spuren.
 
-Abhängigkeiten zeigen nur nach unten: `app` → `deck-services` → `deck-win` → `deck-core`;
+Abhängigkeiten zeigen nur nach unten: `app` → `deck-services` → `deck-win`, `deck-core`;
 `deck-hooks` → `deck-core`; `deck-core` → nichts aus dem Projekt. **Rechnen gehört nach
 `deck-core` und wird dort getestet; Zeichnen gehört nach `app/src` und wird angeschaut.**
 
@@ -81,9 +82,12 @@ Einzelheiten in `docs/DATEIEN.md`.
 4. **Der Slot eines Agenten kommt nur aus `AGENT_SLOT`** (gesetzt von `wt_agent.ps1`, bei
    Agenten in WSL von `deck-wsl.exe` über `WSLENV`). Ohne ihn meldet kein Hook etwas: eine
    selbst gestartete Session gehört nicht zum Deck.
-5. **Ein Worktree mit nicht committeter Arbeit wird nie automatisch gelöscht.** Diese
-   Ausgabe löscht gar keinen; ein frei gewordener Slot meldet sich nur bei Erweiterungen
-   (`on_slot_released`), und wer dort aufräumt, hält sich daran.
+5. **Ein Worktree mit nicht committeter Arbeit wird nie automatisch gelöscht.** Das Deck
+   räumt nur worktrees ab, die ein Agent auf „Ticket zuweisen“ hin angelegt und gemeldet
+   hat (`<slot>.worktree`), erst wenn sein Slot frei ist, kein Agent darin arbeitet, der
+   Branch hochgeladen war und sein Inhalt im Standardbranch steckt, und nur mit
+   `git worktree remove` ohne `--force` (`deck_core::worktree_cleanup`). Den Branch lässt
+   es stehen. Erweiterungen, die über `on_slot_released` aufräumen, halten sich ebenso daran.
 
 ## Agenten in WSL
 
@@ -114,28 +118,32 @@ Einzelheiten: `docs/BETRIEB.md` („Agenten in WSL“), `docs/DATEIEN.md`.
 - **Der „gesehen“-Merker hält über den Poll hinaus** (in der Datei steht weiter `done`).
 - **Ein Deck, das lebt, aber nichts zeigt, blockiert jeden Neustart.** Dagegen `ui_watch`
   und `instance_guard`; nicht entfernen (`docs/BETRIEB.md`).
+- **Der Ordner eines weiteren Claude-Kontos besteht aus Verknüpfungen in `~/.claude`.**
+  Nie rekursiv löschen (`remove_dir_all`, `Remove-Item -Recurse`): das leerte den Ordner
+  des Hauptkontos. Entfernt wird nur über `deck_services::account_dirs::remove_in`, das
+  jede Junction selbst wegnimmt (`docs/DATEIEN.md`, „Konten“).
 - **Ein Store-Update von PowerShell beendet jeden Agenten.** Diese Ausgabe zieht
   PowerShell und Windows Terminal nicht selbst nach; stirbt die Shell eines Agenten, setzt
   `crash_resume` die Session fort (`docs/BETRIEB.md`).
-- **Ein Overlay, das bei jedem Wechsel umzieht, zuckt.** Fensterlage und Swapchain-Bild
-  kommen nicht im selben DWM-Bild an. Der Fokus-Rahmen ist darum eine feste Bühne über dem
-  ganzen Monitor, nur der Inhalt bewegt sich (`frame_gpu_overlay`).
 - **Fenster umlegen, das man nicht sehen soll: unter den Vorhang.** Öffnen und Schließen
   der Agenten und jedes Umlegen mit neuer Kachelgröße laufen unter einem Standbild
   (`Desktop::curtain`, `veil`). Umsortieren gleich großer Kacheln nicht: das sind nur
-  Orte, die Fenster springen im selben Bild, ein Vorhang kostete nur Zeit. Vor
-  dem Lüften `FrameHold` lösen und warten, bis Ringe und Schatten nachgezogen haben
-  (`group_shadow::catch_up`), sonst stehen die Statusringe noch an alten Plätzen. Auch das
+  Orte, die Fenster springen im selben Bild, ein Vorhang kostete nur Zeit. Auch das
   Nachlegen nach einem Wechsel (`settle_due`) und nach neuer Auflösung geht darunter.
 - **Ob ein Ablauf ruhig ist, wird gemessen, nicht geschätzt:** `tools/probe` (Test-VM,
   Ereignisprotokoll und Video, Kennzahlen je Ablauf). Vor und nach jeder Änderung an
-  Kacheln, Vorhang, Ringen oder Glow laufen lassen.
+  Kacheln oder Vorhang laufen lassen.
+- **Ein Auftrag des Arbeiter-Threads entscheidet erst beim Laufen, wen er kachelt**
+  (`arrange::tile_set`, `arrange::order_now`). Er wartet gern Sekunden hinter einem
+  Öffnen; mit der Liste vom Einreihen legte er den Block ohne die eben aufgegangenen
+  Fenster um. Mehrere neue Agenten öffnen unter einem Vorhang (`wt_open.rs`).
 - **Reihenfolge beim Nachkacheln nur über `arrange::keep_order`.** `Vec::dedup` entfernt
   nur benachbarte Doppelte; so lagen nach dem Schließen die übrigen Fenster als 2 × 2 in
   der unteren Hälfte.
-- **Ein stiller Glow wird nicht neu gezeichnet** (`frame_still`): 60 Bilder je Sekunde
-  für ein unverändertes Bild kosteten in der VM drei Kerne. Wer dem Shader etwas
-  Zeitabhängiges gibt, muss es in `Still::animated` eintragen.
+- **Ein weggelegtes Fenster (Standby-Ablage) ist mit `SW_HIDE` versteckt, und von einem
+  versteckten Fenster zeigt die DWM kein Live-Bild.** Vorschau und Ziehen zeigen es darum
+  so lange außerhalb aller Monitore (`standby_peek::offscreen`). Ein Slot in
+  `standby.json` wird nie gekachelt, auch nicht, solange sein Fenster zu sehen ist.
 
 ## Konventionen
 

@@ -9,10 +9,11 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
 
-use crate::paths::{load_json, save_json, state_path};
+use crate::paths::{load_json, progress_path, save_json, state_path};
 use crate::text::{first_line, take_chars};
 
 /// Ein Slot-Zustand, wie der report-Hook ihn schreibt.
@@ -36,9 +37,11 @@ pub fn write_state(dir: &Path, slot: &str, status: &str, now: f64) -> std::io::R
 /// Zustandsdatei eines Slots entfernen (beim Schließen eines Agenten). Sonst erbt ein
 /// später wiederverwendeter Slot-Name (das Deck vergibt `<Fenster><max+1>`, recycelt
 /// also den Namen des geschlossenen höchsten Agenten) Status und Modus der alten Datei.
-/// Fehlt sie schon: still ok.
+/// Fehlt sie schon: still ok. Der angesagte Fortschritt (`<slot>.progress`) geht mit: er
+/// gehört zur Arbeit des alten Agenten.
 pub fn clear_state(dir: &Path, slot: &str) {
     let _ = fs::remove_file(state_path(dir, slot));
+    let _ = fs::remove_file(progress_path(dir, slot));
 }
 
 /// Dateinamen im Ordner; fehlt er, gibt es noch keine Meldungen.
@@ -52,19 +55,74 @@ fn file_names(dir: &Path) -> Vec<String> {
     names
 }
 
+const LIVE_SUFFIX: &str = ".live.json";
+const STATE_SUFFIX: &str = ".json";
+const TICKET_SUFFIX: &str = ".ticket";
+const WORKTREE_SUFFIX: &str = ".worktree";
+const TICKET_MAX: usize = 60;
+const WORKTREE_MAX: usize = 4096;
+
+/// Was eine Datei des Zustandsordners meldet.
+#[derive(Clone, Debug, PartialEq)]
+enum Entry {
+    State(SlotState),
+    Live(SlotState),
+    Ticket(String),
+    Worktree(String),
+}
+
+type Parse = fn(&Path) -> Option<Entry>;
+
+/// Welche Art Meldung der Dateiname verspricht. `.live.json` vor `.json`: sonst zählte
+/// die Live-Datei als Zustand.
+fn entry_kind(name: &str) -> Option<Parse> {
+    if name.ends_with(LIVE_SUFFIX) {
+        Some(|p| object(p).map(Entry::Live))
+    } else if name.ends_with(STATE_SUFFIX) {
+        Some(|p| object(p).map(Entry::State))
+    } else if name.ends_with(TICKET_SUFFIX) {
+        Some(|p| marker(p, TICKET_MAX).map(Entry::Ticket))
+    } else if name.ends_with(WORKTREE_SUFFIX) {
+        Some(|p| marker(p, WORKTREE_MAX).map(Entry::Worktree))
+    } else {
+        None
+    }
+}
+
+/// Halb geschriebene oder kaputte Dateien zählen nicht.
+fn object(path: &Path) -> Option<SlotState> {
+    match load_json(path) {
+        Some(Value::Object(d)) => Some(d),
+        _ => None,
+    }
+}
+
+/// Erste Zeile einer Klartext-Datei, auf `max` Zeichen gekürzt; leer zählt nicht.
+fn marker(path: &Path, max: usize) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    // Python liest strikt UTF-8; eine Datei, die das nicht ist, zählt nicht.
+    let text = String::from_utf8(bytes).ok()?.replace("\r\n", "\n");
+    let val = text.trim();
+    (!val.is_empty()).then(|| take_chars(first_line(val), max).to_string())
+}
+
+/// Der Slot, zu dem ein Zustand gehört: das Feld `slot`, sonst der Dateiname.
+fn state_key(name: &str, d: &SlotState) -> String {
+    match d.get("slot").and_then(Value::as_str) {
+        Some(s) => s.to_string(),
+        None => name[..name.len() - STATE_SUFFIX.len()].to_string(),
+    }
+}
+
 /// `{slot: zustand}` aus allen `<slot>.json`; `.live.json` zählt nicht. Halb geschriebene oder kaputte Dateien werden übersprungen.
 pub fn read_all(dir: &Path) -> HashMap<String, SlotState> {
     let mut out = HashMap::new();
     for name in file_names(dir) {
-        if !name.ends_with(".json") || name.ends_with(".live.json") {
+        if !name.ends_with(STATE_SUFFIX) || name.ends_with(LIVE_SUFFIX) {
             continue;
         }
-        if let Some(Value::Object(d)) = load_json(&dir.join(&name)) {
-            let key = match d.get("slot").and_then(Value::as_str) {
-                Some(s) => s.to_string(),
-                None => name[..name.len() - 5].to_string(),
-            };
-            out.insert(key, d);
+        if let Some(d) = object(&dir.join(&name)) {
+            out.insert(state_key(&name, &d), d);
         }
     }
     out
@@ -72,11 +130,10 @@ pub fn read_all(dir: &Path) -> HashMap<String, SlotState> {
 
 /// Live-Werte der statusLine aus `<slot>.live.json`: `{slot: werte}`.
 pub fn read_live(dir: &Path) -> HashMap<String, SlotState> {
-    const SUFFIX: &str = ".live.json";
     let mut out = HashMap::new();
     for name in file_names(dir) {
-        if let Some(slot) = name.strip_suffix(SUFFIX)
-            && let Some(Value::Object(d)) = load_json(&dir.join(&name))
+        if let Some(slot) = name.strip_suffix(LIVE_SUFFIX)
+            && let Some(d) = object(&dir.join(&name))
         {
             out.insert(slot.to_string(), d);
         }
@@ -84,32 +141,127 @@ pub fn read_live(dir: &Path) -> HashMap<String, SlotState> {
     out
 }
 
+/// Die Zustandsdatei mit Modell und Effort, wie der Agent gerade läuft: aus der statusLine
+/// (`model_id`, `effort`), die jede Änderung per `/model` und `/effort` sofort zeigt. Die
+/// Hooks melden den Effort nicht bei jedem Ereignis, ihr Wert ist darum oft veraltet.
+pub fn with_running_flags(state: Option<&SlotState>, live: Option<&SlotState>) -> Option<SlotState> {
+    let live_text = |k: &str| live.and_then(|l| l.get(k)).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    let (model, effort) = (live_text("model_id"), live_text("effort"));
+    if state.is_none() && model.is_none() && effort.is_none() {
+        return None;
+    }
+    let mut out = state.cloned().unwrap_or_default();
+    if let Some(m) = model {
+        out.insert("model".into(), m.into());
+    }
+    if let Some(e) = effort {
+        out.insert("effort".into(), e.into());
+    }
+    Some(out)
+}
+
 /// Erste Zeile jeder `<slot><suffix>`-Datei (Klartext), auf `max` Zeichen gekürzt.
 fn read_markers(dir: &Path, suffix: &str, max: usize) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for name in file_names(dir) {
         let Some(slot) = name.strip_suffix(suffix) else { continue };
-        let Ok(bytes) = fs::read(dir.join(&name)) else { continue };
-        // Python liest strikt UTF-8; eine Datei, die das nicht ist, zählt nicht.
-        let Ok(text) = String::from_utf8(bytes) else { continue };
-        let text = text.replace("\r\n", "\n");
-        let val = text.trim();
-        if val.is_empty() {
-            continue;
+        if let Some(val) = marker(&dir.join(&name), max) {
+            out.insert(slot.to_string(), val);
         }
-        out.insert(slot.to_string(), take_chars(first_line(val), max).to_string());
     }
     out
+}
+
+/// Alles, was der Poll-Takt aus dem Zustandsordner braucht.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StateFiles {
+    /// Wie [`read_all`].
+    pub states: HashMap<String, SlotState>,
+    /// Wie [`read_live`].
+    pub live: HashMap<String, SlotState>,
+    /// Wie [`read_found_tickets`].
+    pub tickets: HashMap<String, String>,
+    /// Wie [`read_found_worktrees`].
+    pub worktrees: HashMap<String, String>,
+}
+
+/// Größe und Änderungszeit aus dem Ordnereintrag: gleich geblieben heißt dieselbe Datei.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: SystemTime,
+}
+
+/// Eine eben geänderte Datei wird jeden Takt neu gelesen: zwei Meldungen gleicher Länge im
+/// selben Uhrtakt tragen denselben Stempel, und eine halb geschriebene ist gleich fertig.
+const SETTLE: Duration = Duration::from_secs(2);
+
+/// Der Zustandsordner für den Poll-Takt: geöffnet werden nur Dateien, deren Ordnereintrag
+/// sich seit dem letzten Blick geändert hat. Im Ordner bleiben die Dateien längst
+/// geschlossener Agenten liegen; sie jeden Takt neu zu lesen kostete mehr als alles
+/// andere im Takt.
+#[derive(Debug, Default)]
+pub struct StateFolder {
+    seen: HashMap<String, (Stamp, Option<Entry>)>,
+}
+
+impl StateFolder {
+    /// Einmal hinschauen. Liefert dasselbe wie die vier `read_*`-Funktionen zusammen.
+    pub fn read(&mut self, dir: &Path) -> StateFiles {
+        let mut listing: Vec<(String, Option<Stamp>, Parse)> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                let parse = entry_kind(&name)?;
+                let stamp = e.metadata().ok().and_then(|m| Some(Stamp { len: m.len(), modified: m.modified().ok()? }));
+                Some((name, stamp, parse))
+            })
+            .collect();
+        listing.sort_by(|a, b| a.0.cmp(&b.0));
+        let now = SystemTime::now();
+        let mut seen = HashMap::with_capacity(listing.len());
+        let mut out = StateFiles::default();
+        for (name, stamp, parse) in listing {
+            let entry = match (stamp, self.seen.remove(&name)) {
+                (Some(s), Some((old, entry))) if s == old => entry,
+                _ => parse(&dir.join(&name)),
+            };
+            if let Some(s) = stamp
+                && now.duration_since(s.modified).is_ok_and(|age| age > SETTLE)
+            {
+                seen.insert(name.clone(), (s, entry.clone()));
+            }
+            match entry {
+                Some(Entry::State(d)) => {
+                    out.states.insert(state_key(&name, &d), d);
+                }
+                Some(Entry::Live(d)) => {
+                    out.live.insert(name[..name.len() - LIVE_SUFFIX.len()].to_string(), d);
+                }
+                Some(Entry::Ticket(t)) => {
+                    out.tickets.insert(name[..name.len() - TICKET_SUFFIX.len()].to_string(), t);
+                }
+                Some(Entry::Worktree(w)) => {
+                    out.worktrees.insert(name[..name.len() - WORKTREE_SUFFIX.len()].to_string(), w);
+                }
+                None => {}
+            }
+        }
+        self.seen = seen;
+        out
+    }
 }
 
 /// Vom Agenten gemeldete Ticket-IDs aus `<slot>.ticket` (erste Zeile, höchstens 60
 /// Zeichen; die Karte kürzt zusätzlich).
 pub fn read_found_tickets(dir: &Path) -> HashMap<String, String> {
-    read_markers(dir, ".ticket", 60)
+    read_markers(dir, TICKET_SUFFIX, TICKET_MAX)
 }
 
 /// Gemeldete worktree-Pfade aus `<slot>.worktree` (erste Zeile, höchstens 4096 Zeichen;
 /// Pfade dürfen Leerzeichen enthalten).
 pub fn read_found_worktrees(dir: &Path) -> HashMap<String, String> {
-    read_markers(dir, ".worktree", 4096)
+    read_markers(dir, WORKTREE_SUFFIX, WORKTREE_MAX)
 }

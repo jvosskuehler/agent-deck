@@ -7,7 +7,7 @@
 //! wie gesendet wird: derselbe Weg wie `/model` aus dem Kontextmenü, über die
 //! Konsoleneingabe des Windows-Terminal-Fensters.
 
-use deck_core::auto_compact::{due, enabled};
+use deck_core::auto_compact::due;
 use deck_core::prompt_cache::user_busy;
 use deck_core::wt::slot_from_title;
 
@@ -21,9 +21,6 @@ impl Deck {
     /// Die angezeigten Agenten kompaktieren, bei denen es soweit ist. Gibt die Slots
     /// zurück, an die `/compact` ging.
     pub fn auto_compact(&mut self, now: f64) -> Vec<String> {
-        if !enabled(&self.store.settings) {
-            return Vec::new();
-        }
         let slots = self.shown_slots.clone();
         slots.into_iter().filter(|slot| self.compact_one(slot, now)).collect()
     }

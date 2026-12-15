@@ -4,8 +4,8 @@
 //! - `~/.claude/settings.json` für die Vorgaben neuer Agenten (Modus, Effort, Sprache);
 //!   die Sprache steuert zugleich die Oberfläche des Decks.
 //! - `deck_settings.json` für alles Deck-Eigene: Modell (dort mit `[1m]`, als
-//!   `--model` mitgegeben; leer = ohne), Andockkante, Repos-Ordner und die Schalter
-//!   (`deck_core::deck_settings`). Der Repos-Ordner war vom 09.11. bis 17.11.2026 bewusst
+//!   `--model` mitgegeben; leer = ohne), Andockkante und Repos-Ordner
+//!   (`deck_core::deck_settings`). Ein- und Ausschalter gibt es im Fenster nicht. Der Repos-Ordner war vom 09.11. bis 17.11.2026 bewusst
 //!   nicht im Fenster; seit Kolleginnen und Kollegen das Deck installieren, gehört er
 //!   wieder hinein (docs/DESIGN.md).
 //!
@@ -13,9 +13,8 @@
 //! Abschnitte stehen in `SettingsView::extras`.
 
 use deck_core::appearance::{self, Appearance};
-use deck_core::auto_compact;
 use deck_core::claude::settings::{WriteValues, effort_label, effort_spec, read_values, write_values};
-use deck_core::deck_settings::{self as ds, Switch};
+use deck_core::deck_settings as ds;
 use deck_core::dock::Edge;
 use deck_core::i18n::Lang;
 use deck_core::view::SettingsView;
@@ -44,31 +43,28 @@ impl Deck {
         let s = &self.store.settings;
         let repos = ds::repos_root(s);
         let local = ds::repos_root_local(s);
-        // Ohne Vorgabe in settings.json startet claude im Standardmodus; nur der Schalter
-        // `auto_permission_mode` treibt neue Agenten danach in Auto.
-        let unset = if ds::on(s, Switch::AutoPermissionMode) { "auto" } else { "default" };
-        let mode = cur.mode.as_ref().and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or(unset).to_string();
+        // Ohne Vorgabe in settings.json startet claude im Standardmodus.
+        let mode = cur.mode.as_ref().and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("default").to_string();
         let effort = effort_label(cur.effort.as_ref().and_then(Value::as_str), cur.ultracode).to_string();
         let mut shortcuts = deck_core::shortcuts::rows(s, self.lang);
         // Kürzel einer Erweiterung vor Alt+V, das immer zuletzt steht (Claude Code selbst).
         shortcuts.splice(shortcuts.len().saturating_sub(1)..shortcuts.len().saturating_sub(1), self.ext.shortcuts(s, self.lang));
-        let place = crate::appearance::sun_place(self);
         SettingsView {
             model,
             mode,
             effort,
             language: Lang::normalize(cur.language.as_ref()).setting_value().to_string(),
             dock_edge: self.dock_edge().as_str().to_string(),
-            auto_compact: auto_compact::enabled(s),
             repos_root: repos.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
             repos_state: ds::repos_state(local.as_deref()),
             agent_env: if ds::text(s, ds::AGENT_ENV) == "wsl" { "wsl".into() } else { "windows".into() },
             wsl_distro: ds::text(s, ds::WSL_DISTRO),
             wsl_distros: self.wsl_distros(),
-            auto_permission_mode: ds::on(s, Switch::AutoPermissionMode),
             shortcuts,
             appearance: Appearance::from_settings(s).as_str().to_string(),
-            sun_place_name: self.lang.l(place.de, place.en).to_string(),
+            accounts: self.account_views(),
+            auto_update: deck_core::update::enabled(s),
+            version: env!("CARGO_PKG_VERSION").to_string(),
             extras: self.ext.iter().filter_map(|e| e.settings_section(self)).collect(),
         }
     }
@@ -87,7 +83,6 @@ impl Deck {
     /// Eine Einstellung sofort speichern. `key` ist der Feldname aus `SettingsView`.
     pub fn set_setting(&mut self, key: &str, value: &Value) -> Result<Effect, String> {
         let text = || value.as_str().map(str::trim).map(String::from).ok_or_else(|| format!("{key}: Text erwartet"));
-        let flag = || value.as_bool().ok_or_else(|| format!("{key}: true/false erwartet"));
         let path = self.paths.claude_settings.clone();
         let claude = move |v: WriteValues| write_values(&v, &path).map(|_| ()).map_err(|e| e.to_string());
         let effect = match key {
@@ -136,7 +131,6 @@ impl Deck {
                 self.store.save_settings();
                 Effect::None
             }
-            "autoPermissionMode" => self.put_switch(Switch::AutoPermissionMode, flag()?),
             "mode" => {
                 claude(WriteValues { mode: Some(&text()?), ..Default::default() })?;
                 Effect::None
@@ -160,13 +154,16 @@ impl Deck {
                 self.wt.set_color_scheme(a.wt_scheme());
                 Effect::Appearance
             }
+            "autoUpdate" => {
+                let on = value.as_bool().ok_or_else(|| format!("{key}: true oder false"))?;
+                self.put(deck_core::update::SETTING, on.into());
+                Effect::None
+            }
             "dockEdge" => {
                 let edge = Edge::parse(Some(&text()?));
                 self.put("dock_edge", edge.as_str().into());
                 Effect::Edge(edge)
             }
-            // Wirkt sofort: `Deck::auto_compact` liest den Schalter in jedem Takt.
-            "autoCompact" => self.put_switch(Switch::AutoCompact, flag()?),
             other => {
                 // Nicht vom Kern: vielleicht von einer Erweiterung.
                 for e in self.ext.clone().iter() {
@@ -194,11 +191,5 @@ impl Deck {
         } else {
             self.put(key, v.into());
         }
-    }
-
-    /// Schalter ausdrücklich setzen; wer ihn braucht, fragt ihn bei jeder Gelegenheit selbst.
-    fn put_switch(&mut self, s: Switch, on: bool) -> Effect {
-        self.put(s.key(), on.into());
-        Effect::None
     }
 }

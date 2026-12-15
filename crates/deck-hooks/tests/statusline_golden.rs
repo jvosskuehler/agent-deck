@@ -22,6 +22,7 @@ fn env_in(dir: &Path, slot: Option<&str>) -> HookEnv {
         cwd: None,
         now: NOW,
         wsl: None,
+        account: None,
     }
 }
 
@@ -123,6 +124,28 @@ fn a_full_stdin_gives_the_golden_lines_in_both_languages() {
 }
 
 #[test]
+fn with_several_accounts_the_second_line_ends_with_the_agents_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = env_in(dir.path(), Some("A1"));
+    std::fs::create_dir_all(&env.state_dir).unwrap();
+    env.account = Some("Privat".into());
+    assert_eq!(
+        run_with(&env, &full()),
+        "\x1b[1mA1 · PR #12 \x1b[33mÄnderungen gewünscht\x1b[39m · Statuszeile für Wörter\x1b[0m\n\
+         Opus 5.5  ·  effort xhigh  ·  ctx 42%  ·  cache 29 min  ·  Privat"
+    );
+    // Der Name kommt aus der Umgebung: Steuerzeichen fallen weg, mehr als acht Zeichen auch.
+    env.account = Some("\x1b[31mZuhäuser und mehr".into());
+    assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  [31mZuhä"), "{:?}", run_with(&env, &full()));
+    env.account = Some(" \x07 ".into());
+    assert!(run_with(&env, &full()).ends_with("cache 29 min"));
+    // Ohne Slot gibt es nur die eine Zeile; der Name steht auch dort am Ende.
+    let mut bare = env_in(dir.path(), None);
+    bare.account = Some("Arbeit".into());
+    assert_eq!(run_with(&bare, &json!({"model": "sonnet"})), "sonnet  ·  Arbeit");
+}
+
+#[test]
 fn a_full_stdin_gives_the_golden_live_file() {
     // Die App und `auto_compact` lesen diese Datei: Feldnamen, Reihenfolge und Zahlentypen.
     let dir = tempfile::tempdir().unwrap();
@@ -132,14 +155,14 @@ fn a_full_stdin_gives_the_golden_live_file() {
     let live: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(
         live,
-        json!({"model": "Opus 5.5", "effort": "xhigh", "ctx_pct": 41.6, "ctx_tokens": 416_203, "msg_tokens": 815,
+        json!({"model": "Opus 5.5", "model_id": "claude-opus-5-5", "effort": "xhigh", "ctx_pct": 41.6, "ctx_tokens": 416_203, "msg_tokens": 815,
             "cost_usd": 12.3456, "session_name": "Statuszeile für Wörter", "cache_until": 1_794_181_800.0, "cache_ttl": 3600,
             "pr": {"number": 12, "url": "https://x/pull/12", "review_state": "changes_requested"},
             "cwd": "C:\\x\\wt\\4116-ui", "ts": NOW})
     );
     assert_eq!(
         live.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["model", "effort", "ctx_pct", "ctx_tokens", "msg_tokens", "cost_usd", "session_name", "cache_until", "cache_ttl", "pr", "cwd", "ts"]
+        ["model", "model_id", "effort", "ctx_pct", "ctx_tokens", "msg_tokens", "cost_usd", "session_name", "cache_until", "cache_ttl", "pr", "cwd", "ts"]
     );
     assert!(live["ctx_tokens"].is_u64() && live["msg_tokens"].is_u64() && live["cache_ttl"].is_u64(), "Tokens bleiben ganz");
     assert!(live["ts"].is_f64() && live["cache_until"].is_f64(), "Zeiten bleiben Float");

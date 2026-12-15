@@ -26,7 +26,7 @@
   padding: 0 8px;
   margin-left: -8px;
   border-radius: 8px;
-  transition: background-color 150ms ease;
+  transition: background-color var(--motion-quick) ease;
 }
 
 .bar-usage:hover {
@@ -75,8 +75,8 @@
   border-radius: 8px;
   color: var(--dim);
   transition:
-    background-color 150ms ease,
-    color 150ms ease;
+    background-color var(--motion-quick) ease,
+    color var(--motion-quick) ease;
 }
 
 .bar-gear:hover {

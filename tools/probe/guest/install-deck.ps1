@@ -8,6 +8,8 @@ Get-Process agent-deck, deck-watchdog -ErrorAction SilentlyContinue | Stop-Proce
 if ($Fresh) {
     Get-Process WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 1
+    # Konto-Ordner bestehen aus Verknüpfungen in Claudes Ordner: erst sie, dann der Rest.
+    Get-ChildItem (Join-Path $data 'accounts\*') -Force -ErrorAction SilentlyContinue | Where-Object LinkType | ForEach-Object { $_.Delete() }
     Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force $data | Out-Null
     $glow = '{"light":{"kind":"weichlicht","animation":"still","color":"#FF4B00","outer":"#FF3300","intensity":1.05,"width":0.7,"speed":1.0},"dark":{"kind":"weichlicht","animation":"still","color":"#796200","outer":"#B76400","intensity":0.75,"width":0.95,"speed":1.0}}'

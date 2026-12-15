@@ -44,6 +44,11 @@ impl Worker {
         Worker { tx: None }
     }
 
+    /// Ein zweiter Arbeiter derselben Art: eigener Thread, in Tests ebenfalls sofort.
+    pub fn beside(&self, name: &str) -> Worker {
+        if self.tx.is_some() { Worker::spawn(name) } else { Worker::inline() }
+    }
+
     pub fn run(&self, job: impl FnOnce() + Send + 'static) {
         match &self.tx {
             Some(tx) => {

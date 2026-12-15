@@ -1,55 +1,70 @@
-// Bausteine des Einstellungsfensters: Segmente, Schalterzeilen (An/Aus als kleine
-// Segmente), Textfelder, eine Auswahlliste und die Ordnerzeile mit „Ändern…“.
+// Bausteine des Einstellungsfensters: jede Einstellung ist eine Zeile, der Name links,
+// die Bedienung rechts (Segmente, Textfeld, Auswahlliste oder Ordner mit „Ändern…“).
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Option } from "../../logic/settingsOptions";
 
-interface SegmentedProps {
+interface RowProps {
+  label: string;
+  /** Kleine Zeile unter der Bedienung: was die Wahl bewirkt. */
+  hint?: string;
+  /** Id des Felds, zu dem der Name gehört (Textfeld, Auswahlliste). */
+  htmlFor?: string;
+  /** Hervorheben: hier fehlt etwas. */
+  alert?: boolean;
+  children: ReactNode;
+}
+
+export function Row({ label, hint, htmlFor, alert, children }: RowProps) {
+  return (
+    <div className="set-line" data-alert={alert || undefined}>
+      {htmlFor ? (
+        <label className="set-line-label" htmlFor={htmlFor}>
+          {label}
+        </label>
+      ) : (
+        <span className="set-line-label">{label}</span>
+      )}
+      {children}
+      {hint && <span className="set-line-hint">{hint}</span>}
+    </div>
+  );
+}
+
+interface SegRowProps {
   label: string;
   options: Option[];
   value: string | null;
+  hint?: string;
   onChange(value: string): void;
 }
 
-function Segments({ label, options, value, onChange }: SegmentedProps) {
+export function SegRow({ label, options, value, hint, onChange }: SegRowProps) {
   return (
-    <div className="seg" role="radiogroup" aria-label={label}>
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            className="seg-item"
-            data-on={on || undefined}
-            onClick={() => !on && onChange(o.value)}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
+    <Row label={label} hint={hint}>
+      <div className="seg" role="radiogroup" aria-label={label}>
+        {options.map((o) => {
+          const on = o.value === value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              className="seg-item"
+              data-on={on || undefined}
+              onClick={() => !on && onChange(o.value)}
+            >
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+    </Row>
   );
 }
 
-interface SegmentedFieldProps extends SegmentedProps {
-  /** Kleine Zeile darunter: was die Wahl bewirkt. */
-  hint?: string;
-}
-
-export function Segmented({ hint, ...props }: SegmentedFieldProps) {
-  return (
-    <div className="set-field">
-      <span className="set-label">{props.label}</span>
-      <Segments {...props} />
-      {hint && <span className="set-row-hint">{hint}</span>}
-    </div>
-  );
-}
-
-interface SelectFieldProps {
+interface SelectRowProps {
   label: string;
   options: Option[];
   value: string;
@@ -57,46 +72,22 @@ interface SelectFieldProps {
 }
 
 /** Eine Auswahl aus einer langen Liste (zu viele für Segmente). */
-export function SelectField({ label, options, value, onChange }: SelectFieldProps) {
+export function SelectRow({ label, options, value, onChange }: SelectRowProps) {
+  const id = useId();
   return (
-    <label className="set-field">
-      <span className="set-label">{label}</span>
-      <select className="set-input set-select" value={value} onChange={(e) => onChange(e.target.value)}>
+    <Row label={label} htmlFor={id}>
+      <select id={id} className="set-input set-select" value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>
         ))}
       </select>
-    </label>
+    </Row>
   );
 }
 
-interface SwitchRowProps {
-  label: string;
-  /** Kleine zweite Zeile: was der Schalter nach außen tut. */
-  hint?: string;
-  options: Option[];
-  on: boolean;
-  onChange(on: boolean): void;
-}
-
-/** Ein Schalter als Zeile: Text links, An/Aus rechts. Viele Schalter bleiben so kurz. */
-export function SwitchRow({ label, hint, options, on, onChange }: SwitchRowProps) {
-  return (
-    <div className="set-row">
-      <div className="set-row-text">
-        <span className="set-row-label">{label}</span>
-        {hint && <span className="set-row-hint">{hint}</span>}
-      </div>
-      <div className="set-row-seg">
-        <Segments label={label} options={options} value={on ? "on" : "off"} onChange={(v) => onChange(v === "on")} />
-      </div>
-    </div>
-  );
-}
-
-interface TextFieldProps {
+interface TextRowProps {
   label: string;
   value: string;
   placeholder?: string;
@@ -105,7 +96,8 @@ interface TextFieldProps {
   onCommit(value: string): void;
 }
 
-export function TextField({ label, value, placeholder, hint, onCommit }: TextFieldProps) {
+export function TextRow({ label, value, placeholder, hint, onCommit }: TextRowProps) {
+  const id = useId();
   const [draft, setDraft] = useState(value);
   // Neuer Stand aus Rust (gespeichert, normalisiert): ins Feld übernehmen.
   useEffect(() => setDraft(value), [value]);
@@ -113,9 +105,9 @@ export function TextField({ label, value, placeholder, hint, onCommit }: TextFie
     if (draft.trim() !== value) onCommit(draft.trim());
   };
   return (
-    <label className="set-field">
-      <span className="set-label">{label}</span>
+    <Row label={label} hint={hint} htmlFor={id}>
       <input
+        id={id}
         className="set-input"
         value={draft}
         placeholder={placeholder}
@@ -127,12 +119,11 @@ export function TextField({ label, value, placeholder, hint, onCommit }: TextFie
           if (e.key === "Escape") setDraft(value);
         }}
       />
-      {hint && <span className="set-row-hint">{hint}</span>}
-    </label>
+    </Row>
   );
 }
 
-interface PathFieldProps {
+interface PathRowProps {
   label: string;
   value: string;
   empty: string;
@@ -143,10 +134,9 @@ interface PathFieldProps {
 }
 
 /** Ein Ordner: Pfad zum Lesen, ändern nur über den Ordner-Dialog von Windows. */
-export function PathField({ label, value, empty, button, alert, onPick }: PathFieldProps) {
+export function PathRow({ label, value, empty, button, alert, onPick }: PathRowProps) {
   return (
-    <div className="set-field" data-alert={alert || undefined}>
-      <span className="set-label">{label}</span>
+    <Row label={label} alert={alert}>
       <div className="set-path">
         <span className="set-path-value" data-empty={!value || undefined} title={value || undefined}>
           {/* Das Feld läuft rechts-nach-links (lange Pfade kürzen vorn); <bdi> hält den Pfad
@@ -157,6 +147,6 @@ export function PathField({ label, value, empty, button, alert, onPick }: PathFi
           {button}
         </button>
       </div>
-    </div>
+    </Row>
   );
 }

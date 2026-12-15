@@ -1,6 +1,6 @@
 //! Die Team-Ausgabe enthält keine persönlichen Teile, auch nicht abgeschaltet.
 //!
-//! Info-Fenster, PR-Automatik, Reviewer, Testserver-Kachel, Diktiermikrofon, Store-Update,
+//! PR-Automatik, Reviewer, Testserver-Kachel, Diktiermikrofon, Store-Update,
 //! worktree-Aufräumen und Jira-Präfix leben in einer eigenen Ausgabe, die dieses Repo über
 //! `extension.rs` einbindet. Hier darf nichts davon stehen, nicht einmal ein Schalter: was
 //! im Quelltext fehlt, kann keine Einstellung freischalten. Der Test liest den Quellbaum

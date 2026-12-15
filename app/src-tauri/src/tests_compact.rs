@@ -22,7 +22,6 @@ impl Rig {
 
     /// Ein Block B mit einem wartenden Agenten B1, dessen Cache gleich abläuft.
     fn waiting_agent(&mut self) {
-        self.deck.put("auto_compact", json!(true));
         self.wt_block("B", "repo");
         self.wt_agent("B1", B1);
         self.desk.add_wt(Hwnd(B1 as isize), "B1", Rect::new(0, 0, 800, 600), false);
@@ -37,10 +36,10 @@ impl Rig {
 }
 
 #[test]
-fn a_new_install_compacts_without_being_switched_on() {
+fn an_old_switch_in_the_file_no_longer_turns_it_off() {
     let mut r = rig();
     r.waiting_agent();
-    r.deck.put("auto_compact", json!(null));
+    r.deck.put("auto_compact", json!(false));
     r.deck.tick(NOW);
     assert_eq!(r.compacts(), 1);
 }
@@ -59,19 +58,6 @@ fn a_waiting_agent_gets_compact_once_per_cache_state() {
     r.live("B1", 120.0, 5.0, later);
     r.deck.tick(later);
     assert_eq!(r.compacts(), 2);
-}
-
-#[test]
-fn switched_off_means_nothing_is_sent() {
-    let mut r = rig();
-    r.waiting_agent();
-    r.deck.set_setting("autoCompact", &json!(false)).unwrap();
-    assert!(!r.deck.settings_view().auto_compact);
-    r.deck.tick(NOW);
-    assert_eq!(r.compacts(), 0);
-    r.deck.set_setting("autoCompact", &json!(true)).unwrap();
-    r.deck.tick(NOW + 1.0);
-    assert_eq!(r.compacts(), 1);
 }
 
 #[test]
@@ -107,7 +93,6 @@ fn not_without_a_running_status_line_and_not_to_a_forgotten_block() {
 #[test]
 fn a_terminal_agent_gets_compact_through_its_console_unless_you_sit_at_it() {
     let mut r = rig();
-    r.deck.put("auto_compact", json!(true));
     r.deck.wt.open_repo("A", "C:/x");
     r.deck.store.bindings.insert("A".into(), "x".into());
     r.wt_agent("A1", 4242);

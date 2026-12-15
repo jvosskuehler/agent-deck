@@ -9,10 +9,22 @@
   overflow: hidden;
 }
 
-/* In Tauri ist die Seite das Fenster. */
+/* In Tauri ist die Seite das Fenster. Nicht `position: fixed`: das gäbe eine eigene
+ * Ebene ohne deckenden Grund, und Schrift darauf verliert ClearType. */
 .panel-window[data-native] {
-  position: fixed;
-  inset: 0;
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* Deckender Grund in Panelfarbe: das Fenster ist auf die Form des Panels zugeschnitten. */
+:root:has(.panel-window[data-native]) {
+  background: var(--panel);
+}
+
+/* Die Randlinie zeichnet das Fenster darunter; hier bleibt nur ihr Platz. */
+.panel-window[data-native] .panel {
+  border-color: transparent;
 }
 
 /* Natürliche Größe, unabhängig davon, wie groß das Fenster gerade ist: Rust passt das
@@ -46,7 +58,6 @@
   padding: 12px 16px 0 22px;
   background: var(--panel);
   border: 1px solid var(--panel-border);
-  will-change: transform;
 }
 
 /* An der Bildschirmkante kein Rand: dort endet der Bildschirm, nicht das Panel. */
@@ -66,6 +77,14 @@
 /* Eingeklappt nimmt das Panel keinen Zeiger mehr an (kein Tooltip aus dem Off). */
 .panel[data-phase="closed"] {
   pointer-events: none;
+}
+
+/* Eingeklappt ist das Fenster verborgen, die Webview rechnet das Atmen aber weiter (Rust
+ * verbirgt an Tauri vorbei). Angehalten kostet es nichts und läuft beim Öffnen weiter. */
+.panel[data-phase="closed"] *,
+.panel[data-phase="closed"] *::before,
+.panel[data-phase="closed"] *::after {
+  animation-play-state: paused;
 }
 
 .panel-empty {
@@ -90,7 +109,7 @@
   color: var(--hl-high);
   cursor: nwse-resize;
   touch-action: none;
-  transition: color 120ms ease;
+  transition: color var(--motion-quick) ease;
 }
 
 .panel-grip:hover {
@@ -145,7 +164,7 @@
   border-radius: 2px;
   background: var(--hl-high);
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--motion-quick) ease;
 }
 .panel-slide[data-edge="left"]::after,
 .panel-slide[data-edge="right"]::after {

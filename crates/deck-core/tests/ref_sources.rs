@@ -69,6 +69,27 @@ fn the_worktree_folder_names_the_ticket() {
 }
 
 #[test]
+fn a_worktree_the_deck_made_next_to_its_repo_names_the_ticket_in_lower_case_too() {
+    // So legt der Ticket-Dialog worktrees an: `<repo>/../<repo>.wt/<slug>`, Slug klein.
+    assert_eq!(ticket_from_folder(r"C:\src\shop.wt\abc-123\src", "").as_deref(), Some("ABC-123"));
+    assert_eq!(ticket_from_folder("C:/src/shop.wt/demo-4116", "DEMO").as_deref(), Some("DEMO-4116"));
+    assert_eq!(ticket_from_folder("C:/src/shop.wt/4116", "DEMO").as_deref(), Some("DEMO-4116"));
+    assert_eq!(ticket_from_folder("C:/src/shop.wt/utf-8-fix", ""), None, "Stoppwörter bleiben Stoppwörter");
+    assert_eq!(ticket_from_folder("C:/src/shop.wt", ""), None);
+    assert_eq!(ticket_from_folder("C:/src/node-18/x", ""), None, "nur unter einem worktree-Ordner nachsichtig");
+}
+
+#[test]
+fn without_a_project_a_worktree_number_stays_a_bare_number_for_counting() {
+    assert_eq!(ticket_from_folder(r"C:\Repos\wt\4258-api", ""), None, "auf der Karte kein ausgedachter Key");
+    assert_eq!(ticket_or_number_from_folder(r"C:\Repos\wt\4258-api", "").as_deref(), Some("4258"));
+    assert_eq!(ticket_or_number_from_folder("C:/src/shop.wt/4258", "").as_deref(), Some("4258"));
+    assert_eq!(ticket_or_number_from_folder(r"C:\Repos\wt\4258-api", "DEMO").as_deref(), Some("DEMO-4258"));
+    assert_eq!(ticket_or_number_from_folder(r"C:\Repos\wt\mono", ""), None);
+    assert_eq!(ticket_or_number_from_folder(r"C:\Repos\shop", ""), None);
+}
+
+#[test]
 fn the_title_counts_like_a_typed_message_and_its_pr_needs_the_word_pr() {
     assert_eq!(ticket_from_title("DEMO-4062 Gratismonat: Testuhr", "DEMO").as_deref(), Some("DEMO-4062"));
     assert_eq!(ticket_from_title("Ticket 3773 Rechtekonzept", "DEMO").as_deref(), Some("DEMO-3773"));

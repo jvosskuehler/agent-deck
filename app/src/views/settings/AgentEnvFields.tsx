@@ -1,12 +1,12 @@
 // Wo neue Agenten laufen (Windows oder WSL) und in welcher Distro. Ein Wechsel gilt erst
-// nach „Panel neu starten“: Claudes Ordner, Usage und Zusammenfassung hängen daran
+// nach „Neu starten“: Claudes Ordner, Usage und Zusammenfassung hängen daran
 // (`app/src-tauri/src/agent_env.rs`).
 
 import type { SettingsView as Settings } from "../../bindings/SettingsView";
 import type { Lang } from "../../logic/i18n";
 import { t } from "../../logic/i18n";
 import { agentEnvOptions, matchOption } from "../../logic/settingsOptions";
-import { Segmented, SelectField } from "./controls";
+import { Row, SegRow, SelectRow } from "./controls";
 
 interface Props {
   lang: Lang;
@@ -24,7 +24,7 @@ export function AgentEnvFields({ lang, settings, save }: Props) {
   ];
   return (
     <>
-      <Segmented
+      <SegRow
         label={t(lang, "agentEnv")}
         options={agentEnvOptions()}
         value={matchOption(agentEnvOptions(), settings.agentEnv)}
@@ -33,9 +33,11 @@ export function AgentEnvFields({ lang, settings, save }: Props) {
       />
       {settings.agentEnv === "wsl" &&
         (settings.wslDistros.length > 0 ? (
-          <SelectField label={t(lang, "wslDistro")} options={distros} value={settings.wslDistro} onChange={(v) => save("wslDistro", v)} />
+          <SelectRow label={t(lang, "wslDistro")} options={distros} value={settings.wslDistro} onChange={(v) => save("wslDistro", v)} />
         ) : (
-          <p className="set-row-hint">{t(lang, "wslNone")}</p>
+          <Row label={t(lang, "wslDistro")}>
+            <span className="set-line-hint">{t(lang, "wslNone")}</span>
+          </Row>
         ))}
     </>
   );

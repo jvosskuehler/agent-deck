@@ -25,3 +25,19 @@ fn a_failed_replace_cleans_up_its_temporary_file() {
     assert!(atomic_write_with(&path, b"x", ".deck-tmp").is_err());
     assert!(!dir.path().join("ziel.deck-tmp").exists());
 }
+
+#[cfg(windows)]
+#[test]
+fn a_linked_file_is_written_through_and_stays_a_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real.json");
+    let link = dir.path().join("link.json");
+    std::fs::write(&real, b"alt").unwrap();
+    // Ohne Entwicklermodus darf der Test keinen Link anlegen: dann gibt es nichts zu prüfen.
+    if std::os::windows::fs::symlink_file(&real, &link).is_err() {
+        return;
+    }
+    atomic_write(&link, b"neu").unwrap();
+    assert_eq!(std::fs::read(&real).unwrap(), b"neu");
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+}

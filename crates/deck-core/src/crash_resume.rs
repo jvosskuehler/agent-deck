@@ -53,6 +53,17 @@ pub struct Ended {
     pub by_deck: bool,
     /// Beim ersten Blick nach dem Start des Decks schon tot: wann und warum, weiß niemand.
     pub at_start: bool,
+    /// Das Deck öffnete den Agenten gerade neu (Kontowechsel) und endete selbst, bevor die
+    /// neue Shell sich meldete: nicht abgestürzt, sondern auf halbem Weg liegen geblieben.
+    pub restart_cut: Option<RestartCut>,
+}
+
+/// Wie weit der unterbrochene Neustart kam.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RestartCut {
+    /// Das neue Fenster war schon gestartet: erst auf seine Shell warten, sonst stünde
+    /// dieselbe Session zweimal offen.
+    pub launched: bool,
 }
 
 /// Was fortgesetzt wird.
@@ -63,6 +74,8 @@ pub struct Plan {
     /// Arbeitsordner der Session (aus den Hooks); `--resume` sucht die Session im
     /// Projekt dieses Ordners.
     pub cwd: Option<String>,
+    /// Modell-Id für `--model`; fehlt = das Modell neuer Agenten.
+    pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<String>,
     /// Er lief gerade: mit Anstoß fortsetzen.
@@ -118,10 +131,11 @@ pub fn judge(e: &Ended, st: Option<&SlotState>, idle_s: f64, block_open: bool, m
     if e.by_deck {
         return Verdict::ByDeck;
     }
-    if e.at_start {
+    let cut = e.restart_cut.is_some();
+    if e.at_start && !cut {
         return Verdict::AtStart;
     }
-    if idle_s < USER_ACTIVE_S {
+    if idle_s < USER_ACTIVE_S && !cut {
         return Verdict::UserActive(idle_s);
     }
     if !block_open {
@@ -139,6 +153,7 @@ pub fn judge(e: &Ended, st: Option<&SlotState>, idle_s: f64, block_open: bool, m
         slot: e.slot.clone(),
         session_id: sid.trim().to_string(),
         cwd: field("cwd"),
+        model: field("model"),
         effort: field("effort"),
         mode: field("mode"),
         nudge: WORKING.contains(&status) || status == "waiting",
@@ -175,13 +190,24 @@ fn verdict_text(v: &Verdict) -> String {
     }
 }
 
+fn item_text(e: &Ended, v: &Verdict) -> String {
+    match (e.restart_cut, v) {
+        (Some(RestartCut { launched: true }), Verdict::Resume(p)) => format!(
+            "Kontowechsel unterbrochen, das neue Fenster war gestartet; meldet es sich nicht in {LAUNCH_WAIT_S:.0} s, neuer Versuch (Session {})",
+            short_id(&p.session_id)
+        ),
+        (Some(_), v) => format!("Kontowechsel unterbrochen, {}", verdict_text(v)),
+        (None, v) => verdict_text(v),
+    }
+}
+
 /// Eine Protokollzeile für alle Agenten, die im selben Takt verschwunden sind. Vom Deck
 /// geschlossene zählen nicht: das war eine Aktion, kein Ereignis. `None` = nichts zu sagen.
 pub fn log_line(batch: &[(Ended, Option<String>, Verdict)], idle_s: f64) -> Option<String> {
     let items: Vec<String> = batch
         .iter()
         .filter(|(_, _, v)| *v != Verdict::ByDeck)
-        .map(|(e, status, v)| format!("{} ({}): {}", e.slot, status.as_deref().unwrap_or("ohne Status"), verdict_text(v)))
+        .map(|(e, status, v)| format!("{} ({}): {}", e.slot, status.as_deref().unwrap_or("ohne Status"), item_text(e, v)))
         .collect();
     if items.is_empty() {
         return None;
@@ -202,12 +228,18 @@ pub fn status_text(st: Option<&SlotState>) -> Option<String> {
 }
 
 /// Ein Fortsetzen, das noch läuft: warten, starten, auf die Shell warten, nochmal.
+///
+/// Die Zeiten kommen von einer Uhr ohne Sprünge (`crate::steady`): stellte sich die Wanduhr
+/// vor, gälte ein eben gestartetes Fenster sofort als ausgeblieben.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
     pub plan: Plan,
-    /// Unter diesem Slot-Namen zuletzt gestartet, und wann.
+    /// Unter diesem Slot-Namen zuletzt gestartet, und wann; `None` = nichts unterwegs.
     pub launched: Option<(String, f64)>,
     pub tries: u32,
+    /// Name des letzten angenommenen Starts: kommt sein Fenster nach der Wartezeit doch
+    /// noch, gilt es als fortgesetzt statt ein zweites zu öffnen.
+    pub last: Option<String>,
 }
 
 /// Was die App im Takt mit einem [`Pending`] tut.
@@ -224,13 +256,15 @@ pub enum Step {
 
 impl Pending {
     pub fn new(plan: Plan) -> Pending {
-        Pending { plan, launched: None, tries: 0 }
+        Pending { plan, launched: None, tries: 0, last: None }
     }
 
     /// Der nächste Schritt. `alive` sagt, ob ein Slot-Name gerade eine lebende Shell hat.
     pub fn step(&mut self, now: f64, alive: impl Fn(&str) -> bool) -> Step {
         match &self.launched {
             Some((name, _)) if alive(name) => Step::Confirmed(name.clone()),
+            None if self.last.as_deref().is_some_and(&alive) => Step::Confirmed(self.last.clone().unwrap_or_default()),
+            None if self.tries >= MAX_TRIES => Step::GiveUp,
             None if now >= self.plan.due => Step::Launch,
             None => Step::Wait,
             Some((_, t)) if now - t < LAUNCH_WAIT_S => Step::Wait,
@@ -244,17 +278,26 @@ impl Pending {
     }
 
     /// Nach [`Step::Launch`]: gestartet unter `name` (`None` = der Start wurde gar nicht
-    /// angenommen; das zählt als Versuch, der nächste kommt nach [`RETRY_DELAY_S`]).
+    /// angenommen; das zählt als Versuch, ist aber nicht unterwegs, der nächste kommt nach
+    /// [`RETRY_DELAY_S`]).
     pub fn launched_as(&mut self, name: Option<String>, now: f64) {
         self.tries += 1;
-        self.launched = Some((name.unwrap_or_default(), now));
+        match name {
+            Some(n) => {
+                self.last = Some(n.clone());
+                self.launched = Some((n, now));
+            }
+            None => {
+                self.launched = None;
+                self.plan.due = now + RETRY_DELAY_S;
+            }
+        }
     }
 
-    /// Der Slot, der gerade frei gehalten wird (für den worktree-Sweep).
+    /// Die Slots, die gerade frei gehalten werden: der eigene und der des letzten Starts.
     pub fn holds(&self) -> Vec<String> {
         let mut out = vec![self.plan.slot.clone()];
-        if let Some((n, _)) = &self.launched
-            && !n.is_empty()
+        if let Some(n) = &self.last
             && *n != self.plan.slot
         {
             out.push(n.clone());

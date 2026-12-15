@@ -1,5 +1,6 @@
-// Das Zahnrad der Oberfläche als Inline-SVG (Pfad aus Lucide, ISC-Lizenz). Eine
-// Icon-Bibliothek wäre für ein Symbol Ballast.
+// Die wenigen Symbole der Oberfläche als Inline-SVG (Zahnrad: Pfad aus Lucide,
+// ISC-Lizenz; Plus, Winkel, Schloss und Reset-Pfeil selbst gezeichnet). Eine Icon-Bibliothek wäre
+// dafür Ballast.
 
 interface IconProps {
   size?: number;
@@ -26,3 +27,50 @@ export function GearIcon({ size = 16, strokeWidth = 1.8 }: IconProps) {
   );
 }
 
+
+/** Plus vor „Konto hinzufügen“. */
+export function PlusIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16">
+      <path d="M8 2.5v11M2.5 8h11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Winkel nach oben am Kontoknopf, wenn das Deck unten andockt: die Liste klappt über der Leiste auf. */
+export function ChevronUpIcon({ size = 9 }: { size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 10 10">
+      <path d="M2 6.5l3-3 3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Winkel nach unten am Kontoknopf: die Liste klappt unter dem Panel auf. */
+export function ChevronDownIcon({ size = 9 }: { size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 10 10">
+      <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Kreispfeil vor der Restzeit bis zum Reset eines Limits (Kontenliste). */
+export function ResetIcon() {
+  return (
+    <svg aria-hidden="true" width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10 6a4 4 0 1 1-1.2-2.85" />
+      <path d="M10 1.6v2.4H7.6" />
+    </svg>
+  );
+}
+
+/** Schloss in der Pille eines Agenten, der auf ein Konto festgelegt ist. */
+export function LockIcon() {
+  return (
+    <svg aria-hidden="true" width="8" height="10" viewBox="0 0 8 10">
+      <rect x="0.5" y="4" width="7" height="5.5" rx="1.2" fill="currentColor" />
+      <path d="M2 4V2.8a2 2 0 0 1 4 0V4" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}

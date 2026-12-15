@@ -11,7 +11,7 @@ interface Props {
 
 export function AddTile({ label, onClick, place }: Props) {
   return (
-    <button type="button" className="add-tile" aria-label={label} title={label} onClick={onClick} style={place}>
+    <button type="button" className="add-tile" data-flip="+" aria-label={label} title={label} onClick={onClick} style={place}>
       <svg viewBox="0 0 18 18" width="14" height="14" aria-hidden="true">
         {/* Zwei Striche statt des Zeichens „+“: die Glyphe sitzt je nach Schrift nicht
             mittig in der Zeile, die Striche schon. */}

@@ -83,6 +83,7 @@ impl Fixture {
             now: NOW,
             lang: Lang::German,
             usage: None,
+            accounts: None,
         };
         f(&input)
     }

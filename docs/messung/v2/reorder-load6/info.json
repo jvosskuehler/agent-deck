@@ -1,0 +1,22 @@
+{
+  "name": "reorder",
+  "load": 6,
+  "before": {
+    "deck_cpu_ms": 658859.0,
+    "deck_ws_mb": 411.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 646375.0,
+    "deck_exe_ws_mb": 55.0,
+    "agent_cpu_ms": 7191016.0,
+    "agent_procs": 17
+  },
+  "after": {
+    "deck_cpu_ms": 677312.0,
+    "deck_ws_mb": 415.0,
+    "deck_procs": 15,
+    "deck_exe_cpu_ms": 664547.0,
+    "deck_exe_ws_mb": 55.0,
+    "agent_cpu_ms": 7194047.0,
+    "agent_procs": 17
+  }
+}

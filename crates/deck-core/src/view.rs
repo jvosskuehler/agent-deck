@@ -15,6 +15,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub use crate::view_accounts::{AccountNotice, AccountView, TileAccount};
+
 /// Zustand eines Agenten, wie ihn die Kachel zeigt.
 ///
 /// `Lost` meldet kein Hook: das Panel errechnet ihn, wenn das Fenster des Agenten
@@ -62,6 +64,9 @@ pub struct TileView {
     /// Zeitpunkt (Unix-Sekunden) des letzten Statuswechsels; die Oberfläche lässt die
     /// Kachel kurz aufblühen, wenn er sich ändert.
     pub status_changed_at: f64,
+    /// Konto des Agenten (Pille an der Kachel); `None`, solange es nur ein Konto gibt.
+    #[serde(default)]
+    pub account: Option<TileAccount>,
 }
 
 /// Woher ein Ticket- oder PR-Bezug stammt, vom stärksten zum schwächsten.
@@ -193,43 +198,19 @@ pub struct UsageView {
 pub struct DeckView {
     /// Blöcke in Anzeigereihenfolge (Heimat-Block zuerst).
     pub blocks: Vec<BlockView>,
+    /// Nutzung des Standardkontos.
     pub usage: Option<UsageView>,
     /// Farbe des dringlichsten Zustands (für den Griff); `None` = alles ruhig.
     pub urgent: Option<Status>,
     /// Oberflächensprache, „de“ oder „en“.
     pub lang: String,
-    /// „Läuft noch ohne Fenster“: Prozesse aus geschlossenen Agentenfenstern, fertig
-    /// sortiert. Leer = der Hinweis in der Leiste fehlt ganz.
+    /// Die Konten für die Leiste, das Hauptkonto zuerst. Leer, solange es nur eines gibt
+    /// (und bei Agenten in WSL): dann zeigt das Panel nichts davon.
     #[serde(default)]
-    pub orphans: Vec<OrphanView>,
-}
-
-/// Eine Zeile in „Läuft noch ohne Fenster“: ein Prozessbaum aus einem geschlossenen
-/// Agentenfenster (`deck_core::orphans`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct OrphanView {
-    /// Kennung für `kill_orphan` (`pid-startzeit`, als Text: die Startzeit ist größer,
-    /// als eine JavaScript-Zahl genau fasst).
-    pub id: String,
-    pub pid: u32,
-    /// Lauschende TCP-Ports des ganzen Baums, aufsteigend.
-    pub ports: Vec<u16>,
-    /// `:3000`, `:3000 :3001`, `:3000 +2` oder „kein Port“.
-    pub port_text: String,
-    /// Programm ohne `.exe` (`node`, `dotnet`).
-    pub program: String,
-    /// Kurze Kommandozeile (`pnpm nx serve management-ui`).
-    pub command: String,
-    /// Volle Kommandozeile für den Hover.
-    pub command_full: String,
-    /// Herkunft: „A2 · zu seit 14 min“.
-    pub origin: String,
-    /// Wird gerade beendet.
-    pub busy: bool,
-    /// Beenden ist gescheitert: warum.
-    pub error: Option<String>,
+    pub accounts: Vec<AccountView>,
+    /// Das Limit des Standardkontos ist erreicht: Hinweis über der Leiste.
+    #[serde(default)]
+    pub account_notice: Option<AccountNotice>,
 }
 
 /// Inhalt des Hover-Tooltips einer Kachel.
@@ -284,9 +265,6 @@ pub struct SettingsView {
     pub language: String,
     /// Rand, an dem das Deck andockt: `top`, `left`, `right`, `bottom` oder `off`.
     pub dock_edge: String,
-    /// Automatisch `/compact`, kurz bevor der Prompt-Cache eines wartenden Agenten
-    /// abläuft (`deck_settings.json` `auto_compact`; Vorgaben in `deck_settings::Switch`).
-    pub auto_compact: bool,
     /// Ordner aller Repos (`repos_root`), wie eingestellt; leer = keiner. Bei Agenten in
     /// WSL ein Linux-Pfad.
     pub repos_root: String,
@@ -299,16 +277,17 @@ pub struct SettingsView {
     pub wsl_distros: Vec<String>,
     /// Taugt der Ordner? Sonst zeigt das Fenster einen Hinweis und hebt die Zeile hervor.
     pub repos_state: crate::deck_settings::ReposState,
-    /// Neue Agenten per Shift+Tab in den Auto-Modus schalten (`auto_permission_mode`).
-    pub auto_permission_mode: bool,
     /// Die Tastenkürzel, wie sie gerade gelten (`shortcuts.rs`), für das Fenster „Tastenkürzel“.
     pub shortcuts: Vec<crate::shortcuts::ShortcutRow>,
     /// Hell/Dunkel (`appearance`): `system`, `light`, `dark` oder `sun` (`appearance.rs`).
     pub appearance: String,
-    /// Ort, nach dem „Sonnenstand“ schaltet, als Name in der Sprache des Decks (für den
-    /// Hinweis unter der Wahl). Kommt grob aus der Zeitzone von Windows (`sun_zone.rs`),
-    /// eine Erweiterung kann ihn ersetzen.
-    pub sun_place_name: String,
+    /// Alle Konten für den Abschnitt „Konten“, das Hauptkonto zuerst; leer bei Agenten in
+    /// WSL (dort gibt es nur das eine).
+    pub accounts: Vec<AccountView>,
+    /// Selbst-Update an (`deck_core::update::SETTING`)?
+    pub auto_update: bool,
+    /// Version des laufenden Decks.
+    pub version: String,
     /// Abschnitte, die Erweiterungen dem Fenster hinzufügen (in dieser Ausgabe keine).
     /// Die Oberfläche zeigt nur die, für die sie eine Ansicht registriert hat.
     pub extras: Vec<SettingsSection>,

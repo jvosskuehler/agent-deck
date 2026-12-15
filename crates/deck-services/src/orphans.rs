@@ -1,36 +1,49 @@
-//! „Läuft noch ohne Fenster“ als Dienst: Schnappschuss der Prozesse, Merker
+//! Prozesse geschlossener Chats als Dienst: Schnappschuss der Prozesse, Merker
 //! fortschreiben und auf der Platte halten, Waisen gezielt beenden und nachprüfen.
 //!
-//! Die Regeln (wer gehört zu welchem Agenten, was ist geschützt, was trifft „Beenden“)
+//! Die Regeln (wer gehört zu welchem Agenten, was ist geschützt, was wann beendet wird)
 //! stehen in `deck_core::orphans` und sind dort getestet. Die Herkunftsmarke
 //! (`AGENT_DECK_SHELL`, `deck_core::orphans::marker`) liest [`ProcSource::marker`] aus der
 //! Umgebung eines Prozesses. Hier ist nur die Verdrahtung;
 //! alles, was das System liest oder verändert, geht über [`ProcSource`]. Die App ruft
-//! [`OrphanWatch::scan`] in einem eigenen Thread (alle 2 s und sofort, wenn eine
-//! Agenten-Shell endet, siehe [`OrphanWatch::wait`]), nie im 400-ms-Takt der Oberfläche.
+//! [`OrphanWatch::scan`] in einem eigenen Thread (alle paar Sekunden, siehe [`scan_pause`],
+//! und sofort, wenn eine Agenten-Shell endet, siehe [`OrphanWatch::wait`]), nie im
+//! 400-ms-Takt der Oberfläche.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use deck_core::i18n::Lang;
-use deck_core::orphans::{
-    KillState, Key, ORPHANS_FILE, ProcDetails, ProcRow, Saved, ShellId, Tracker, kill_order, marker_in_env, orphan_rows, parse_row_id,
-    roots,
-};
+use deck_core::orphans::rules::exe_stem;
+use deck_core::orphans::{Key, ORPHANS_FILE, ProcDetails, ProcRow, Saved, ShellId, Tracker, abandoned, kill_order, marker_in_env};
 use deck_core::paths::{atomic_write, load_json};
-use deck_core::view::OrphanView;
 use deck_core::wt;
 
 /// Auch ohne Änderung so oft (s) speichern, solange Agenten leben: der letzte Blick auf
 /// eine Shell ist nach einem Neustart des Decks die beste Schätzung fürs Schließen.
 const SAVE_EVERY_S: f64 = 60.0;
-/// Fehlertext von [`ProcSource::terminate`] für „kein Zugriff“; die Zeile übersetzt ihn.
+/// Fehlertext von [`ProcSource::terminate`] für „kein Zugriff“.
 pub const ACCESS_DENIED: &str = "access-denied";
-/// So lange (s) wartet „Beenden“ darauf, dass alle Prozesse weg und die Ports frei sind.
+/// So lange (s) wartet das Beenden darauf, dass alle Prozesse weg und die Ports frei sind.
 const VERIFY_S: f64 = 3.0;
+
+/// So oft schaut der Scan ohne besonderen Anlass hin, wenn das System die Prozessliste
+/// schnell liefert.
+pub const SCAN_EVERY: Duration = Duration::from_secs(5);
+/// Längste Pause zwischen zwei Blicken. Unter `tracker::STALE_SEEN_S`: ein älterer letzter
+/// Blick auf eine Shell gälte als „das Deck lief nicht“.
+pub const SCAN_PAUSE_MAX: Duration = Duration::from_secs(8);
+
+/// Pause nach einem Blick, der `took` gedauert hat: der Scan soll möglichst nur ein
+/// Hundertstel eines Kerns kosten. Die Prozessliste ist sonst in Millisekunden da, kann aber um das
+/// Dreißigfache langsamer werden (gemessen Dez. 2026: 160 ms, weil ein fremdes Programm
+/// 170 000 beendete Threads offen hielt); bei festem Takt fraß der Scan dann einen
+/// Zehntelkern.
+pub fn scan_pause(took: Duration) -> Duration {
+    (took * 100).clamp(SCAN_EVERY, SCAN_PAUSE_MAX)
+}
 
 /// Was der Dienst vom System braucht. Tests reichen eine Attrappe herein; die echte
 /// Fassung ist [`Win32Source`].
@@ -88,13 +101,26 @@ impl ProcSource for Win32Source {
 
 struct Inner {
     tracker: Tracker,
-    kills: KillState,
     /// Lauschende Ports je PID, nur gelesen, solange es Waisen gibt.
     ports: HashMap<u32, Vec<u16>>,
     last_save: f64,
+    /// Wurzeln, deren Beenden gescheitert ist: kein zweiter Versuch, kein zweites Log.
+    given_up: HashSet<Key>,
 }
 
-/// Der Dienst. Teilbar zwischen Scan-Thread, Takt und Befehlen.
+/// Ein beendetes Ziel, für das Log der App (ohne Kommandozeile: die kann Geheimnisse tragen).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ended {
+    pub slot: String,
+    /// Programm der Wurzel ohne Endung (`node`).
+    pub program: String,
+    pub pids: Vec<u32>,
+    pub ports: Vec<u16>,
+    /// `Err` = Grund, warum nicht alles weg ist.
+    pub result: Result<(), String>,
+}
+
+/// Der Dienst. Teilbar zwischen Scan-Thread und App.
 pub struct OrphanWatch {
     src: Arc<dyn ProcSource>,
     state_dir: PathBuf,
@@ -125,7 +151,7 @@ impl OrphanWatch {
             src,
             state_dir: state_dir.to_path_buf(),
             file,
-            inner: Mutex::new(Inner { tracker: Tracker::from_saved(saved), kills: KillState::default(), ports: HashMap::new(), last_save: 0.0 }),
+            inner: Mutex::new(Inner { tracker: Tracker::from_saved(saved), ports: HashMap::new(), last_save: 0.0, given_up: HashSet::new() }),
         }
     }
 
@@ -133,25 +159,22 @@ impl OrphanWatch {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Einmal hinschauen. `true` = es gibt etwas Neues für die Oberfläche.
-    pub fn scan(&self, now: f64) -> bool {
+    /// Einmal hinschauen und den Merker fortschreiben.
+    pub fn scan(&self, now: f64) {
         let shells = read_shells(&self.state_dir);
-        let Some(procs) = self.src.snapshot() else { return false };
+        let Some(procs) = self.src.snapshot() else { return };
         let mut g = self.lock();
-        let before = (g.tracker.orphans().len(), g.ports.clone());
         let src = self.src.clone();
         let marks = self.src.clone();
         let changed = g.tracker.observe(now, &shells, &procs, &mut |pid, start| marks.marker(pid, start), &mut |pid, start| src.details(pid, start));
         g.ports = if g.tracker.orphans().is_empty() { HashMap::new() } else { self.ports() };
-        // Fehler einer Zeile, die es nicht mehr gibt, vergessen.
-        let live: Vec<Key> = roots(&g.tracker);
-        g.kills.errors.retain(|k, _| live.contains(k));
+        let live: HashSet<Key> = g.tracker.orphans().iter().map(|t| t.key()).collect();
+        g.given_up.retain(|k| live.contains(k));
         let has_agents = !g.tracker.live_shells().is_empty();
         if changed || (has_agents && now - g.last_save >= SAVE_EVERY_S) {
             let _ = atomic_write(&self.file, &g.tracker.to_saved(now).to_bytes());
             g.last_save = now;
         }
-        changed || before != (g.tracker.orphans().len(), g.ports.clone())
     }
 
     fn ports(&self) -> HashMap<u32, Vec<u16>> {
@@ -172,73 +195,49 @@ impl OrphanWatch {
         }
     }
 
-    /// Die Zeilen für die Oberfläche.
-    pub fn rows(&self, now: f64, lang: Lang) -> Vec<OrphanView> {
-        let g = self.lock();
-        orphan_rows(&g.tracker, &g.ports, &g.kills, now, lang)
-    }
-
     /// Kopie des Merkers (Diagnose, Tests).
     pub fn tracker(&self) -> Tracker {
         self.lock().tracker.clone()
     }
 
-    /// Eine Zeile als „wird beendet“ zeigen, bevor der Auftrag im Hintergrund anläuft.
-    pub fn mark_busy(&self, id: &str) {
-        if let Some(k) = parse_row_id(id) {
-            self.lock().kills.busy.insert(k);
+    /// Alles beenden, was [`deck_core::orphans::abandoned`] jetzt nennt (blockiert je Ziel
+    /// bis zum Nachweis, höchstens ein paar Sekunden). Ein gescheitertes Ziel wird nicht
+    /// noch einmal versucht.
+    pub fn end_abandoned(&self, now: f64) -> Vec<Ended> {
+        let due: Vec<Key> = {
+            let g = self.lock();
+            abandoned(&g.tracker, now).into_iter().filter(|k| !g.given_up.contains(k)).collect()
+        };
+        let mut out = Vec::new();
+        for root in due {
+            let Some(ended) = self.end_root(root, now) else { continue };
+            if ended.result.is_err() {
+                self.lock().given_up.insert(root);
+            }
+            out.push(ended);
         }
+        out
     }
 
-    /// Eine Zeile beenden (blockiert bis zum Nachweis, höchstens ein paar Sekunden).
-    /// `Err` = Text für die Zeile; er steht dann auch dort.
-    pub fn kill(&self, id: &str, now: f64, lang: Lang) -> Result<(), String> {
-        let root = parse_row_id(id).ok_or_else(|| lang.l("unbekannte Zeile", "unknown row").to_string())?;
-        {
-            let mut g = self.lock();
-            g.kills.busy.insert(root);
-            g.kills.errors.remove(&root);
-        }
-        let result = self.kill_row(root, now, lang);
-        let mut g = self.lock();
-        g.kills.busy.remove(&root);
-        if let Err(e) = &result {
-            g.kills.errors.insert(root, e.clone());
-        }
-        result
-    }
-
-    /// Alle Zeilen beenden; Fehler stehen an ihren Zeilen.
-    pub fn kill_all(&self, now: f64, lang: Lang) -> Result<(), String> {
-        self.scan(now);
-        let all = roots(&self.lock().tracker);
-        let failed = all.iter().filter(|k| self.kill(&deck_core::orphans::row_id(**k), now, lang).is_err()).count();
-        if failed == 0 { Ok(()) } else { Err(format!("{failed} {}", lang.l("nicht beendet", "not stopped"))) }
-    }
-
-    fn kill_row(&self, root: Key, now: f64, lang: Lang) -> Result<(), String> {
+    fn end_root(&self, root: Key, now: f64) -> Option<Ended> {
         // Frisch hinschauen: was seit dem letzten Blick unter der Wurzel gestartet ist,
         // gehört dazu, und eine inzwischen geänderte Lage zählt.
         self.scan(now);
-        let (order, ports) = {
+        let (order, ports, slot, program) = {
             let g = self.lock();
-            match kill_order(&g.tracker, root) {
-                Some(o) => {
-                    let ports: Vec<u16> = o.iter().flat_map(|k| g.ports.get(&k.0).cloned().unwrap_or_default()).collect();
-                    (o, ports)
-                }
-                // Nicht (mehr) anzubieten: schon weg ist Erfolg, alles andere nicht.
-                None if !self.src.running(root.0, root.1) => return Ok(()),
-                None => return Err(lang.l("kein Ziel mehr (Fenster offen oder geschützt)", "no longer a target").into()),
-            }
+            let order = kill_order(&g.tracker, root)?;
+            let mut ports: Vec<u16> = order.iter().flat_map(|k| g.ports.get(&k.0).cloned().unwrap_or_default()).collect();
+            ports.sort_unstable();
+            ports.dedup();
+            let root_proc = g.tracker.get(root)?;
+            let slot = g.tracker.shell(root_proc.shell_key()).map_or_else(|| "?".to_string(), |s| s.slot.clone());
+            (order, ports, slot, exe_stem(&root_proc.exe))
         };
         let mut errors = Vec::new();
         for (pid, start) in &order {
             match self.src.terminate(*pid, *start) {
                 Ok(_) => {}
-                Err(e) if e == ACCESS_DENIED => {
-                    errors.push(format!("PID {pid}: {}", lang.l("kein Zugriff (läuft erhöht?)", "access denied (elevated?)")));
-                }
+                Err(e) if e == ACCESS_DENIED => errors.push(format!("PID {pid}: kein Zugriff (läuft erhöht?)")),
                 Err(e) => errors.push(format!("PID {pid}: {e}")),
             }
         }
@@ -255,12 +254,13 @@ impl OrphanWatch {
         self.scan(now);
         if !alive.is_empty() {
             let pids: Vec<String> = alive.iter().map(u32::to_string).collect();
-            errors.push(format!("{} {}", lang.l("läuft noch: PID", "still running: PID"), pids.join(", ")));
+            errors.push(format!("läuft noch: PID {}", pids.join(", ")));
         }
         for (pid, port) in busy_ports {
-            errors.push(format!("{} :{port} (PID {pid})", lang.l("Port noch belegt", "port still in use")));
+            errors.push(format!("Port noch belegt :{port} (PID {pid})"));
         }
-        if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+        let result = if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) };
+        Some(Ended { slot, program, pids: order.iter().map(|k| k.0).collect(), ports, result })
     }
 }
 

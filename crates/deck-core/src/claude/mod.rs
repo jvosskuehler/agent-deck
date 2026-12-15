@@ -4,6 +4,8 @@
 pub mod hook_setup;
 pub mod briefing;
 pub mod refs;
+pub mod resume_title;
+pub mod session_copy;
 pub mod settings;
 pub mod summarize;
 pub mod summary_cache;

@@ -37,6 +37,9 @@ impl Deck {
         let win = self.home_win.clone().filter(|w| self.wt.has(w)).or_else(|| self.wt.blocks().into_iter().map(|(w, _)| w).next())?;
         let model = self.chosen_model();
         let args = flags(None, model.as_deref(), self.chosen_effort(), None);
-        self.wt.recipe(&win, model.as_deref(), Some(&args))
+        // Für das Konto, unter dem der nächste neue Agent startet.
+        let accounts = self.account_list();
+        let account = self.account_spec(&self.start_account(&accounts), &accounts);
+        self.wt.recipe(&win, model.as_deref(), Some(&args), account.as_ref())
     }
 }

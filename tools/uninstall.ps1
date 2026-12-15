@@ -103,7 +103,22 @@ function Remove-Fallback {
     Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentDeck' -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Die Ordner weiterer Konten bestehen aus Verknüpfungen in Claudes eigenen Ordner. Eine
+# ältere Windows PowerShell löscht rekursiv durch eine Junction hindurch und leerte ihn:
+# darum zuerst jede Verknüpfung selbst entfernen.
+function Remove-AccountLinks([string]$Path) {
+    $accounts = Join-Path $Path 'accounts'
+    foreach ($dir in @(Get-ChildItem -LiteralPath $accounts -Force -Directory -ErrorAction SilentlyContinue)) {
+        foreach ($e in @(Get-ChildItem -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue)) {
+            if (-not ($e.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            try { if ($e.PSIsContainer) { [IO.Directory]::Delete($e.FullName, $false) } else { [IO.File]::Delete($e.FullName) } }
+            catch { throw "Verknüpfung $($e.FullName) ließ sich nicht entfernen, der Ordner bleibt stehen." }
+        }
+    }
+}
+
 function Remove-Folder([string]$Path) {
+    Remove-AccountLinks $Path
     for ($i = 1; $i -le 5; $i++) {
         Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
         if (-not (Test-Path -LiteralPath $Path)) { return $true }
