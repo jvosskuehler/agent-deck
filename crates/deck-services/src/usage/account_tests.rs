@@ -68,7 +68,7 @@ fn without_a_cli_login_desktop_carries_alone() {
 
 #[test]
 fn the_account_comes_from_the_profile_normalised() {
-    assert_eq!(account_from_profile(&json!({"account": {"email_address": "  Jorrit@X.de "}})).as_deref(), Some("jorrit@x.de"));
+    assert_eq!(account_from_profile(&json!({"account": {"email_address": "  Max@X.de "}})).as_deref(), Some("max@x.de"));
     assert_eq!(account_from_profile(&json!({"account": {"email_address": "", "email": "b@x.de"}})).as_deref(), Some("b@x.de"));
     for junk in [json!({}), json!({"account": null}), json!({"account": {"email_address": "   "}}), json!({"account": {"email": 5}})] {
         assert_eq!(account_from_profile(&junk), None, "{junk}");

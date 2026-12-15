@@ -15,7 +15,7 @@ fn a_linux_path_lands_under_the_wsl_share_of_its_distro() {
 
 #[test]
 fn a_mounted_drive_is_the_windows_drive_itself() {
-    assert_eq!(ubuntu().to_windows("/mnt/c/Users/Jorrit Voßkühler/Repos"), r"C:\Users\Jorrit Voßkühler\Repos");
+    assert_eq!(ubuntu().to_windows("/mnt/c/Users/Max Müßig/Repos"), r"C:\Users\Max Müßig\Repos");
     assert_eq!(ubuntu().to_windows("/mnt/d"), r"D:\");
     // /mnt/wsl ist kein Laufwerk, nur ein Ordner mit kurzem Namen
     assert_eq!(ubuntu().to_windows("/mnt/wsl/x"), r"\\wsl.localhost\Ubuntu\mnt\wsl\x");

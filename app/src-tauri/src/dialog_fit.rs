@@ -1,7 +1,7 @@
 //! Dialoge so groß wie ihr Inhalt, ohne dass sie dabei wandern.
 //!
 //! Die Ansicht misst sich (`useDialogFit`) und meldet Höhe und, bei den Einstellungen,
-//! Breite. Zwei Fallen, beide am 18.11.2026 bei Jorrit gesehen:
+//! Breite. Zwei Fallen, beide im Betrieb gesehen:
 //!
 //! - **Wandern:** ragt ein wachsender Dialog unten hinaus, rückt er hoch. Früher blieb er
 //!   beim Schrumpfen oben stehen; jedes „Erweitert“/„Weniger“ schob ihn weiter, bis er am

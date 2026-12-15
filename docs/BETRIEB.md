@@ -103,7 +103,7 @@ schreibt in Tests nur unter `HKCU\Software\AgentDeckTest`.
 | `install --bin <ordner> [--statusline replace\|keep]` | acht Hooks (`deck_core::claude::hook_setup::HOOKS`, mit `PermissionRequest` und `StopFailure`; ein Update trägt sie nach, `uninstall` nimmt sie mit heraus) und die Infozeile (`statusLine`) in Claudes `settings.json` (`CLAUDE_CONFIG_DIR`, sonst `~\.claude`). Eine fremde Infozeile kommt vorher nach `%LOCALAPPDATA%\claude-agent-deck\statusline.before.json`; `deck-statusline` ruft sie weiter auf und hängt ihre Ausgabe an (`deck_hooks::chain`: Git Bash wie Claude Code, sonst `cmd`, höchstens 1 s, Fehler fallen still weg). `keep` lässt sie allein stehen. Fehlen Modus oder Effort: Bypass und high, verzeichnet. Vor jeder Änderung `settings.json.bak-<zeit>` daneben. |
 | `check --bin <ordner>` | Befunde: fehlende Einträge, `cmd /c`, Pfade ins Leere |
 | `look --from <ordner> [--remove]` | Papier-Look (`deck_services::look`): IBM Plex Mono nach `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, angemeldet unter `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` und in der Sitzung geladen (`AddFontResource`, `WM_FONTCHANGE`); übersprungen, wenn es die Datei oder den Namen beim Benutzer oder im System schon gibt. `themes\papier.json` und `agent-deck-wt.settings.json` in Claudes Ordner, `wt-faint-hell.hlsl` im App-Ordner. Eine vorhandene Datei, die nicht vom Deck stammt oder geändert wurde, bleibt. |
-| `shortcut [--bin <ordner>] [--remove]` | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Agent Deck.lnk` auf `bin\agent-deck.exe`, Arbeitsordner `bin`, Symbol aus der Exe, `System.AppUserModel.ID` = `de.idm.agentdeck` |
+| `shortcut [--bin <ordner>] [--remove]` | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Agent Deck.lnk` auf `bin\agent-deck.exe`, Arbeitsordner `bin`, Symbol aus der Exe, `System.AppUserModel.ID` = `AgentDeck.Panel` |
 | `wt-profile [--remove]` | Fragment `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\AgentDeck\agent-deck.json`: verstecktes Profil „Agent Deck“ genau wie das des Autors (`closeOnExit: always`, `pwsh.exe -NoLogo` bzw. `powershell.exe -NoLogo`, IBM Plex Mono 10.5, Shader mit absolutem Pfad, wenn er da ist) und die Schemata `papier-ebenen`, `papier-ebenen-nacht`. Kein Fragment, wenn die `settings.json` des Terminals schon ein eigenes Profil „Agent Deck“ hat. |
 | `autostart [--bin <ordner>] [--remove]` | Wert `AgentDeck` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 | `apps-entry --bin <ordner> --version <v> [--remove]` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentDeck`: Name, Version, Herausgeber „Agent Deck“, Symbol, `UninstallString` (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<bin>\uninstall.ps1"`), `QuietUninstallString` (dasselbe mit `-Quiet -KeepData`), `NoModify`, `NoRepair`, `EstimatedSize` |
@@ -156,7 +156,7 @@ Erweiterung git in den Repos eines WSL-Agenten aufruft, tut das in der Distro
 andere Dateirechte und Zeilenenden, und ein worktree, den der Agent in Linux angelegt
 hat, nennt Linux-Pfade.
 
-**Gemessen (24.11.2026, Titan-VM, Server 2025, WSL 3.0.5, Ubuntu 24.04, je 20 Läufe):**
+**Gemessen (24.11.2026, Test-VM, Server 2025, WSL 3.0.5, Ubuntu 24.04, je 20 Läufe):**
 
 | Aufruf aus WSL | Mittel | Min |
 |---|---|---|
@@ -326,7 +326,7 @@ mit einem Anstoß, wenn sie gerade arbeitete (`deck_core::crash_resume`, App:
 
 ## Messstand für Fensterabläufe
 
-`tools/probe/README.md`: Test-VM auf dem Titan, Attrappen-Agenten, Ereignisprotokoll
+`tools/probe/README.md`: Windows-Test-VM unter KVM, Attrappen-Agenten, Ereignisprotokoll
 (WinEvent-Hook) und Video von außen (QEMU-VNC), Kennzahlen je Ablauf (neuer Agent,
 schließen, Fokuswechsel, alle holen/verstecken, umordnen, neue Auflösung), auch unter
 Last. Ergebnisse und Vorher/Nachher-Videos in `docs/messung/`. Für die Befehle der

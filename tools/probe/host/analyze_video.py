@@ -73,7 +73,7 @@ def analyze(path, events, ring):
         digits = "".join(c for c in s if c.isdigit())
         if digits:
             colors[s] = MARK[(int(digits) - 1) % len(MARK)]
-    # Je Bild unabhängig: auf alle Kerne des Titan verteilt (ein Bild 1080p kostet ~0,1 s).
+    # Je Bild unabhängig: auf alle Kerne des Hosts verteilt (ein Bild 1080p kostet ~0,1 s).
     with Pool(min(24, cpu_count())) as pool:
         per_frame = list(pool.imap(_frame_info, ((img, colors) for img in frames(path)), chunksize=8))
     sync = [f[0] for f in per_frame]

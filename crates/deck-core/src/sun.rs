@@ -1,8 +1,6 @@
 //! Sonnenaufgang und Sonnenuntergang für die Einstellung „Hell/Dunkel: Sonnenstand“.
 //!
-//! Die Rechnung ist die NOAA-Näherung aus Jorrits früherem Skript (geplante Aufgabe
-//! „DarkModeZeitplan“, `%LOCALAPPDATA%\DarkModeZeitplan\set-theme.ps1`), Zeile für Zeile
-//! übernommen: Zeitgleichung und Deklination als Fourier-Reihe über den Tag des Jahres,
+//! Die Rechnung ist die NOAA-Näherung: Zeitgleichung und Deklination als Fourier-Reihe über den Tag des Jahres,
 //! Stundenwinkel bei 90,833° (Sonnenrand plus Brechung am Horizont). Genau auf ein bis
 //! zwei Minuten, das reicht für hell und dunkel.
 //!

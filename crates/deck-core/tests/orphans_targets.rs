@@ -90,7 +90,7 @@ fn a_dev_server_whose_command_line_mentions_claudes_temp_folder_is_not_claude() 
 
 #[test]
 fn a_process_tree_is_one_target_ended_top_down() {
-    let pnpm = "node C:\\npm\\node_modules\\pnpm\\bin\\pnpm.cjs nx serve management-ui";
+    let pnpm = "node C:\\npm\\node_modules\\pnpm\\bin\\pnpm.cjs nx serve web-ui";
     let procs = [
         pr(101, 100, "claude.exe", T0 + 1.0, "claude"),
         pr(102, 101, "node.exe", T0 + 2.0, pnpm),

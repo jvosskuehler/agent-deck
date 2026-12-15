@@ -307,7 +307,7 @@ pub type Finding = (&'static str, String);
 /// hereinkommen: so ist jede Regel ohne Dateisystem prüfbar. Geprüft wird, was am
 /// Exit-Code NICHT auffällt: die drei Fallen und ein Pfad in einen anderen Ordner.
 ///
-/// `resolve` löst Windows-Kurznamen auf (`C:\Users\JORRIT~1\…`): `norm_path` allein
+/// `resolve` löst Windows-Kurznamen auf (`C:\Users\MAXMUS~1\…`): `norm_path` allein
 /// macht aus Kurz- und Langnamen nicht denselben Text.
 pub fn audit(
     settings: &Map<String, Value>,

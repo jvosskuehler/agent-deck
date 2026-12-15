@@ -52,9 +52,9 @@ fn the_flag_line_is_split_like_a_shell_would() {
 
 #[test]
 fn the_launch_spec_survives_wt_and_powershell() {
-    let spec = wt::launch_spec("A1", r"C:\Users\Voßkühler\state", &["--model".into(), "opus[1m]".into()]);
+    let spec = wt::launch_spec("A1", r"C:\Users\Müßig\state", &["--model".into(), "opus[1m]".into()]);
     assert!(!spec.contains(';') && !spec.contains('"') && !spec.contains(' '));
-    assert_eq!(wt::decode_spec(&spec), Some(json!({"slot": "A1", "state": r"C:\Users\Voßkühler\state", "args": ["--model", "opus[1m]"]})));
+    assert_eq!(wt::decode_spec(&spec), Some(json!({"slot": "A1", "state": r"C:\Users\Müßig\state", "args": ["--model", "opus[1m]"]})));
 }
 
 #[test]

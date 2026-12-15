@@ -26,7 +26,7 @@ use crate::guard;
 use crate::report::{Grade, Report};
 
 /// App-Kennung des Decks: der `identifier` aus `app/src-tauri/tauri.conf.json`.
-pub const APP_ID: &str = "de.idm.agentdeck";
+pub const APP_ID: &str = "AgentDeck.Panel";
 pub const LINK_NAME: &str = "Agent Deck.lnk";
 const DESCRIPTION: &str = "Dashboard für parallel laufende Claude-Code-Agenten";
 

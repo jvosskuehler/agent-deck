@@ -139,7 +139,7 @@ pub fn write_values(v: &WriteValues, path: &Path) -> std::io::Result<Map<String,
     Ok(d)
 }
 
-/// Vorgaben einer frischen Installation (Jorrits Wahl vom 17.11.2026): Bypass und Effort
+/// Vorgaben einer frischen Installation: Bypass und Effort
 /// high. Das Modell ist `MODEL_CHOICES[0]`, die Sprache ohne Eintrag Deutsch; beides
 /// braucht keinen Eintrag.
 pub const DEFAULT_MODE: &str = BYPASS_MODE;

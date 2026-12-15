@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn gather_sorts_a_pile_by_slot_number() {
-        // Nach dem Umschalten am KVM liegen alle übereinander auf dem Laptop.
+        // Nach dem Umschalten am KVM liegen alle übereinander auf einem Monitor.
         let d = FakeDesktop::default();
         d.add_wt(Hwnd(20), "B20", Rect::new(0, 0, 1200, 800), false);
         d.add_wt(Hwnd(5), "B5", Rect::new(100, 50, 1300, 850), false);

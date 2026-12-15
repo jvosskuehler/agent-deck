@@ -53,7 +53,7 @@ fn found(records: &[Value]) -> Option<(String, u32, u32)> {
 
 #[test]
 fn an_edit_with_an_absolute_path_names_the_worktree_and_counts_as_write() {
-    let r = [edit(&format!(r"{REPOS}\wt\4116-ui\apps\management-ui\src\page.tsx"))];
+    let r = [edit(&format!(r"{REPOS}\wt\4116-ui\apps\web-ui\src\page.tsx"))];
     assert_eq!(found(&r), Some((format!(r"{REPOS}\wt\4116-ui"), 1, 0)));
 }
 
@@ -119,7 +119,7 @@ fn overview_and_cleanup_commands_do_not_count() {
     let round = "for d in x; do :; done; git -C wt/4062-api status; git -C wt/4116-ui status; git -C wt/3773-api status; git -C wt/4105-docs status";
     let r = vec![bash(round), bash(round), bash(round), bash(round)];
     assert_eq!(worktree_uses(&r), vec![], "Statusrunde über alle worktrees");
-    let rm = [bash("git -C demoprojekt-management-ui worktree remove ../wt/4116-ui"), bash("rm -rf wt/4116-ui")];
+    let rm = [bash("git -C demoprojekt-web-ui worktree remove ../wt/4116-ui"), bash("rm -rf wt/4116-ui")];
     assert_eq!(worktree_uses(&rm), vec![]);
 }
 

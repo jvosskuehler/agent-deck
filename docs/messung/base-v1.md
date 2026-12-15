@@ -1,6 +1,6 @@
 # Vorher (base) und nachher (v1)
 
-Test-VM deck-install, je Ablauf ohne und mit Last (`-load6`), ausgewertet mit demselben `host/analyze.py` (17cbfbf). v1 = Stand 0be73ca; die Reserve über die Schlange (0a46db9) ändert diese Abläufe nicht, weil die Team-Ausgabe keine Reserve hat.
+Test-VM, je Ablauf ohne und mit Last (`-load6`), ausgewertet mit demselben `host/analyze.py` (17cbfbf). v1 = Stand 0be73ca; die Reserve über die Schlange (0a46db9) ändert diese Abläufe nicht, weil die Team-Ausgabe keine Reserve hat.
 
 | Ablauf | Abschnitt | Dauer ms | Fokus da ms | Vorhang ab ms | Vorhang ms | Vorhänge | unter Vorhang ms | Fokuswechsel | neues sichtbar ms | sichtb. Lagewechsel | Zwischenlagen | Hin und Her | Ring fehlt ms | Ring ohne Fenster ms | Ring/Schatten blinzelt | Video: Lagewechsel | Video: Lückenbilder | Video: ruhig nach ms |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

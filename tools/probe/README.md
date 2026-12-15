@@ -1,6 +1,6 @@
 # Messstand: Fensterabläufe des Decks messen
 
-Misst in einer Windows-VM auf dem Titan, wie das Deck Agentenfenster öffnet, schließt,
+Misst in einer Windows-VM unter KVM/libvirt, wie das Deck Agentenfenster öffnet, schließt,
 umordnet, holt und versteckt. Nie auf
 dem eigenen Rechner: die Abläufe nehmen Fokus und Maus.
 
@@ -15,27 +15,27 @@ dem eigenen Rechner: die Abläufe nehmen Fokus und Maus.
 | `guest/gridmove.ps1` | VM | einen Chat am Griff an einen anderen Platz im Raster ziehen (echte Maus), Gegenprobe per Ziehen im Panel; je Zug Fotos, Ereignisprotokoll und Lage von Fenstern, Panel, `slot_order.json`, `restore.json` |
 | `guest/deck.ps1` | VM | Deck mit DevTools-Port starten (`AGENT_DECK_DEVTOOLS_PORT`, `ui_windows.rs`), Befehle der Oberfläche aufrufen (`invoke` wie ein Klick), Kosten lesen |
 | `guest/accounts.ps1` | VM | Hilfen für die Prüfung mehrerer Konten: echte Mausklicks auf Elemente der Oberfläche, Bildschirmfoto in echten Pixeln, Anmeldung eines Kontos nachstellen, Nutzung vorgeben, Aufrufe der Attrappe lesen |
-| `guest/restore.ps1` | VM | Chats nach einem Neustart des Rechners: zwei Blöcke, zweites Konto, zwei Chats in der Ablage herstellen, über Kachel oder Alt+F4 schließen, nur das Deck neu starten, Befund samt Foto (`restore.json`, `standby.json`, Aufrufe der Attrappe, Log). Neu gestartet wird von außen (`shutdown /r`, `shutdown /s` mit `titan vm start`, `virsh destroy`) |
+| `guest/restore.ps1` | VM | Chats nach einem Neustart des Rechners: zwei Blöcke, zweites Konto, zwei Chats in der Ablage herstellen, über Kachel oder Alt+F4 schließen, nur das Deck neu starten, Befund samt Foto (`restore.json`, `standby.json`, Aufrufe der Attrappe, Log). Neu gestartet wird von außen (`shutdown /r`, `shutdown /s` mit `virsh start`, `virsh destroy`) |
 | `guest/blocker.ps1` | VM | hält das Herunterfahren auf (`WM_QUERYENDSESSION` mit FALSE, `ShutdownBlockReasonCreate`) und schreibt alle 50 ms mit, wann Konsolen, Terminals und Deck zugehen; Start mit `restore.ps1 -Step blocker -Arg <s>`, Herunterfahren ohne Zwang mit `-Step shutdown-soft` (über SSH käme es als `ENDSESSION_CRITICAL`) |
 | `guest/session.ps1` | VM | Skript in der Desktop-Sitzung ausführen (SSH läuft in Sitzung 0 ohne Bildschirm) |
 | `guest/prepare.ps1`, `guest/install-deck.ps1` | VM | einmal: Desktop einfarbig Magenta, Attrappe, Repos-Ordner; je Stand: Paket installieren |
-| `host/vncrec.py` | Titan | Bildschirm der VM von außen über QEMU-VNC aufnehmen (60-Bilder-Raster, echte Auflösung ~30 ms) |
-| `host/analyze.py`, `host/analyze_video.py`, `host/burst.py` | Titan | Kennzahlen aus Protokoll und Video; Anzahl, Reihenfolge und Zeit bis tippbereit der Burst-Abläufe |
+| `host/vncrec.py` | Host | Bildschirm der VM von außen über QEMU-VNC aufnehmen (60-Bilder-Raster, echte Auflösung ~30 ms) |
+| `host/analyze.py`, `host/analyze_video.py`, `host/burst.py` | Host | Kennzahlen aus Protokoll und Video; Anzahl, Reihenfolge und Zeit bis tippbereit der Burst-Abläufe |
 | `host/timeline.py` | überall | Ereignisprotokoll lesbar, Zeiten ab der Marke (zur Ursachensuche) |
-| `host/table.py`, `host/sidebyside.py` | Laptop, Titan | Tabelle eines oder zweier Stände; Vorher/Nachher-Video nebeneinander |
-| `run.sh` | Laptop (Git Bash) | ein Ablauf von vorn bis hinten, Ergebnis nach `docs/messung/<label>/<ablauf>/` |
-| `all.sh`, `reanalyze.sh`, `videos.sh` | Laptop | alle Abläufe eines Stands (ohne und mit Last); Neuauswertung auf dem Titan; Videos vorher/nachher |
-| `vm.sh` | Laptop | welche VM misst (`DECK_PROBE_VM`, Vorgabe `deck-probe`), ihr VNC-Port und der Arbeitsordner auf dem Titan |
+| `host/table.py`, `host/sidebyside.py` | Arbeitsrechner, Host | Tabelle eines oder zweier Stände; Vorher/Nachher-Video nebeneinander |
+| `run.sh` | Arbeitsrechner (Git Bash) | ein Ablauf von vorn bis hinten, Ergebnis nach `docs/messung/<label>/<ablauf>/` |
+| `all.sh`, `reanalyze.sh`, `videos.sh` | Arbeitsrechner | alle Abläufe eines Stands (ohne und mit Last); Neuauswertung auf dem Host; Videos vorher/nachher |
+| `vm.sh` | Arbeitsrechner | welcher Host (`DECK_PROBE_HOST`, SSH-Ziel) und welche VM misst (`DECK_PROBE_VM`, Vorgabe `deck-probe`), ihr VNC-Port und der Arbeitsordner auf dem Host |
 
 ## Einrichten (einmal)
 
-1. VM: `titan vm new deck-probe --guest ~/VMs/deck-probe/guest --memory 8 --cpus 6`; in
-   der libvirt-Beschreibung `<model type='vga' vram='32768'><resolution x='1920' y='1080'/></model>`
+1. VM: Windows Server unter libvirt/KVM, Name `deck-probe`, 8 GB, 6 Kerne, per SSH unter
+   ihrem Namen erreichbar (`~/.ssh/config`); in der libvirt-Beschreibung `<model type='vga' vram='32768'><resolution x='1920' y='1080'/></model>`
    (sonst 1280×800, der Basic Display Adapter kann die Auflösung nicht selbst ändern).
 2. In der VM nach `C:\probe`: `ffmpeg` ist nicht nötig, aber PowerShell 7
    (`C:\Program Files\PowerShell\7`), die Dateien aus `guest/`; dann
    `session.ps1 -File C:\probe\prepare.ps1`.
-3. Titan: `~/deckprobe/venv` mit `numpy` und `imageio-ffmpeg` (`uv venv`, `uv pip install`).
+3. Host (`DECK_PROBE_HOST`): `~/deckprobe/venv` mit `numpy` und `imageio-ffmpeg` (`uv venv`, `uv pip install`).
    VNC-Port der VM: `virsh -c qemu:///system vncdisplay deck-probe` (:3 = 5903).
 4. Paket bauen (`tools\package.ps1 -OutDir …`), nach `C:\probe\` kopieren,
    `session.ps1 -File C:\probe\install-deck.ps1 -Params "C:\probe\<paket>.zip -Fresh"`.
@@ -55,7 +55,7 @@ Zwei Stände vergleichen: Paket je Stand bauen, nacheinander installieren
 
 Eine andere VM als `deck-probe` (etwa weil dort gerade jemand misst):
 `DECK_PROBE_VM=deck-install tools/probe/all.sh v5 6`. Den VNC-Port fragt `vm.sh` bei
-libvirt nach, Läufe und Auswertung liegen auf dem Titan dann unter `~/deckprobe-<VM>`.
+libvirt nach, Läufe und Auswertung liegen auf dem Host dann unter `~/deckprobe-<VM>`.
 Andere Abläufe als die Vorgabe: `DECK_PROBE_SCENARIOS="burst burst-half"`.
 
 | Ablauf | Ausgangslage | Was passiert |

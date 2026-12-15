@@ -176,7 +176,7 @@ pub fn order_now(explicit: Option<&[String]>, lying: &[String], before: &[String
 /// Die Reihen nach dem Umsortieren, bevor die Fenster neu vermessen sind: `order` in den
 /// Reihenlängen von `rows`. Mitten im Umlegen gemessen lagen zwei Fenster in derselben
 /// Kachel, und das Panel schaltete für 0,8 s auf eine Reihe um und zurück (gemessen
-/// 06.12.2026 am Laptop). `None`, wenn die Zahl der Fenster nicht passt.
+/// 06.12.2026). `None`, wenn die Zahl der Fenster nicht passt.
 pub fn rows_like(rows: &[Vec<String>], order: &[String]) -> Option<Vec<Vec<String>>> {
     if rows.iter().map(Vec::len).sum::<usize>() != order.len() || order.is_empty() {
         return None;

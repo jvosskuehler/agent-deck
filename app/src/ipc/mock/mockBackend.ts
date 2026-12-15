@@ -244,7 +244,7 @@ export function createMockBackend(): Backend {
     restart_panel: () => console.info("[mock] Panel neu starten"),
     pick_folder: ({ start }) => {
       console.info("[mock] Ordner-Dialog ab", start);
-      return "C:/Users/kollegin/src";
+      return "C:/Users/nutzer/src";
     },
     show_block_menu: ({ letter }) => console.info("[mock] Kontextmenü des Kopfes", letter),
     panel_hold: () => undefined,

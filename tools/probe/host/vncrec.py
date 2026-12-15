@@ -1,4 +1,4 @@
-"""Bildschirm der Test-VM von außen aufnehmen, über den VNC-Server von QEMU auf dem Titan.
+"""Bildschirm der Test-VM von außen aufnehmen, über den VNC-Server von QEMU auf dem KVM-Host.
 
 Warum von außen: die VM hat nur den „Microsoft Basic Display Adapter“ (keine GPU).
 ffmpeg ddagrab findet dort kein D3D11-Gerät, gdigrab schafft 4 Bilder je Sekunde und
@@ -8,7 +8,7 @@ was die VM zeigt, ohne den Gast anzufassen.
 Ablauf: minimaler RFB-Client (Raw-Kodierung, 32 bit), jede Aktualisierung landet im
 Bildpuffer; ein zweiter Faden schreibt im festen 60-Hz-Raster den jeweils letzten Stand
 an ffmpeg (verlustfrei). Bild k zeigt also den Stand zur Zeit start + k/60 s auf der Uhr
-des Titan. QEMU frischt seinen Bildspeicher etwa alle 30 ms auf: die echte Auflösung in
+des Hosts. QEMU frischt seinen Bildspeicher etwa alle 30 ms auf: die echte Auflösung in
 der Zeit ist darum rund 33 ms, das Video hat 60 Bilder je Sekunde zum leichten Abgleich.
 
     python vncrec.py --port 5903 --seconds 60 --out a.mkv [--stop a.stop]

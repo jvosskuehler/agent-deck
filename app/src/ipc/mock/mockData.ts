@@ -120,7 +120,7 @@ export function initialBlocks(lang: Lang, now: number, extra = false, home: numb
     blocks.push({ letter: "A", name: "demoprojekt-management-api", home: false, connected: true, rows: [3], screenCols: 3, tiles: REPO.map((s) => tile(s, lang, selected, now)) });
   }
   if (extra) {
-    blocks.push({ letter: "C", name: "demoprojekt-client-electron", home: false, connected: true, rows: [2], screenCols: 3, tiles: EXTRA.map((s) => tile(s, lang, selected, now)) });
+    blocks.push({ letter: "C", name: "demoprojekt-desktop", home: false, connected: true, rows: [2], screenCols: 3, tiles: EXTRA.map((s) => tile(s, lang, selected, now)) });
   }
   return blocks;
 }
@@ -174,7 +174,7 @@ export function initialSettings(): SettingsView {
   };
 }
 
-/** Eine neue Installation: so sieht das Fenster beim ersten Start einer Kollegin aus. */
+/** Eine neue Installation: so sieht das Fenster beim ersten Start aus. */
 export function freshSettings(): Partial<SettingsView> {
   return {
     model: "",

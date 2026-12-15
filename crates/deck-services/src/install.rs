@@ -210,7 +210,7 @@ pub fn check(settings_file: &Path, bin_dir: &Path) -> Report {
     let mut r = Report::default();
     let Some(s) = read(settings_file, &mut r) else { return r };
     let exists = |p: &str| Path::new(p).exists();
-    // Kurznamen (`JORRIT~1`) auflösen: Text allein macht sie nicht gleich.
+    // Kurznamen (`MAXMUS~1`) auflösen: Text allein macht sie nicht gleich.
     let resolve = |p: &str| real_path(Path::new(p)).map_or_else(|| p.to_string(), |r| r.to_string_lossy().into_owned());
     let findings = hook_setup::audit(&s, &bin(bin_dir), &exists, &resolve);
     r.extend_notes(&findings);

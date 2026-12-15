@@ -6,7 +6,7 @@ members = ["app/src-tauri", "crates/deck-core", "crates/deck-win", "crates/deck-
 version = "0.4.0"
 edition = "2024"
 license = "MIT"
-authors = ["Jorrit Voßkühler"]
+authors = ["Agent Deck contributors"]
 
 # Zeilennummern im Backtrace reichen: volle Debug-Infos machten je Checkout über 20 GB
 # Build-Ausgabe (eine .pdb je Testdatei), und gebaut wird in vielen Worktrees zugleich.

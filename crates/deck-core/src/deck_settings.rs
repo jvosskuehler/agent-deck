@@ -1,7 +1,7 @@
 //! `deck_settings.json`: Schlüssel, Vorgaben und Versionierung der Deck-Einstellungen.
 //!
 //! **Warum versioniert.** Bis Nov. 2026 lief das Deck nur bei seinem Autor, mit festen
-//! Annahmen (`opus[1m]` erzwungen, `~/Repos`). Seit Kolleginnen und Kollegen das Deck
+//! Annahmen (`opus[1m]` erzwungen, `~/Repos`). Seit andere das Deck
 //! installieren, gilt für eine neue Installation nichts davon. Eine Datei ohne
 //! `settings_version` stammt aber von einer bestehenden Installation: dort schreibt
 //! [`migrate`] die bisherigen Werte ausdrücklich hinein, damit sich nichts ändert. Danach

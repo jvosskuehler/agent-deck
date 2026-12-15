@@ -9,7 +9,8 @@ VS-Code-Extension bis 09.11.2026, Python/tkinter bis `2856494`
 **Die Oberfläche ist nicht Nebensache, sie ist der Grund für den Umbau.** Der .NET-Port
 (Juli 2026) hatte die Rechnung sauber portiert, aber das Aussehen fehlte, und daran ist
 er gescheitert. Jede Änderung am Aussehen wird angeschaut (Screenshot), nicht nur gebaut,
-und zwar in einer Windows-VM auf dem Titan (`titan vm`), nie auf Jorrits Laptop.
+und zwar in einer Windows-Test-VM, nie auf dem eigenen Arbeitsrechner (die Proben
+nehmen Fokus und Maus).
 
 ## Wo was steht
 
@@ -60,7 +61,7 @@ pwsh tools\package.ps1                               # Paket dist\agent-deck-<ve
 ```
 
 `tools\install.ps1`, `uninstall.ps1` und `package.ps1` müssen auch unter Windows
-PowerShell 5.1 laufen (Kolleginnen und Kollegen haben oft kein pwsh): UTF-8 mit BOM,
+PowerShell 5.1 laufen (viele Rechner haben kein pwsh): UTF-8 mit BOM,
 keine 7er-Syntax (`??`, `?:`, `&&`), jeder `winget`-Aufruf mit `--source winget`.
 
 `cargo` liegt unter `%USERPROFILE%\.cargo\bin` (ohne PATH-Eintrag). Das Deck läuft aus

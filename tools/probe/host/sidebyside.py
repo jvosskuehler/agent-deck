@@ -1,4 +1,4 @@
-"""Vorher/Nachher-Video eines Ablaufs nebeneinander (ffmpeg hstack), auf dem Titan.
+"""Vorher/Nachher-Video eines Ablaufs nebeneinander (ffmpeg hstack), auf dem KVM-Host.
 
     python sidebyside.py <run_vorher> <run_nachher> <abschnitt> <out.mp4> [--before 0.5] [--after 3]
 

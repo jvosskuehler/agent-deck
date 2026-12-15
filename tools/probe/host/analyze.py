@@ -261,7 +261,7 @@ def main():
         import analyze_video
         metrics["video"] = analyze_video.analyze(video, events, ring)
     elif (folder / "metrics.json").exists():
-        # Ohne Video (etwa auf dem Laptop nachgerechnet): die Videowerte von vorher behalten.
+        # Ohne Video (etwa auf dem Arbeitsrechner nachgerechnet): die Videowerte von vorher behalten.
         try:
             old = json.loads((folder / "metrics.json").read_text(encoding="utf-8"))
             if old.get("video"):

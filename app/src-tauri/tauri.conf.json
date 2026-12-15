@@ -3,7 +3,7 @@
   "productName": "Agent Deck",
   "mainBinaryName": "agent-deck",
   "version": "0.4.0",
-  "identifier": "de.idm.agentdeck",
+  "identifier": "AgentDeck.Panel",
   "build": {
     "beforeDevCommand": "pnpm helpers && pnpm dev",
     "devUrl": "http://localhost:1420",

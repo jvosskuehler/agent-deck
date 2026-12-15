@@ -6,7 +6,7 @@
 //! - `deck_settings.json` für alles Deck-Eigene: Modell (dort mit `[1m]`, als
 //!   `--model` mitgegeben; leer = ohne), Andockkante und Repos-Ordner
 //!   (`deck_core::deck_settings`). Ein- und Ausschalter gibt es im Fenster nicht. Der Repos-Ordner war vom 09.11. bis 17.11.2026 bewusst
-//!   nicht im Fenster; seit Kolleginnen und Kollegen das Deck installieren, gehört er
+//!   nicht im Fenster; seit andere das Deck installieren, gehört er
 //!   wieder hinein (docs/DESIGN.md).
 //!
 //! Schlüssel, die der Kern nicht kennt, gehen an die Erweiterungen (`extension.rs`); ihre

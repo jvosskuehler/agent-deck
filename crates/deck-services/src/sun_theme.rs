@@ -1,8 +1,7 @@
 //! Windows hell oder dunkel schalten, wie es die Einstellungen von Windows tun: die
 //! beiden Werte unter `HKCU\…\Themes\Personalize` setzen und allen Fenstern Bescheid
 //! geben (`WM_SETTINGCHANGE` mit „ImmersiveColorSet“). Gebraucht von „Hell/Dunkel:
-//! Sonnenstand“ ([`crate::sun_switch`]); vorher tat das Jorrits geplante Aufgabe
-//! „DarkModeZeitplan“ mit genau diesen Schritten.
+//! Sonnenstand“ ([`crate::sun_switch`]).
 //!
 //! Hinter dem Trait [`WindowsTheme`], Tests bekommen eine Attrappe. Die echte Fassung
 //! schreibt nur, solange [`crate::guard`] nicht sperrt; ausgenommen ist ein Schlüssel unter

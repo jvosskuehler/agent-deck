@@ -4,7 +4,7 @@
 //! Auftrag zieht den Vorhang, versteckt jedes Fenster sofort und legt die übrigen des
 //! Blocks zusammen. Wer klickt, solange der Vorhang steht oder bis 0,45 s nach dem letzten
 //! Klick ([`after_round`]), kommt unter denselben. Die Shells beendet erst danach ein
-//! eigener Thread ([`end_shells`]): `taskkill /T` braucht am Laptop rund 750 ms, so lange
+//! eigener Thread ([`end_shells`]): `taskkill /T` braucht rund 750 ms, so lange
 //! stand vorher das Standbild.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

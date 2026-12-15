@@ -13,7 +13,7 @@ pub const GATHER_MAX_S: f64 = 4.0;
 /// So lange wartet der Vorhang höchstens auf das Fenster eines gestarteten Agenten (s).
 pub const OPEN_WAIT_S: f64 = 5.0;
 /// So lange nach dem letzten Klick bleibt ein fertig gelegter Vorhang noch für den nächsten
-/// stehen (s). Am Laptop lag die übernommene Reserve nach 0,39 s, der zweite Klick kam nach
+/// stehen (s). Gemessen lag die übernommene Reserve nach 0,39 s, der zweite Klick kam nach
 /// 0,45 s: ohne diese Frist sah man 90 ms lang die halbe Lage. Gezählt ab dem Klick, nicht
 /// ab dem Fenster: ein Agent, der länger zum Aufgehen braucht, wartet auf niemanden.
 pub const FOLLOW_S: f64 = 0.45;

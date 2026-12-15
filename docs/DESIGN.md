@@ -1,9 +1,7 @@
 # Gestaltung des Agent Decks
 
-Verbindlich. Aufbau und Aufteilung gewählt von Jorrit am 06.11.2026 im Design-Canvas
-(Seite „Runde 3“): **Aufteilung der Karte aus Variante 05.** Der Look ist seit 09.11.2026
-der **Papier-Look, Variante „02 Farbfeld“** (Canvas
-https://claude.ai/artifact/HDeLhN3i7DADxWqu4EoPzz), passend zu den Terminal-Agenten
+Verbindlich. Aufbau und Aufteilung: **Aufteilung der Karte aus Variante 05.** Der Look
+ist seit 09.11.2026 der **Papier-Look, Variante „02 Farbfeld“**, passend zu den Terminal-Agenten
 (Windows-Terminal-Profil „Agent Deck“: Rosé Pine Dawn / Rosé Pine, IBM Plex Mono). Die
 Vorlagen liegen als HTML in `docs/design-refs/` und enthalten die exakten Werte:
 
@@ -151,7 +149,7 @@ Kachel frei (`wt_gap.rs`). Dort liegt das **Kostenfenster** (`#/costs`,
 
 ## Standby-Ablage
 
-Gewählt von Jorrit im Design-Canvas, Farbschema „Deck“: Marken und Karte in
+Farbschema „Deck“: Marken und Karte in
 der Statusfläche. Agentenfenster lassen sich an den Rand parken: **links Langläufer**
 (der Agent arbeitet stundenlang weiter), **rechts Brachliegendes** (man wartet auf einen
 Menschen). Gezeichnet wird in einem durchsichtigen Fenster über der ganzen Arbeitsfläche
@@ -238,7 +236,7 @@ des Decks steht: das Panel am selben Rand öffnet keine Marken.
 ## Konten
 
 Nur mit mehr als einem Claude-Konto (`DeckView.accounts` nicht leer); mit einem sieht das
-Panel aus wie ohne. Gewählt im Canvas als Variante „B · Ein Schalter, ruhige Kacheln“
+Panel aus wie ohne. Variante „B · Ein Schalter, ruhige Kacheln“
 (27.11.2026): wer dem Standard folgt, trägt in Ruhe nichts.
 
 - **Kontofarben** nach der Stelle des Kontos in der Liste, fünf je Modus
@@ -366,8 +364,7 @@ Eigenes Fenster im Papier-Look: Grund in Panelfarbe, Segmente auf dem Overlay (g
 hell als Blatt im Kartengrund, dunkel eine Stufe heller). Die Höhe folgt dem Inhalt
 (`useDialogFit`), höchstens bis zur Arbeitsfläche, darüber rollt es.
 
-**Aufs Nötigste** (seit 09.12.2026, Jorrits Wahl „A Zeilen“ im Canvas „Agent Deck:
-Einstellungen aufs Nötigste“): ein Fenster, eine Spalte, 480 breit, jede Einstellung
+**Aufs Nötigste** (seit 09.12.2026, Variante „A Zeilen“): ein Fenster, eine Spalte, 480 breit, jede Einstellung
 eine Zeile im Raster `88px 1fr` (Name links 12 px, die Bedienung rechts; Segmente 26 px
 hoch, Felder 32 px). Abschnittstitel klein in Versalien (11 px, halbfett, gedämpft),
 Abschnitte durch Haarlinien getrennt. Erklärungen stehen nur dort, wo eine Wahl über das
@@ -408,7 +405,7 @@ Dialog Zeilen hinzufügt oder einen neuen baut, prüft das am Screenshot.
 Bewusst **nicht** (seit 09.11.2026): kein Warnsatz und kein Rot bei Bypass, kein Ring um
 den Chat, kein „Repo öffnen“. Der Repos-Ordner war vom 09.11. bis 17.11.2026 ebenfalls
 draußen, weil nur der Autor das Deck benutzte. Diese Entscheidung ist zurückgenommen:
-seit Kolleginnen und Kollegen das Deck installieren, darf nichts Persönliches fest
+seit andere das Deck installieren, darf nichts Persönliches fest
 eingebaut sein, und der Ordner muss sich ohne Handarbeit an `deck_settings.json`
 einstellen lassen. Ein Feld für ein Jira-Projekt gibt es in dieser Ausgabe nicht: das
 Deck erkennt Tickets an ausgeschriebenen Keys (`docs/DATEIEN.md`).
