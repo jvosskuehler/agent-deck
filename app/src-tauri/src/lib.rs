@@ -29,6 +29,7 @@ pub mod dock_drag;
 pub mod extension;
 pub mod agent_windows;
 pub mod autoscroll;
+pub mod folder_rows;
 pub mod hotkey;
 pub mod instance_guard;
 pub mod launcher;
@@ -39,6 +40,7 @@ pub mod updater;
 pub mod worktree_cleanup;
 pub mod panel_skin;
 pub mod peek_scroll;
+pub mod plus_menu;
 pub mod poll;
 pub mod refs_files;
 pub mod reserve_agent;
@@ -121,6 +123,8 @@ mod tests_reopen_closed;
 mod tests_resume;
 #[cfg(test)]
 mod tests_standby;
+#[cfg(test)]
+mod tests_rows;
 #[cfg(test)]
 mod tests_tiles;
 
@@ -290,6 +294,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         commands::submit_ticket,
         commands::open_keys,
         commands::show_block_menu,
+        commands::show_plus_menu,
         commands::panel_hold,
         commands::panel_drag,
         commands::get_standby,

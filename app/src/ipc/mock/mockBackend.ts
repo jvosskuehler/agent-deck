@@ -247,6 +247,7 @@ export function createMockBackend(): Backend {
       return "C:/Users/nutzer/src";
     },
     show_block_menu: ({ letter }) => console.info("[mock] Kontextmenü des Kopfes", letter),
+    show_plus_menu: () => console.info("[mock] Kontextmenü der ＋-Karte"),
     panel_hold: () => undefined,
     panel_drag: ({ mode }) => console.info("[mock] Panel ziehen", mode),
     focus_block: ({ letter }) => console.info("[mock] Fenster nach vorn", letter),

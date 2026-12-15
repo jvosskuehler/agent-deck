@@ -74,7 +74,8 @@ nicht auf das erste Ereignis warten muss.
 | `set_setting` | `key` (Feldname aus `SettingsView` oder Schlüssel einer Erweiterung), `value` | `SettingsView` | sofort speichern; einen Schlüssel, den der Kern nicht kennt, bekommt die Erweiterung (`DeckExtension::set_setting`) |
 | `pick_folder` | `start` (Ordner, in dem der Dialog aufgeht) | Pfad oder `null` (abgebrochen) | „Ändern…“ am Repos-Ordner: Ordner-Dialog von Windows (`deck_win::folder_pick`), modal zum fragenden Fenster; gespeichert wird danach per `set_setting` |
 | `restart_panel` | – | – | „Panel neu starten“: frische Instanz mit denselben Argumenten, diese endet |
-| `show_block_menu` | `letter` | – | Rechtsklick auf den Kopf eines Blocks: natives Menü (vergessen) |
+| `show_block_menu` | `letter` | – | Rechtsklick auf den Kopf eines Blocks: natives Menü (Ordner anheften bzw. lösen, vergessen) |
+| `show_plus_menu` | – | – | Rechtsklick auf die ＋-Karte: natives Menü, in jeder Reihe dasselbe (angeheftete Ordner, letzte Sessions fortsetzen, neue Session in einem Repo oder anderen Ordner, lösen; `plus_menu.rs`). Jede Session landet in der Reihe ihres Ordners |
 | `panel_hold` | `hold: boolean` | – | Karte oder Block wird gezogen: Panel bleibt offen (höchstens 60 s) |
 | `panel_drag` | `mode`: `move` \| `zoom` \| `slide`, `x`, `y` (Stelle des Drucks, CSS-Pixel) | – | Rust folgt dem Zeiger, bis die Taste los ist, und merkt sich das Ergebnis. `move`/`zoom` nur frei schwebend (verschieben bzw. zoomen), `slide` nur angedockt: der Streifen an der Bildschirmkante schiebt das Deck die Kante entlang (`dock_along`) |
 | `focus_block` | `letter` | – | Klick auf den Repo-Namen: Fenster des Blocks nach vorn (wie `show_window` in Python) |
@@ -124,8 +125,9 @@ nicht auf das erste Ereignis warten muss.
 
 ### Blockkopf, Neustart, Zoom (Stand 07.11., Lückenschluss zur Python-Fassung)
 
-- Kopf eines Blocks (`connect.py`): Rechtsklick → natives Menü mit „<Repo> vergessen“
-  (nicht beim Heimat-Block; der hat kein Menü). Das frühere „Mit VS-Code-Fenster
+- Kopf eines Blocks (`connect.py`): Rechtsklick → natives Menü mit „Anheften“ bzw.
+  „Lösen“ (seit 15.12.2026) und „<Repo> vergessen“ (nicht beim Heimat-Block; der hat
+  kein Menü). Das frühere „Mit VS-Code-Fenster
   verbinden …“ ist mit den VS-Code-Agenten entfallen (seit 09.11.2026 nur Windows Terminal).
 - `TooltipView.origin`: Herkunftszeilen über Ticket und Zusammenfassung („Repo · Fenster
   A · A2“, bei worktree „↳ wt/<Ordner>“), wie `hover.py: _origin_lines`.

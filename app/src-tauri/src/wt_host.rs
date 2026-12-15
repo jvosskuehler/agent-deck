@@ -317,6 +317,13 @@ impl WtHost {
         self.hosts.read().ok().and_then(|h| h.get(win).cloned())
     }
 
+    /// Hat der Block einen Agenten, der (noch) nicht als lebend zählt: angefordert, das
+    /// Fenster noch nicht da, oder die versteckte Reserve einer Erweiterung?
+    pub fn starting(&self, win: &str) -> bool {
+        let in_win = |n: &str| wt::split_slot(n).is_some_and(|(w, _)| w == win);
+        self.pending.keys().any(|n| in_win(n)) || self.reserve.slot().is_some_and(in_win)
+    }
+
     /// `(Buchstabe, Ordner)` aller WT-Blöcke.
     pub fn blocks(&self) -> Vec<(String, String)> {
         self.hosts().into_iter().collect()

@@ -103,6 +103,7 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 | `wsl_home`, `wsl_mount_root` | Text | Installer | – | `$HOME` und Einhängepunkt der Laufwerke (`/mnt/`) in der Distro; fehlen sie, fragt das Deck beim Start die Distro (`agent_env.rs`) und trägt sie ein |
 | `accounts` | Liste | fehlt | – | Weitere Claude-Konten, je `{id, label, dir}` (unten, „Konten“). Das Hauptkonto steht nicht darin; ein Eintrag mit der Id `main` trägt nur dessen Namen |
 | `default_account` | Text | fehlt = `main` | – | Konto neuer Agenten und Ziel aller nicht festgelegten. Unbekannte Id = `main`. Ist es voll, setzt das Deck selbst ein freies |
+| `pinned_folders` | Liste von Pfaden | fehlt | – | Angeheftete Ordner im Menü der ＋-Karte (`deck_core::start_folders`), als Windows-Pfade wie in `wt_hosts.json` (in WSL `\\wsl.localhost\…`); die letzte Nadel nimmt den Schlüssel mit |
 
 Dazu wie bisher ohne Version: `dock_edge`, `dock_along`, `panel_pos`, `panel_zoom`, die
 Tastenkürzel (`jump_hotkey` …), `middle_scroll` (`false` = kein Scrollen mit der mittleren

@@ -37,6 +37,8 @@ interface Props {
   onCreate(letter: string): void;
   /** Rechtsklick auf den Kopf. */
   onBlockMenu(letter: string): void;
+  /** Rechtsklick auf die ＋-Karte (in jeder Reihe dasselbe Menü). */
+  onAddMenu(): void;
   onTileDragEnd(): void;
   /** Slot der Karte, deren Kontoliste offen ist. */
   accountMenuSlot: string | null;
@@ -134,6 +136,7 @@ export const Block = forwardRef<HTMLElement, Props>(function Block(props, ref) {
           <AddTile
             label={t(lang, "newAgentIn", { name: block.name })}
             onClick={() => props.onCreate(block.letter)}
+            onMenu={props.onAddMenu}
             place={placeAt(cells, order.length, cols)}
           />
         )}

@@ -17,6 +17,15 @@ pub enum MenuAction {
     AccountNow(String),
     /// Kopf eines Blocks: Bindung des Buchstabens vergessen.
     Forget(String),
+    /// ＋-Karte: neue Session in diesem Ordner (Windows-Pfad).
+    NewIn(String),
+    /// ＋-Karte: Session fortsetzen (Session-ID, Ordner, wie Claude ihn meldet).
+    Resume(String, String),
+    /// ＋-Karte: Ordner im Dialog wählen und dort starten.
+    OtherFolder,
+    /// Ordner anheften bzw. lösen (＋-Karte, Kopf eines Blocks).
+    Pin(String),
+    Unpin(String),
 }
 
 impl MenuAction {
@@ -31,6 +40,12 @@ impl MenuAction {
             MenuAction::Account(s, id) => format!("account|{s}|{}", id.as_deref().unwrap_or("")),
             MenuAction::AccountNow(s) => format!("account-now|{s}"),
             MenuAction::Forget(w) => format!("forget|{w}"),
+            // Ordner stehen im letzten Feld: dort dürfen sie selbst `|` enthalten.
+            MenuAction::NewIn(f) => format!("new||{f}"),
+            MenuAction::Resume(sid, cwd) => format!("resume|{sid}|{cwd}"),
+            MenuAction::OtherFolder => "other|".to_string(),
+            MenuAction::Pin(f) => format!("pin||{f}"),
+            MenuAction::Unpin(f) => format!("unpin||{f}"),
         }
     }
 
@@ -50,6 +65,11 @@ impl MenuAction {
             ("account", Some(v)) => MenuAction::Account(slot, Some(v).filter(|v| !v.is_empty())),
             ("account-now", None) => MenuAction::AccountNow(slot),
             ("forget", None) => MenuAction::Forget(slot),
+            ("new", Some(f)) if slot.is_empty() && !f.is_empty() => MenuAction::NewIn(f),
+            ("resume", Some(cwd)) if !slot.is_empty() && !cwd.is_empty() => MenuAction::Resume(slot, cwd),
+            ("other", None) if slot.is_empty() => MenuAction::OtherFolder,
+            ("pin", Some(f)) if slot.is_empty() && !f.is_empty() => MenuAction::Pin(f),
+            ("unpin", Some(f)) if slot.is_empty() && !f.is_empty() => MenuAction::Unpin(f),
             _ => return None,
         })
     }
@@ -79,11 +99,18 @@ mod tests {
             MenuAction::Account("D4".into(), None),
             MenuAction::AccountNow("D4".into()),
             MenuAction::Forget("B".into()),
+            MenuAction::NewIn(r"\\wsl.localhost\Ubuntu\home\dev\a|b".into()),
+            MenuAction::Resume("0a1b2c3d-0000-4000-8000-00000000000a".into(), "/home/dev/repos/api".into()),
+            MenuAction::OtherFolder,
+            MenuAction::Pin(r"C:\Repos\api".into()),
+            MenuAction::Unpin(r"C:\Repos\api".into()),
         ] {
             assert_eq!(MenuAction::parse(&a.id()), Some(a));
         }
         assert_eq!(MenuAction::parse("m-model"), None);
         assert_eq!(MenuAction::parse("close|A1|x"), None);
+        assert_eq!(MenuAction::parse("new||"), None, "ohne Ordner kein Start");
+        assert_eq!(MenuAction::parse("resume||/r"), None, "ohne Session kein Fortsetzen");
     }
 
     #[test]

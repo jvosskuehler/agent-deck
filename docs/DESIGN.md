@@ -84,6 +84,15 @@ Genau so groß wie eine Karte (197 × 118), gestrichelter Rand
 1,5 px hl-high (dunkel hl-med), Radius 14, „+“ mittig 18 px `#9893a5` (dunkel `#6f6b66`).
 Hover: Rand und „+“ eine Stufe dunkler (dunkel heller). Sie steht als letzte Karte der Reihe.
 
+Klick legt einen Agenten im Ordner der Reihe an. Rechtsklick öffnet ein natives Menü, in
+jeder Reihe dasselbe (`plus_menu.rs`): angeheftete Ordner (★, Klick startet dort), „Letzte
+Sessions“ (die 10 neuesten Claude-Sessions, „Titel · Ordner“, fortsetzen), „Neue Session
+in“ (Repos unter dem Repos-Ordner, je Starten / Anheften), „Anderer Ordner …“, „Lösen“.
+Natives Menü statt eigener Liste mit Nadeln wie in VS Code: es ist schon da, sieht aus wie
+die anderen Menüs und braucht keine Vorlage. Jede Session landet in der Reihe ihres
+Ordners; die gibt es dafür bei Bedarf neu, und sie verschwindet 30 s, nachdem ihr letzter
+Agent zu ist (`deck_core::folder_rows`). Die Heimat-Reihe bleibt.
+
 ## Blockkopf
 
 Repo-Name 12,5 px halbfett in Textfarbe (ist zugleich der Griff zum Umsortieren der
@@ -94,7 +103,8 @@ mehr: sie stammte aus der Zeit, als die Blöcke VS-Code-Fenster waren. Heimat-Bl
 (der Repos-Ordner) steht immer oben; ohne brauchbaren Repos-Ordner gibt es keinen.
 
 Der Kopf meint den ganzen Block: Klick auf den Repo-Namen holt seine Fenster nach vorn,
-Rechtsklick öffnet das native Menü (vergessen; beim Heimat-Block kein Menü). Ein ✕ für
+Rechtsklick öffnet das native Menü (Ordner anheften bzw. lösen, vergessen; beim
+Heimat-Block kein Menü). Ein ✕ für
 den ganzen Block gibt es bewusst nicht.
 
 ## Freie Kachel

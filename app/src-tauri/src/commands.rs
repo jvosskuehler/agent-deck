@@ -202,6 +202,12 @@ pub async fn show_block_menu(app: AppHandle, letter: String) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || menu::show_block(&app, &letter)).await.map_err(|e| e.to_string())
 }
 
+/// Rechtsklick auf die ＋-Karte (`plus_menu.rs`).
+#[tauri::command]
+pub async fn show_plus_menu(app: AppHandle) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || crate::plus_menu::show(&app)).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn panel_hold(app: AppHandle, hold: bool) -> Res<()> {
     dock::set_hold(&app, hold);

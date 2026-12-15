@@ -194,6 +194,10 @@ export function PanelView() {
                   }}
                   onCreate={commands.createAgent}
                   accountMenuSlot={accountMenu.openSlot}
+                  onAddMenu={() => {
+                    tip.cancel();
+                    commands.showPlusMenu();
+                  }}
                 />
               );
             })}

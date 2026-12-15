@@ -81,8 +81,10 @@ export interface Commands {
   pick_folder: { args: { start: string }; ret: string | null };
   /** „Panel neu starten“: frische Instanz, diese endet. */
   restart_panel: { args: Record<string, never>; ret: void };
-  /** Rechtsklick auf den Kopf eines Blocks: natives Menü (vergessen, verbinden). */
+  /** Rechtsklick auf den Kopf eines Blocks: natives Menü (anheften bzw. lösen, vergessen). */
   show_block_menu: { args: { letter: string }; ret: void };
+  /** Rechtsklick auf die ＋-Karte: natives Menü (angeheftet, letzte Sessions, neue Session in, anderer Ordner). */
+  show_plus_menu: { args: Record<string, never>; ret: void };
   /** Karte oder Block wird gezogen: Panel offen halten, auch wenn der Zeiger es verlässt. */
   panel_hold: { args: { hold: boolean }; ret: void };
   /** Freies Panel: Rust folgt dem Zeiger, bis die Taste los ist (verschieben bzw. zoomen). */
