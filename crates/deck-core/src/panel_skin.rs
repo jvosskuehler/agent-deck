@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(pixel(&img, 400, 200, 0), [0xed, 0xf4, 0xfa, 255], "keine an der Bildschirmkante");
         let (near, far) = (pixel(&img, 400, 200, 202)[3], pixel(&img, 400, 200, 222)[3]);
         assert!(near > far && near > 20 && far < 12, "Schatten läuft im Schattenraum aus: {near} → {far}");
-        assert_eq!(pixel(&img, 400, 1, 222)[3] < 40, true, "Ecke unten links ist fast leer");
+        assert!(pixel(&img, 400, 1, 222)[3] < 40, "Ecke unten links ist fast leer");
     }
 
     #[test]

@@ -56,6 +56,9 @@ pub fn set_bars(ctl: &mut StandbyCtl, slot: &str, bars: Vec<StandbyBar>) {
     }
 }
 
+/// Slot, Balken und Plan eines weggelegten Agenten.
+type Found = (String, Vec<StandbyBar>, Option<(StandbyPlan, u8)>);
+
 /// Ein Durchgang. `seen` merkt je Slot die zuletzt gemeldeten Anzahlen (Befehle, Agenten).
 fn tick(app: &AppHandle, seen: &mut BTreeMap<String, (usize, usize)>) {
     let s = shared(app);
@@ -74,7 +77,7 @@ fn tick(app: &AppHandle, seen: &mut BTreeMap<String, (usize, usize)>) {
     };
     // Gelesen wird ohne Sperre: ein großes Transcript soll weder Deck noch Zeiger aufhalten.
     let now = crate::now();
-    let found: Vec<(String, Vec<StandbyBar>, Option<(StandbyPlan, u8)>)> = transcripts
+    let found: Vec<Found> = transcripts
         .into_iter()
         .map(|(slot, path)| {
             let live = live_of(path.as_deref());

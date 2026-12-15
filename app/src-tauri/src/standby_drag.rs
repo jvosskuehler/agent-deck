@@ -207,7 +207,7 @@ impl Drag {
         c.push(app);
     }
 
-    fn into_mark(&self, app: &AppHandle, d: &dyn Desktop, side: Side) {
+    fn drop_into_mark(&self, app: &AppHandle, d: &dyn Desktop, side: Side) {
         let center = lock(&shared(app).standby).place_center(side, &self.slot);
         self.thumbs.shrink_away(ThumbId::Drag, rect(standby::mark_seed(self.size, self.work, side, center, self.scale)), SHRINK_MS);
         pause(SHRINK_MS);
@@ -219,7 +219,7 @@ impl Drag {
         let d = d.as_ref();
         match (target, self.origin) {
             (Target::Park(side), _) => {
-                self.into_mark(app, d, side);
+                self.drop_into_mark(app, d, side);
                 {
                     let mut c = lock(&s.standby);
                     c.parked.park(&self.slot, side, crate::now());
@@ -253,7 +253,7 @@ impl Drag {
                 self.end(app);
             }
             (Target::Stay, Origin::Parked(side)) => {
-                self.into_mark(app, d, side);
+                self.drop_into_mark(app, d, side);
                 self.end(app);
             }
         }
