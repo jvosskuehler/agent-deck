@@ -6,7 +6,7 @@
 //! ordnen, Heimat-Block oben. Was nur die App wissen kann (Verbindung, lebende Agenten je
 //! Block, Fensterlage), kommt als `WindowInfo` herein.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::accounts_view::AccountsInput;
 use crate::bind_store::BindStore;
@@ -70,6 +70,8 @@ pub struct DeckInput<'a> {
     pub usage: Option<UsageView>,
     /// Die Konten, wenn es mehr als eines gibt; sonst bleibt alles, wie es ohne war.
     pub accounts: Option<AccountsInput<'a>>,
+    /// Ordner, in dem jeder Agent startete (`restore.json`, `started_in`).
+    pub started_in: &'a BTreeMap<String, String>,
 }
 
 /// Merkt sich je Slot den zuletzt gezeigten Status und seit wann, für
@@ -140,6 +142,12 @@ impl DeckInput<'_> {
 
     fn connected(&self, letter: &str) -> bool {
         self.window(letter).is_some_and(|w| w.connected)
+    }
+
+    /// Der Ordnername für die Kachel, wenn der Agent nicht im Ordner seines Blocks startete.
+    fn foreign_folder(&self, slot: &str, letter: &str) -> Option<String> {
+        let name = crate::start_folders::folder_name(self.started_in.get(slot)?);
+        (!name.is_empty() && self.binding(letter) != Some(name.as_str())).then_some(name)
     }
 
     fn binding(&self, letter: &str) -> Option<&str> {
@@ -255,6 +263,7 @@ impl DeckInput<'_> {
             selected: self.active_slot == Some(slot),
             status_changed_at: memory.observe(slot, shown, self.now),
             account,
+            folder: self.foreign_folder(slot, &letter),
         };
         (tile, key)
     }

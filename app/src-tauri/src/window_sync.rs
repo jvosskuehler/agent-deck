@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use deck_core::config::WINDOWS;
 use deck_core::deck_settings::usable_repos_root;
 
 use crate::deck::Deck;
@@ -18,7 +19,24 @@ impl Deck {
         self.home_win = None;
         self.repos_root = usable_repos_root(&self.store.settings);
         let Some(path) = self.repos_root.clone() else { return };
-        self.home_win = self.row_for(&path.to_string_lossy(), crate::now());
+        let folder = path.to_string_lossy().into_owned();
+        let key = norm(&folder);
+        let existing = self.wt.blocks().into_iter().find(|(_, f)| norm(f) == key).map(|(w, _)| w);
+        let win = match existing {
+            Some(w) => w,
+            None => {
+                let free = WINDOWS.iter().find(|w| !self.store.bindings.contains_key(**w) && !self.wt.has(w));
+                let Some(free) = free else { return };
+                self.wt.open_repo(free, &folder);
+                free.to_string()
+            }
+        };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if self.store.bindings.get(&win) != Some(&name) {
+            self.store.bindings.insert(win.clone(), name);
+            self.store.save_bindings();
+        }
+        self.home_win = Some(win);
     }
 
     /// Eine Bindung ohne Windows-Terminal-Block abräumen (etwa die eines früheren
@@ -97,4 +115,9 @@ impl Deck {
         all.extend(markers.into_keys());
         all.into_iter().filter(|s| Deck::letter(s) == win).collect()
     }
+}
+
+/// Ordnerpfad zum Vergleichen: Trenner vereinheitlicht, ohne Schluss-Trenner, klein.
+fn norm(p: &str) -> String {
+    p.replace('/', "\\").trim_end_matches('\\').to_lowercase()
 }

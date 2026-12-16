@@ -28,15 +28,12 @@ fn launches(r: &Rig) -> Vec<Vec<String>> {
     r.launcher.0.lock().unwrap().clone()
 }
 
-/// Heimat-Block B, Reserve an, seit zwei Minuten keine Eingabe, Notepad vorn; das
-/// Fenster, das Windows Terminal gleich öffnet, gibt es schon (die Attrappe startet
-/// nichts). Heimat, weil die Reserve dort wohnt und eine andere leere Reihe nach einer
-/// Weile abgeräumt würde (`folder_rows`).
+/// Block B, Reserve an, seit zwei Minuten keine Eingabe, Notepad vorn; das Fenster, das
+/// Windows Terminal gleich öffnet, gibt es schon (die Attrappe startet nichts).
 fn quiet_desk() -> Rig {
     let mut r = rig();
     r.deck.ext = Extensions::new(vec![Box::new(WantsReserve)]);
     r.wt_block("B", "Repos");
-    r.deck.home_win = Some("B".into());
     r.desk.set_input_idle(120.0);
     r.desk.set_foreground(BEFORE, "Notepad", "Notepad");
     r.desk.add_wt(WINDOW, "B1", Rect::new(0, 0, 800, 600), false);

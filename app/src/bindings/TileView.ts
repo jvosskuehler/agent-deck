@@ -58,4 +58,9 @@ statusChangedAt: number,
 /**
  * Konto des Agenten (Pille an der Kachel); `None`, solange es nur ein Konto gibt.
  */
-account: TileAccount | null, };
+account: TileAccount | null, 
+/**
+ * Name des Ordners, in dem der Agent startete, wenn es nicht der seines Blocks ist
+ * (eine Session aus dem Menü der ＋-Karte); sonst `None`.
+ */
+folder: string | null, };

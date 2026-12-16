@@ -136,6 +136,8 @@ function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, pla
           immer da (auch leer), damit die Zeit nicht springt, wenn links etwas fehlt. */}
       <span className="tile-row tile-row--foot">
         <span className="tile-ref">
+          {tile.folder && <span className="tile-folder">{tile.folder}</span>}
+          {tile.folder && (tile.ticket || tile.pr) && " "}
           {tile.ticket && (
             <span className={`tile-ticket${tile.ticket.detected ? " tile-ref--detected" : ""}`}>{tile.ticket.text}</span>
           )}

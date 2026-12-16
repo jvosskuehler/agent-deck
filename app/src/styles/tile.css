@@ -153,6 +153,12 @@
   font-weight: 500;
 }
 
+/* Ordner einer Session aus dem Menü der ＋-Karte: in der Reihe eines anderen Ordners. */
+.tile-folder {
+  font-weight: 500;
+  color: var(--muted);
+}
+
 /* Nur geraten (Titel, Chat), nicht zugewiesen oder gemeldet: gedimmt. */
 .tile-ref--detected {
   opacity: 0.6;

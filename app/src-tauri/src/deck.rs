@@ -105,8 +105,6 @@ pub struct Deck {
     pub reserve_ts: f64,
     /// Mehrere Claude-Konten: Anmeldestand, laufende Umzüge (`accounts.rs`).
     pub acc: crate::accounts::AccountsState,
-    /// Wann jede Reihe zuletzt einen Agenten hatte (`folder_rows.rs`).
-    pub rows: deck_core::folder_rows::RowKeeper,
     last_cycle: Option<Vec<String>>,
     memory: StatusMemory,
     /// Rückfragen, die ohne Hook endeten (abgelehnt, abgebrochen), aus dem Transcript.
@@ -157,7 +155,6 @@ impl Deck {
             ext: Extensions::default(),
             reserve_ts: f64::NEG_INFINITY,
             acc: crate::accounts::AccountsState::default(),
-            rows: Default::default(),
             last_cycle: None,
             memory: StatusMemory::default(),
             queries: QueryWatch::default(),
@@ -181,7 +178,6 @@ impl Deck {
         self.drive_resumes(steady);
         self.drive_restores(now, steady);
         self.hand_holds_to_host();
-        self.drop_empty_rows(now);
         // Konten: Anmeldestand, Usage je Konto, bei vollem Standardkonto wechseln.
         self.refresh_accounts(now);
         self.wt.front_login_windows();
@@ -383,6 +379,7 @@ impl Deck {
                 info: &info,
                 in_flight: &in_flight,
             }),
+            started_in: &self.restore.started_in,
         };
         let mut view = build_deck_view(&input, &mut self.memory);
         self.mark_failed_restores(&mut view);

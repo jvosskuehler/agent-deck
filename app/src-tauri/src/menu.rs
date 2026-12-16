@@ -2,8 +2,7 @@
 //! - Kachel (`_card_menu`): Model, Ticket, Effort, Mode als Untermenüs, darunter
 //!   „Agent schließen“. Ein bewusst per Rechtsklick gewählter Eintrag ist Absicht genug,
 //!   darum ohne Rückfrage.
-//! - Kopf eines Blocks per Rechtsklick (`_forget_menu`): Ordner anheften bzw. lösen,
-//!   Block vergessen.
+//! - Kopf eines Blocks per Rechtsklick (`_forget_menu`): Block vergessen.
 //! - ＋-Karte per Rechtsklick: `plus_menu.rs`.
 //!
 //! Die Einträge tragen ihre Wirkung in der ID (`model|B3|opus[1m]`); `handle` führt sie
@@ -14,7 +13,6 @@ use std::sync::atomic::Ordering;
 use deck_core::claude::settings::{EFFORT_CHOICES, MODEL_CHOICES};
 use deck_core::i18n::Lang;
 use deck_core::menu::{MenuAction, capitalize};
-use deck_core::start_folders::{pinned, same_folder};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
@@ -72,45 +70,23 @@ fn build(app: &AppHandle, slot: &str) -> tauri::Result<Menu<Wry>> {
     Menu::with_items(app, &items)
 }
 
-/// Was die Menütexte eines Blocks brauchen.
-struct BlockInfo {
-    /// Das Repo, sonst „Fenster A“.
-    name: String,
-    lang: Lang,
-    home: bool,
-    folder: Option<String>,
-    pinned: bool,
-}
-
-fn block_info(app: &AppHandle, win: &str) -> BlockInfo {
+/// Name des Blocks für die Menütexte: das Repo, sonst „Fenster A“.
+fn block_name(app: &AppHandle, win: &str) -> (String, Lang, bool) {
     let s = shared(app);
     let d = lock(&s.deck);
     let name = d.store.bindings.get(win).cloned().unwrap_or_else(|| format!("{} {win}", d.lang.l("Fenster", "Window")));
-    let folder = d.wt.folder(win);
-    let pinned = folder.as_deref().is_some_and(|f| pinned(&d.store.settings).iter().any(|p| same_folder(p, f)));
-    BlockInfo { name, lang: d.lang, home: d.home_win.as_deref() == Some(win), folder, pinned }
+    (name, d.lang, d.home_win.as_deref() == Some(win))
 }
 
-/// Rechtsklick auf den Kopf eines Blocks: Ordner anheften bzw. lösen, vergessen. `None`
-/// für den Heimat-Block: er entsteht beim Start neu, Vergessen wäre also wirkungslos, und
-/// den Repos-Ordner selbst anzuheften braucht niemand.
+/// Rechtsklick auf den Kopf eines Blocks. `None` für den Heimat-Block: er entsteht beim
+/// Start neu, Vergessen wäre also wirkungslos.
 fn build_block(app: &AppHandle, win: &str) -> tauri::Result<Option<Menu<Wry>>> {
-    let b = block_info(app, win);
-    if b.home {
+    let (name, lang, home) = block_name(app, win);
+    if home {
         return Ok(None);
     }
-    let name = b.name.replace('&', "&&");
-    let forget = if b.lang.is_english() { format!("Forget “{name}”") } else { format!("„{name}“ vergessen") };
-    let menu = Menu::new(app)?;
-    if let Some(f) = b.folder {
-        let pin = match b.pinned {
-            true => item(app, b.lang.l("Lösen", "Unpin"), MenuAction::Unpin(f))?,
-            false => item(app, b.lang.l("Anheften", "Pin"), MenuAction::Pin(f))?,
-        };
-        menu.append(&pin)?;
-    }
-    menu.append(&item(app, &forget, MenuAction::Forget(win.into()))?)?;
-    Ok(Some(menu))
+    let label = if lang.is_english() { format!("Forget “{name}”") } else { format!("„{name}“ vergessen") };
+    Menu::with_items(app, &[&item(app, &label, MenuAction::Forget(win.into()))?]).map(Some)
 }
 
 /// Ein Menü an der Zeigerposition zeigen. Blockiert, bis es zu ist; solange bleibt

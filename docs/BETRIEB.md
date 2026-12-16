@@ -521,10 +521,9 @@ Nur gegen Attrappen getestet:
 - Strg+< springt zum Wartenden, Klick auf eine Karte holt das richtige Terminal, ＋ legt
   einen Agenten an.
 - Rechtsklick auf ＋ (15.12.2026 nur gegen Attrappen und echte Transcripts lesend): Menü
-  geht an der Maus auf und hält das Panel offen; „Letzte Sessions“ setzt in einer neuen
-  Reihe fort (WSL und Windows); „Anderer Ordner …“ zeigt den Dialog vor dem Panel; eine
-  leere Reihe ist nach 30 s weg, ohne Heimat-Reihe bleibt die letzte. Das Menü geht sofort
-  auf (Transcripts liest ein Hintergrund-Thread alle 30 s).
+  geht an der Maus auf und hält das Panel offen; „Letzte Sessions“ setzt in der vorhandenen
+  Reihe fort (WSL und Windows); „Anderer Ordner …“ zeigt den Dialog vor dem Panel. Das Menü
+  geht sofort auf (Transcripts liest ein Hintergrund-Thread alle 30 s).
 - Installation aus dem Paket auf einem frischen Rechner (Server 2025, nur PowerShell 5.1):
   Windows-Suche findet „Agent Deck“, das Terminal lädt das Fragment.
 - Papier-Look und Deinstallation auf einem frischen Rechner (17.11.2026 nur gegen

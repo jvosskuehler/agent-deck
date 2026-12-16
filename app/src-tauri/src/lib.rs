@@ -29,7 +29,7 @@ pub mod dock_drag;
 pub mod extension;
 pub mod agent_windows;
 pub mod autoscroll;
-pub mod folder_rows;
+pub mod folder_start;
 pub mod hotkey;
 pub mod instance_guard;
 pub mod launcher;
@@ -124,7 +124,7 @@ mod tests_resume;
 #[cfg(test)]
 mod tests_standby;
 #[cfg(test)]
-mod tests_rows;
+mod tests_folder_start;
 #[cfg(test)]
 mod tests_tiles;
 

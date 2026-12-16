@@ -43,7 +43,7 @@ export function urgentOf(blocks: readonly BlockView[]): Status | null {
   return best;
 }
 
-type TileSeed = Omit<TileView, "statusLabel" | "statusChangedAt" | "selected" | "ticket" | "pr" | "cache" | "account"> &
+type TileSeed = Omit<TileView, "statusLabel" | "statusChangedAt" | "selected" | "ticket" | "pr" | "cache" | "account" | "folder"> &
   Partial<Pick<TileView, "ticket" | "pr" | "cache">>;
 
 const ORIGIN: Record<RefSource, [string, string]> = {
@@ -96,6 +96,7 @@ function tile(seed: TileSeed, lang: Lang, selected: string, now: number): TileVi
     statusChangedAt: now,
     // Das Konto setzt `mockAccounts.ts` (mit nur einem Konto bleibt es leer).
     account: null,
+    folder: null,
   };
 }
 

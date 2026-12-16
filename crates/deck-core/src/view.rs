@@ -67,6 +67,10 @@ pub struct TileView {
     /// Konto des Agenten (Pille an der Kachel); `None`, solange es nur ein Konto gibt.
     #[serde(default)]
     pub account: Option<TileAccount>,
+    /// Name des Ordners, in dem der Agent startete, wenn es nicht der seines Blocks ist
+    /// (eine Session aus dem Menü der ＋-Karte); sonst `None`.
+    #[serde(default)]
+    pub folder: Option<String>,
 }
 
 /// Woher ein Ticket- oder PR-Bezug stammt, vom stärksten zum schwächsten.

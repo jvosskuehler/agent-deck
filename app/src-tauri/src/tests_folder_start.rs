@@ -1,10 +1,9 @@
-//! Reihen je Ordner (`folder_rows.rs`, Menü der ＋-Karte) gegen Attrappen: kein Test
-//! öffnet ein echtes Fenster.
+//! Sessions in anderen Ordnern (`folder_start.rs`, Menü der ＋-Karte) gegen Attrappen:
+//! kein Test öffnet ein echtes Fenster.
 
 use std::fs;
 use std::path::PathBuf;
 
-use deck_core::folder_rows::EMPTY_ROW_GRACE_S;
 use deck_core::start_folders::pinned;
 
 use crate::tests::{Rig, rig};
@@ -26,28 +25,28 @@ fn launched_in(r: &Rig) -> Vec<String> {
 }
 
 #[test]
-fn a_session_in_a_new_folder_gets_its_own_row_named_after_the_folder() {
+fn a_session_in_another_folder_joins_the_existing_row_and_runs_in_its_folder() {
     let mut r = rig();
     r.wt_block("A", "Repos");
     let api = folder(&r, "api");
     r.deck.start_in(&s(&api), 100.0);
-    let (win, f) = r.deck.wt.blocks().into_iter().find(|(w, _)| w != "A").expect("neue Reihe");
-    assert_eq!(f, s(&api));
-    assert_eq!(r.deck.store.bindings.get(&win).map(String::as_str), Some("api"));
+    assert_eq!(r.deck.wt.blocks().len(), 1, "keine zweite Reihe");
     let argv = launched_in(&r);
-    assert!(argv.contains(&format!("deck-{win}1")), "erster Slot der neuen Reihe: {argv:?}");
+    assert!(argv.contains(&"deck-A1".to_string()), "erster Slot der Reihe: {argv:?}");
     assert!(argv.contains(&s(&api)), "im Ordner gestartet: {argv:?}");
+    assert_eq!(r.deck.restore.started_in.get("A1"), Some(&s(&api)), "wiederhergestellt wird im Ordner");
 }
 
 #[test]
-fn a_second_session_in_the_same_folder_joins_its_row_however_the_path_is_spelled() {
+fn without_any_row_the_first_session_opens_one_over_its_folder() {
     let mut r = rig();
     let api = folder(&r, "api");
     r.deck.start_in(&s(&api), 100.0);
-    let rows = r.deck.wt.blocks().len();
-    let shouted = s(&api).to_uppercase().replace('\\', "/") + "/";
-    r.deck.start_in(&shouted, 101.0);
-    assert_eq!(r.deck.wt.blocks().len(), rows);
+    assert_eq!(r.deck.wt.blocks(), [("A".to_string(), s(&api))]);
+    assert_eq!(r.deck.store.bindings.get("A").map(String::as_str), Some("api"));
+    let web = folder(&r, "web");
+    r.deck.start_in(&s(&web), 101.0);
+    assert_eq!(r.deck.wt.blocks().len(), 1, "die zweite kommt in dieselbe Reihe");
 }
 
 #[test]
@@ -59,7 +58,7 @@ fn a_missing_folder_starts_nothing_and_adds_no_row() {
 }
 
 #[test]
-fn resuming_a_session_opens_it_with_resume_and_no_model_or_effort_in_its_folder_row() {
+fn resuming_a_session_opens_it_with_resume_and_no_model_or_effort_in_its_folder() {
     let mut r = rig();
     r.wt_block("A", "Repos");
     let web = folder(&r, "web");
@@ -67,8 +66,8 @@ fn resuming_a_session_opens_it_with_resume_and_no_model_or_effort_in_its_folder_
     let argv = launched_in(&r);
     assert!(argv.contains(&s(&web)), "{argv:?}");
     assert_eq!(r.last_claude_args(), ["--resume", SID], "die Session behält Modell und Effort");
-    let win = r.deck.wt.blocks().into_iter().find(|(_, f)| *f == s(&web)).map(|(w, _)| w).unwrap();
-    assert_eq!(r.deck.await_new.as_ref().map(|a| a.win.as_str()), Some(win.as_str()), "die neue Kachel bekommt den Fokus");
+    assert_eq!(r.deck.wt.blocks().len(), 1);
+    assert_eq!(r.deck.await_new.as_ref().map(|a| a.win.as_str()), Some("A"), "die neue Kachel bekommt den Fokus");
 }
 
 #[test]
@@ -79,34 +78,6 @@ fn a_resume_with_a_bad_session_id_or_a_vanished_folder_starts_nothing() {
     r.deck.resume_session(SID, &s(&r.deck.paths.app_dir.join("weg")), 100.0);
     assert!(r.launcher.0.lock().unwrap().is_empty());
     assert!(r.deck.wt.blocks().is_empty());
-}
-
-#[test]
-fn an_empty_row_goes_after_the_grace_but_the_home_row_stays() {
-    let mut r = rig();
-    r.wt_block("A", "Repos");
-    r.deck.home_win = Some("A".into());
-    r.wt_block("B", "api");
-    r.wt_agent("B1", 41);
-    r.deck.tick(1000.0);
-    // Der letzte Agent geht.
-    r.procs.alive.lock().unwrap().clear();
-    r.deck.tick(1001.0);
-    assert!(r.deck.wt.has("B"), "noch in der Frist");
-    r.deck.tick(1001.0 + EMPTY_ROW_GRACE_S);
-    assert!(!r.deck.wt.has("B"), "leer abgeräumt");
-    assert!(!r.deck.store.bindings.contains_key("B"));
-    assert!(r.deck.wt.has("A"), "die Heimat-Reihe bleibt");
-}
-
-#[test]
-fn a_fresh_row_is_not_dropped_while_its_first_agent_is_still_starting() {
-    let mut r = rig();
-    let api = folder(&r, "api");
-    r.deck.start_in(&s(&api), 1000.0);
-    let win = r.deck.wt.blocks()[0].0.clone();
-    r.deck.tick(1000.0 + EMPTY_ROW_GRACE_S + 1.0);
-    assert!(r.deck.wt.has(&win), "das Fenster ist angefordert, nur noch nicht da");
 }
 
 #[test]

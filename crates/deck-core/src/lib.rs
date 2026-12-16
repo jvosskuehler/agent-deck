@@ -31,7 +31,6 @@ pub mod costs;
 pub mod crash_resume;
 pub mod dock;
 pub mod field;
-pub mod folder_rows;
 pub mod deck_settings;
 pub mod deck_view;
 pub mod front;

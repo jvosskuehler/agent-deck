@@ -34,6 +34,7 @@ struct Fixture {
     cycle: Vec<String>,
     home: Option<String>,
     active: Option<String>,
+    started_in: std::collections::BTreeMap<String, String>,
 }
 
 impl Fixture {
@@ -54,6 +55,7 @@ impl Fixture {
             cycle: ["manual", "accept", "plan", "auto"].map(String::from).to_vec(),
             home: Some("B".into()),
             active: None,
+            started_in: Default::default(),
         }
     }
 
@@ -84,6 +86,7 @@ impl Fixture {
             lang: Lang::German,
             usage: None,
             accounts: None,
+            started_in: &self.started_in,
         };
         f(&input)
     }
@@ -284,4 +287,16 @@ fn the_view_carries_language_code() {
     assert_eq!(f.view(&mut StatusMemory::default()).lang, "de");
     assert_eq!(short_model("Opus 5 (1M context)"), "Opus 5 (1M)");
     assert_eq!(to_status("running"), Status::Thinking);
+}
+
+#[test]
+fn a_tile_names_its_folder_only_when_it_started_outside_its_block() {
+    let mut f = Fixture::new();
+    f.started_in.insert("A1".into(), r"C:\Code\agent-deck".into());
+    f.started_in.insert("A2".into(), r"\\wsl.localhost\Ubuntu\home\dev\api\".into());
+    let v = f.view(&mut StatusMemory::default());
+    let a = v.blocks.iter().find(|b| b.letter == "A").unwrap();
+    let folder = |slot: &str| a.tiles.iter().find(|t| t.slot == slot).unwrap().folder.clone();
+    assert_eq!(folder("A1"), None, "der Ordner des Blocks steht schon im Kopf");
+    assert_eq!(folder("A2").as_deref(), Some("api"));
 }
