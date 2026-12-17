@@ -293,6 +293,11 @@ pub fn on_cursor_monitor(desktop: &dyn Desktop, slots: &[String], cursor: Option
 /// darunter ist es nur ein Schatten oder Rand des Nachbarn.
 const COVER_MIN_PX: i32 = 16;
 
+/// Verdeckt ein Fenster auf `over` eines auf `under`, das in der Z-Ordnung dahinter liegt?
+pub fn covers(over: &Rect, under: &Rect) -> bool {
+    over.intersect(under).is_some_and(|i| i.width() >= COVER_MIN_PX && i.height() >= COVER_MIN_PX)
+}
+
 /// Das vorderste fremde Fenster, das über einem dieser Agenten liegt und ihn verdeckt.
 /// `None` = alle offenen Agenten liegen frei. Egal, wem die Tastatur gehört: ein Fenster,
 /// das sich ungefragt davorgelegt hat (ein Browser, den ein Agent öffnete), zählt genauso
@@ -310,7 +315,7 @@ pub fn coverer(desktop: &dyn Desktop, slots: &[String]) -> Option<Hwnd> {
             above.push((h, r));
             continue;
         }
-        let hit = above.iter().find(|(_, a)| a.intersect(&r).is_some_and(|i| i.width() >= COVER_MIN_PX && i.height() >= COVER_MIN_PX));
+        let hit = above.iter().find(|(_, a)| covers(a, &r));
         if let Some((over, _)) = hit {
             return Some(*over);
         }

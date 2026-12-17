@@ -47,7 +47,11 @@ fn queued(queue: &CloseQueue) -> bool {
 }
 
 fn hide(d: &dyn Desktop, request: CloseRequest) -> Ending {
-    let hidden = wt_tiles::hwnd_of(d, &request.slot).filter(|h| match d.set_visible(*h, false) {
+    let window = wt_tiles::hwnd_of(d, &request.slot);
+    if let Some(h) = window {
+        crate::focus_heir::hand_over(d, h);
+    }
+    let hidden = window.filter(|h| match d.set_visible(*h, false) {
         Ok(_) => true,
         Err(e) => {
             note(format!("Agent {}: verstecken beim Schließen ging nicht ({e})", request.slot));

@@ -27,6 +27,7 @@ pub mod dialog_fit;
 pub mod dock;
 pub mod dock_drag;
 pub mod extension;
+pub mod focus_heir;
 pub mod agent_windows;
 pub mod autoscroll;
 pub mod folder_start;
@@ -369,6 +370,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
             hotkey::listen(handle, left, "Ablage-links-Taste", |app| standby_park::park_front(app, deck_core::standby::Side::Left));
             hotkey::listen(handle, right, "Ablage-rechts-Taste", |app| standby_park::park_front(app, deck_core::standby::Side::Right));
             hotkey::listen(handle, back, "Ablage-zurück-Taste", standby_return::back_latest);
+            focus_heir::start(desktop.clone(), host_map.clone());
             agent_windows::start(desktop, host_map, Some(agent_group));
             ui_watch::start(handle, watch_dir);
             for e in setup_ext.iter() {

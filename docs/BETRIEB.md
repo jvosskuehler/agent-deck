@@ -392,6 +392,14 @@ wenn sie laufen, wen sie kacheln (`deck_core::arrange::tile_set`): alles, was da
 Block offen steht, ohne die weggelegten. Gemessen mit `tools/probe`, Abläufe `burst*`
 und `*-open` (`tools/probe/README.md`).
 
+## Agent vorn geschlossen
+
+Windows aktiviert nach dem Schließen das zuletzt benutzte Fenster, nicht das nächste in der
+Z-Ordnung. „Alle nach vorn“ aktiviert keinen Agenten: danach kam beim Schließen ein
+bildschirmfüllendes fremdes Fenster vor alle übrigen. `focus_heir` gibt die Tastatur darum dem
+nächsten frei liegenden Agenten, beim Schließen über die Kachel vor dem Verstecken, sonst
+(Strg+Shift+W, Fensterkreuz) gleich danach (in der VM meist 20 bis 30 ms). Log: „Agent vorn geschlossen: …“.
+
 ## Reserve-Agent
 
 Der Kern kann einen Agenten versteckt vorwärmen, damit ein neuer (＋, Strg+Alt+N) sofort
