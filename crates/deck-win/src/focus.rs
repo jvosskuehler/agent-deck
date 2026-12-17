@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::guard;
 use crate::types::{Hwnd, Result};
 use crate::window::{
-    WindowInfo, class_of, describe, for_each_top_level, is_minimized, is_visible,
+    WT_WINDOW_CLASS, WindowInfo, class_of, describe, for_each_top_level, is_minimized, is_visible,
     pid_of, thread_of, title_of,
 };
 
@@ -30,6 +30,11 @@ use crate::window::{
 pub fn foreground_hwnd() -> Option<Hwnd> {
     // SAFETY: reine Abfrage.
     Hwnd::from_h(unsafe { GetForegroundWindow() })
+}
+
+/// Ist gerade ein Windows-Terminal-Fenster aktiv?
+pub fn terminal_in_front() -> bool {
+    foreground_hwnd().is_some_and(|h| class_of(h) == WT_WINDOW_CLASS)
 }
 
 /// Das aktive Fenster mit Titel, Klasse und Prozess.

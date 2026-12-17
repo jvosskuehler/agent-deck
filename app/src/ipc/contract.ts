@@ -33,6 +33,17 @@ export interface EventPayloads {
   "deck://costs": CostView | null;
   /** Kostenfenster per Kostentaste auf- (true) bzw. zugeklappt (false). */
   "deck://costs-popup": boolean;
+  /** Anzeige beim Diktieren mit ORPHEUS. */
+  "deck://dictation": DictationState;
+}
+
+/** Anzeige beim Diktieren (`dictation_window.rs`). */
+export interface DictationState {
+  phase: "idle" | "listening" | "writing" | "polishing" | "connecting" | "message";
+  /** Pegel, 0 bis 1. */
+  level: number;
+  polish: boolean;
+  text: string;
 }
 
 export type EventName = keyof EventPayloads;
@@ -138,6 +149,11 @@ export interface Commands {
   get_costs_popup: { args: Record<string, never>; ret: boolean };
   /** × im aufgeklappten Kostenfenster: zuklappen. */
   close_costs_popup: { args: Record<string, never>; ret: void };
+  /** Mit ORPHEUS verbinden (öffnet den Browser) oder trennen; Antwort: jetzt verbunden? */
+  orpheus_link: { args: { connect: boolean }; ret: boolean };
+  /** Diktiertaste wählen: wartet auf den nächsten Tastendruck; `null` = abgebrochen. */
+  orpheus_pick_key: { args: Record<string, never>; ret: string | null };
+  orpheus_cancel_pick: { args: Record<string, never>; ret: void };
   /** Klick auf den Kontoknopf: die Kontenliste (eigenes Fenster) auf, beim zweiten Klick zu. */
   account_list_toggle: { args: { anchors: AccountListAnchors }; ret: void };
   /** Die Liste meldet ihre Größe (CSS-Pixel); die Antwort sagt, wie sie die Bühne füllt. */

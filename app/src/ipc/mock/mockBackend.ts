@@ -9,6 +9,8 @@
 // unter #/standby: rest, grip, left, right, drag, drop; `mockStandby.ts`), ?accounts=1 (nur
 // ein Konto: das Panel bleibt wie ohne Konten), ?full=1 (Limit des Standardkontos erreicht),
 // ?popup=1 (Kostenfenster unter #/costs wie per Kostentaste aufgeklappt, `mockCosts.ts`).
+// ?dict=listening|writing|polishing|connecting|message (Diktatanzeige unter #/dictation),
+// ?orpheus=1 (mit ORPHEUS verbunden).
 // Die Konten und ihre Befehle stehen in `mockAccounts.ts`.
 // Playwright steuert über window.__deckMock. Befehle einer Erweiterung bedient, was sie
 // mit `registerMockCommands` angemeldet hat (`extensions.ts`); ihre Ereignisse sendet sie
@@ -21,7 +23,7 @@ import type { StandbyView } from "../../bindings/StandbyView";
 import type { Status } from "../../bindings/Status";
 import type { TileView } from "../../bindings/TileView";
 import { langFromSetting, type Lang } from "../../logic/i18n";
-import type { Backend, CommandName, Commands, EventName, EventPayloads, ScreenRect, Unlisten } from "../contract";
+import type { Backend, CommandName, Commands, DictationState, EventName, EventPayloads, ScreenRect, Unlisten } from "../contract";
 import { mockCommand } from "../../extensions";
 import { mockCosts } from "./mockCosts";
 import { standbyScene, standbyView, type StandbyScene } from "./mockStandby";
@@ -265,6 +267,9 @@ export function createMockBackend(): Backend {
     get_costs: () => mockCosts(Math.floor(Date.now() / 1000)),
     get_costs_popup: () => params.get("popup") === "1",
     close_costs_popup: () => emit("deck://costs-popup", false),
+    orpheus_link: ({ connect }) => (settings.orpheusConnected = connect),
+    orpheus_pick_key: () => (settings.orpheusKey = "F9"),
+    orpheus_cancel_pick: () => undefined,
   };
 
   function originOf(slot: string): string[] {
@@ -296,6 +301,13 @@ export function createMockBackend(): Backend {
     calls: [],
   };
   window.__deckMock = control;
+
+  if (params.get("orpheus") === "1") settings.orpheusConnected = true;
+  const phase = params.get("dict") as DictationState["phase"] | null;
+  if (phase) {
+    const text = phase === "message" ? "ORPHEUS nicht erreichbar" : "";
+    setInterval(() => emit("deck://dictation", { phase, level: Math.random(), polish: params.has("polish"), text }), 120);
+  }
 
   if (params.get("still") !== "1") {
     // Ab und zu einen Zustand weiterdrehen. Getrennte Karten bleiben getrennt.

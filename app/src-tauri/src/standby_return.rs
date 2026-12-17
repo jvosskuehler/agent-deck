@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use deck_core::arrange::{max_cols_for, tile_grid};
 use deck_core::dock::Area;
-use deck_core::status_ring::{ring_px, ring_rgb};
+use deck_core::group_shadow::{ring_px, ring_rgb};
 use deck_core::standby::{self, Hover};
 use deck_core::wt::WINDOW_CLASS;
 use deck_win::Hwnd;
@@ -38,7 +38,7 @@ fn pause(ms: u32) {
 pub(crate) fn cells_for(n: usize, work: Area, scale: f64) -> Vec<Area> {
     let cols = max_cols_for(i64::from(work.width()), scale);
     let grid = (i64::from(work.left), i64::from(work.top), i64::from(work.right), i64::from(work.bottom));
-    tile_grid(n as i64, grid, cols).into_iter().map(|c| area(crate::wt_tiles::tile_rect(c))).collect()
+    tile_grid(n as i64, grid, cols).into_iter().map(|c| area(crate::wt_tiles::tile_rect(c, scale))).collect()
 }
 
 /// Warten, bis das Fenster auf `cell` liegt (höchstens `max`).

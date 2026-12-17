@@ -37,7 +37,11 @@ pub(crate) fn move_to(app: &AppHandle, d: &dyn Desktop, thumbs: &Thumbs, hwnd: H
         c.drag = None;
         c.push(app);
     }
-    lock(&s.deck).move_in_grid(&crate::deck::Deck::letter(slot), order, rows_in(cells, order));
+    let hold = {
+        let mut deck = lock(&s.deck);
+        deck.move_in_grid(&crate::deck::Deck::letter(slot), order, rows_in(cells, order));
+        deck.wt.frame_hold()
+    };
     crate::poll::nudge(app);
     let t0 = Instant::now();
     for (other, cell) in order.iter().zip(cells) {
@@ -45,6 +49,8 @@ pub(crate) fn move_to(app: &AppHandle, d: &dyn Desktop, thumbs: &Thumbs, hwnd: H
             settled(d, h, *cell, SETTLE_MAX.saturating_sub(t0.elapsed()));
         }
     }
+    // Ringe und Schatten stehen an den neuen Plätzen, bevor das Abbild mit seinem Ring geht.
+    crate::border_layers::catch_up(&hold, &std::thread::sleep);
     thumbs.hide(ThumbId::Drag);
     let _ = d.focus(hwnd);
 }

@@ -14,6 +14,7 @@ import { viewFor } from "./extensions";
 import { commands, getBackend, isNative } from "./ipc";
 import { AccountListView } from "./views/accounts/AccountListView";
 import { CostsView } from "./views/costs/CostsView";
+import { DictationView } from "./views/dictation/DictationView";
 import { HandleView } from "./views/handle/HandleView";
 import { KeysView } from "./views/keys/KeysView";
 import { PanelView } from "./views/panel/PanelView";
@@ -51,6 +52,8 @@ function App() {
       return <KeysView />;
     case "costs":
       return <CostsView />;
+    case "dictation":
+      return <DictationView />;
     case "standby":
       return <StandbyView />;
     default: {

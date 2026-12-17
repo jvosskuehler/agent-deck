@@ -21,6 +21,7 @@ Alle Fenster laden dieselbe Seite (`index.html`) und wählen ihre Ansicht über 
 | `ticket` | `#/ticket` | Dialog „Ticket zuweisen“ (Kontextmenü einer Karte) | normales Fenster, klein, immer oben |
 | `standby` | `#/standby` | Bühne der Standby-Ablage: Marken an den Kanten, Info-Karte, Griff, freier Platz und Umriss beim Ziehen | rahmenlos, transparent, immer oben, deckt die ganze Arbeitsfläche des Monitors mit den Agentenfenstern |
 | `costs` | `#/costs` | Kostenfenster: Tokenkosten je Ticket (unten, „Kostenfenster“) | rahmenlos, transparent, nie aktiv, nicht immer oben, nicht in der Taskleiste; in der freien Kachel direkt hinter dem vordersten Agentenfenster, per Kostentaste mitten auf dem Monitor unter dem Zeiger |
+| `dictation` | `#/dictation` | Anzeige beim Diktieren mit ORPHEUS (unten, „Diktieren“) | rahmenlos, transparent, nie aktiv, klickt durch, nicht immer oben; direkt über dem Agenten, in den diktiert wird |
 
 Das Panel misst seinen natürlichen Inhalt und meldet ihn mit `panel_content_size`; Rust
 setzt daraufhin die Fenstergröße. Ein- und Ausklappen entscheidet Rust (Zeigerposition)
@@ -50,6 +51,7 @@ zeichnet und gleitet weiter die Seite.
 | `deck://ping` | `null` | alle 5 s an Panel und Griff; die Seite antwortet mit `ui_pong` (`ui_watch.rs`) |
 | `deck://costs` | `CostView` | nach einem Lauf des Kostendienstes, wenn sich die Ansicht geändert hat (höchstens jede Minute, `deck_services::costs`) |
 | `deck://costs-popup` | `boolean` | Kostenfenster per Kostentaste auf- (`true`) bzw. zugeklappt (`false`) |
+| `deck://dictation` | `DictationState` (`contract.ts`: `phase`, `level` 0 bis 1, `polish`, `text`) | beim Diktieren: jede Phase, beim Zuhören 20-mal je Sekunde der Pegel |
 
 Beim Start ruft jede Ansicht zusätzlich einmal den passenden `get_*`-Befehl, damit sie
 nicht auf das erste Ereignis warten muss.
@@ -90,6 +92,9 @@ nicht auf das erste Ereignis warten muss.
 | `get_costs` | – | `CostView` \| `null` | Startwert des Kostenfensters; `null` vor dem ersten Lauf |
 | `get_costs_popup` | – | `boolean` | ist das Kostenfenster gerade per Kostentaste aufgeklappt? |
 | `close_costs_popup` | – | – | × im aufgeklappten Kostenfenster: zuklappen, danach gilt wieder die freie Kachel |
+| `orpheus_link` | `connect`: `boolean` | `boolean` | mit ORPHEUS verbinden (öffnet den Browser, wartet bis zu 5 Minuten) bzw. trennen; Antwort: jetzt verbunden? Scheitert mit einem Satz in der Sprache des Decks |
+| `orpheus_pick_key` | – | `string` \| `null` | Diktiertaste wählen: wartet höchstens 10 s auf den nächsten Tastendruck und speichert ihn; `null` = abgebrochen (Esc, nichts gedrückt) |
+| `orpheus_cancel_pick` | – | – | die Wahl abbrechen |
 | `ui_pong` | – | – | Antwort auf `deck://ping`; schweigt die Seite des sichtbaren Fensters oder der Hauptthread 60 s, startet das Deck neu (`deck_core::liveness`) |
 | `set_default_account` | `id` | – | Standardkonto setzen: neue Agenten starten darunter, alle nicht festgelegten ziehen um, sobald ihre Antwort zu Ende ist. Abgelehnt für ein nicht angemeldetes Konto |
 | `set_agent_account` | `slot`, `id` oder `null` | – | Agent auf ein Konto festlegen; `null` = er folgt wieder dem Standard |
@@ -186,6 +191,22 @@ war, versucht es kein zweites Mal.
   Kostentaste (`costs_hotkey`, Vorgabe Strg+Alt+D) klappt es mitten auf dem Monitor unter
   dem Zeiger auf, nochmal oder × klappt es zu (`deck://costs-popup`).
 - Mock: `pnpm dev`, dann `#/costs`, mit `?popup=1` wie per Taste aufgeklappt.
+
+### Diktieren (Stand 17.12.)
+
+- Einstellungen, Zeile „ORPHEUS“: Verbinden meldet im Browser an (PKCE, Rückweg über einen
+  Listener auf 127.0.0.1; `deck_services::connect`). Das Refresh Token liegt, mit dem
+  Windows-Konto verschlüsselt, in `orpheus.dat`. Trennen widerruft es.
+- Danach startet und stoppt die Diktiertaste (`dictation_key`, Vorgabe Strg rechts) die
+  Aufnahme, wenn ein Agent vorn ist; der Text landet an seinem Cursor, abgeschickt wird
+  von Hand. Esc verwirft. Mit Umschalt glättet Claude den Text vorher.
+- Wer nicht verbunden ist, merkt davon nichts: der Tastatur-Hook startet erst mit der
+  Verbindung (`dictation.rs`).
+- Sprache der Erkennung ist die des Decks. Ist kein Eingabefeld zu sehen (Rückfrage, Menü),
+  geht der Text in die Zwischenablage.
+- Im Protokoll stehen Dauer, Zeichenzahl und Fehlercode (`ConnectError::code`), nie der Text.
+- Mock: `pnpm dev`, dann `#/dictation` mit `?dict=listening` (auch `writing`, `polishing`,
+  `connecting`, `message`), Einstellungen mit `?orpheus=1`.
 
 ### Standby-Ablage (Stand 27.11.)
 

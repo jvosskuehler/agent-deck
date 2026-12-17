@@ -108,6 +108,17 @@ Der Kopf meint den ganzen Block: Klick auf den Repo-Namen holt seine Fenster nac
 Rechtsklick öffnet das native Menü (vergessen; beim Heimat-Block kein Menü). Ein ✕ für
 den ganzen Block gibt es bewusst nicht.
 
+## Rahmen der Agentenfenster
+
+Die Fenster stehen Kante an Kante, dazwischen liegt eine feine Naht (hell `#CECACD`, dunkel
+`#4A4744`), außen herum ein weicher Schatten der ganzen Gruppe. Jeder Agent leuchtet vom
+Rand her nach innen in der Farbe seines Zustands, dieselbe wie auf seiner Karte; wer ruht,
+schwächer und grau. Das aktive Fenster hebt sich nicht eigens hervor, und nichts bewegt sich.
+
+Gerechnet in `deck_core::group_shadow` (Naht, Schatten) und `deck_core::status_glow`
+(Schein), gezeigt von `border_layers.rs`. Das Kostenfenster in der freien Kachel gehört mit
+zur Gruppe und hat dieselbe Naht, aber keinen Schein.
+
 ## Freie Kachel
 
 Das Deck kachelt die Agentenfenster eines Blocks auf dem Monitor (`arrange::tile_grid`).
@@ -373,6 +384,13 @@ gleitet in Rust mit denselben Werten (`deck_core::panel_skin`, `panel_motion`).
 - **Eingeklappt ruht alles.** Das Panel hält seine Animationen an (Atmen, Aufblühen), der
   Griff atmet weiter.
 
+## Anzeige beim Diktieren
+
+Pille (34 px hoch, Kartengrund, Rand 1 px hl-high) unten in der Mitte des Agenten, über
+seinem Eingabefeld (`#/dictation`, `styles/dictation.css`). Beim Zuhören fünf Balken in der
+Farbe von „Getrennt“, die dem Pegel folgen, mit Umschalt dazu „mit Glätten“; danach ein
+blinkender Punkt, bis der Text da ist. Meldungen stehen 3,5 s. Klicks gehen durch.
+
 ## Einstellungen
 
 Eigenes Fenster im Papier-Look: Grund in Panelfarbe, Segmente auf dem Overlay (gewählt
@@ -382,16 +400,17 @@ hell als Blatt im Kartengrund, dunkel eine Stufe heller). Die Höhe folgt dem In
 **Aufs Nötigste** (seit 09.12.2026, Variante „A Zeilen“): ein Fenster, eine Spalte, 480 breit, jede Einstellung
 eine Zeile im Raster `88px 1fr` (Name links 12 px, die Bedienung rechts; Segmente 26 px
 hoch, Felder 32 px). Abschnittstitel klein in Versalien (11 px, halbfett, gedämpft),
-Abschnitte durch Haarlinien getrennt. Erklärungen stehen nur dort, wo eine Wahl über das
-Deck hinaus wirkt, klein unter der Bedienung in Spalte 2:
+Abschnitte durch Haarlinien getrennt. Unter den Zeilen stehen keine Erklärungen. Oben
+rechts steht die Version, nach einer Änderung kurz „Gespeichert“ oder der Fehler:
 
 - **Neue Agenten**: Modell („Standard“ = ohne `--model`), Modus, Effort.
-- **Deck**: Hell/Dunkel „System | Hell | Dunkel | Sonne“ (englisch „Sun“; darunter bei
-  Hell und Dunkel „Nur Deck und Agenten.“, bei Sonne „Schaltet auch Windows um.“), Andocken.
+- **Deck**: Hell/Dunkel „System | Hell | Dunkel | Sonne“ (englisch „Sun“), Andocken,
+  Updates.
 - **Konten** (eigener Abschnitt weiter oben).
 - **Einmal einrichten**, zugeklappt: Repos-Ordner als Pfad in Plex Mono auf dem Overlay
   (zu lang: vorn gekürzt) mit „Ändern…“ darin, „Agenten in“ Windows | WSL (samt Distro),
-  Sprache, darunter die Zeilen von Erweiterungen (`SettingsView.extras`, ohne eigenen
+  Sprache, ORPHEUS (Zustand und „Verbinden“ bzw. „Trennen“) und, sobald verbunden, die
+  Diktiertaste mit „Ändern“, darunter die Zeilen von Erweiterungen (`SettingsView.extras`, ohne eigenen
   Titel, in der Reihenfolge, in der Rust sie meldet). Der Kern bringt keine mit.
 
 Unten eine Fußzeile aus leisen Knöpfen (`tool-btn`): links „Einrichtung ▸/▾“ klappt den

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use deck_core::status_ring::{ring_px, ring_rgb};
+use deck_core::group_shadow::{ring_px, ring_rgb};
 use deck_core::standby;
 use deck_core::wt::WINDOW_CLASS;
 use deck_win::effects::Desktop;

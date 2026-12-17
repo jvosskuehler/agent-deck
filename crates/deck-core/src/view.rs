@@ -292,6 +292,10 @@ pub struct SettingsView {
     pub auto_update: bool,
     /// Version des laufenden Decks.
     pub version: String,
+    /// Mit ORPHEUS verbunden (zum Diktieren in den Agenten)?
+    pub orpheus_connected: bool,
+    /// Name der Diktiertaste in der Sprache des Decks.
+    pub orpheus_key: String,
     /// Abschnitte, die Erweiterungen dem Fenster hinzufügen (in dieser Ausgabe keine).
     /// Die Oberfläche zeigt nur die, für die sie eine Ansicht registriert hat.
     pub extras: Vec<SettingsSection>,

@@ -167,12 +167,12 @@ impl WtHost {
             }
         };
         mark(false);
-        let (p, launcher) = (self.fx.procs.clone(), self.fx.launcher.clone());
+        let (p, launcher, hold) = (self.fx.procs.clone(), self.fx.launcher.clone(), self.frame_hold.clone());
         let slot = slot.to_string();
         self.worker.run(move || {
             let d = d.as_ref();
             let front = d.foreground().map(|w| w.hwnd).filter(|h| Some(*h) != old);
-            under_curtain(d, around, |wait| {
+            under_curtain(d, around, &hold, |wait| {
                 if let Err(e) = p.kill_tree(pid) {
                     note(format!("wt_host.restart pid={pid}: {e}"));
                     failed.store(true, Ordering::SeqCst);

@@ -11,7 +11,7 @@ import type { DockView } from "../bindings/DockView";
 import type { StandbyView } from "../bindings/StandbyView";
 import type { TicketView } from "../bindings/TicketView";
 import type { TooltipView } from "../bindings/TooltipView";
-import type { EventName, EventPayloads } from "./contract";
+import type { DictationState, EventName, EventPayloads } from "./contract";
 import { commands, getBackend } from "./index";
 
 type Live<E extends EventName> = [EventPayloads[E] | null, (value: EventPayloads[E]) => void];
@@ -152,4 +152,9 @@ export function useTooltip(): { tip: TooltipView | null; showing: boolean } {
     };
   }, []);
   return state;
+}
+
+/** Anzeige beim Diktieren; null, bis Rust das erste Mal etwas meldet. */
+export function useDictation(): DictationState | null {
+  return useLive("deck://dictation", () => Promise.resolve(null))[0];
 }

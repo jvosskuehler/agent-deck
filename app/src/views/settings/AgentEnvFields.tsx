@@ -28,7 +28,6 @@ export function AgentEnvFields({ lang, settings, save }: Props) {
         label={t(lang, "agentEnv")}
         options={agentEnvOptions()}
         value={matchOption(agentEnvOptions(), settings.agentEnv)}
-        hint={t(lang, "agentEnvHint")}
         onChange={(v) => save("agentEnv", v)}
       />
       {settings.agentEnv === "wsl" &&
@@ -36,7 +35,7 @@ export function AgentEnvFields({ lang, settings, save }: Props) {
           <SelectRow label={t(lang, "wslDistro")} options={distros} value={settings.wslDistro} onChange={(v) => save("wslDistro", v)} />
         ) : (
           <Row label={t(lang, "wslDistro")}>
-            <span className="set-line-hint">{t(lang, "wslNone")}</span>
+            <span className="set-line-note">{t(lang, "wslNone")}</span>
           </Row>
         ))}
     </>

@@ -24,7 +24,9 @@ base64 = "0.23.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 # `Retry-After` als HTTP-Datum.
 httpdate = "1.0.3"
-# Session-Id der Kopie beim Kontoumzug.
+# PKCE der Anmeldung bei ORPHEUS.
+sha2 = "0.10"
+# Session-Id der Kopie beim Kontoumzug, Kennung eines Diktats.
 uuid = { version = "1.29.0", features = ["v4"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }

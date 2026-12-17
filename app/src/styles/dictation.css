@@ -1,0 +1,66 @@
+/* Anzeige beim Diktieren (views/dictation/DictationView.tsx): Pille in der Mitte eines
+ * durchsichtigen Fensters von 420 × 44. */
+
+.dict {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.dict-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--hl-high);
+  border-radius: 17px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.dict-bars {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+
+.dict-bars i {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--err-ink);
+  transition: height 60ms linear;
+}
+
+.dict-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn-pig);
+  animation: dict-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes dict-pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+
+.dict-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dict-mark {
+  color: var(--subtle);
+  font-size: 12px;
+}

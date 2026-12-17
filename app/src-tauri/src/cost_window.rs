@@ -53,6 +53,7 @@ fn open_popup(app: &AppHandle) {
     if let Ok(mut shown) = SHOWN.lock() {
         *shown = None;
     }
+    crate::wt_gap::set_filled(None);
     let r = popup_rect(area);
     if let Ok(mut at) = POPUP_AT.lock() {
         *at = Some(r);
@@ -105,6 +106,8 @@ pub fn sync(app: &AppHandle, desktop: &dyn Desktop, gap: Option<Gap>) {
         return;
     }
     let Ok(mut shown) = SHOWN.lock() else { return };
+    // Die Linie zwischen den Kacheln läuft auch an diesem Fenster entlang.
+    crate::wt_gap::set_filled(gap.map(|g| g.rect));
     let Some(g) = gap else {
         if shown.take().is_some() {
             native::hide(raw);

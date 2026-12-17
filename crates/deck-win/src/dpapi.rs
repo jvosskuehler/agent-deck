@@ -7,7 +7,8 @@
 //! auswählen) macht die App.
 
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
-use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptUnprotectData};
+use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptProtectData, CryptUnprotectData};
+use windows::core::PCWSTR;
 
 use crate::types::{Error, Result};
 
@@ -28,6 +29,17 @@ pub fn unprotect(data: &[u8]) -> Result<Vec<u8>> {
     }
 }
 
+/// Gegenstück zu [`unprotect`]: Daten an das Windows-Konto binden.
+pub fn protect(data: &[u8]) -> Result<Vec<u8>> {
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr().cast_mut() };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    // SAFETY: wie in `unprotect`.
+    unsafe {
+        CryptProtectData(&input, PCWSTR::null(), None, None, None, 0, &mut output).map_err(|e| Error::win("CryptProtectData", e))?;
+        Ok(take(output))
+    }
+}
+
 /// Bytes aus einem von Windows angelegten Blob kopieren und den Blob freigeben.
 unsafe fn take(blob: CRYPT_INTEGER_BLOB) -> Vec<u8> {
     if blob.pbData.is_null() {
@@ -44,27 +56,12 @@ unsafe fn take(blob: CRYPT_INTEGER_BLOB) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::Security::Cryptography::CryptProtectData;
-    use windows::core::PCWSTR;
-
-    fn protect(data: &[u8]) -> Vec<u8> {
-        let input = CRYPT_INTEGER_BLOB {
-            cbData: data.len() as u32,
-            pbData: data.as_ptr() as *mut u8,
-        };
-        let mut output = CRYPT_INTEGER_BLOB::default();
-        // SAFETY: wie in unprotect.
-        unsafe {
-            CryptProtectData(&input, PCWSTR::null(), None, None, None, 0, &mut output).unwrap();
-            take(output)
-        }
-    }
 
     #[test]
     fn what_this_account_protected_it_can_unprotect() {
         // Harmlos: verschlüsselt und entschlüsselt nur im Speicher, mit dem eigenen Konto.
         let secret = b"geheimer Schluessel \x00\x01\xff";
-        let blob = protect(secret);
+        let blob = protect(secret).unwrap();
         assert_ne!(blob.as_slice(), secret.as_slice());
         assert_eq!(unprotect(&blob).unwrap(), secret);
     }

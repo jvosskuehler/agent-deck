@@ -17,12 +17,17 @@ pub mod appearance;
 pub mod auto_compact;
 pub mod app_paths;
 pub mod applog;
+pub mod border_layers;
 pub mod closed_reopen;
 pub mod crash_resume;
 pub mod commands;
 pub mod cost_window;
 pub mod costs;
 pub mod deck;
+pub mod dictation;
+pub mod dictation_key;
+pub mod dictation_text;
+pub mod dictation_window;
 pub mod dialog_fit;
 pub mod dock;
 pub mod dock_drag;
@@ -31,6 +36,7 @@ pub mod focus_heir;
 pub mod agent_windows;
 pub mod autoscroll;
 pub mod folder_start;
+pub mod group_shadow;
 pub mod hotkey;
 pub mod instance_guard;
 pub mod launcher;
@@ -61,6 +67,7 @@ pub mod standby_reorder;
 pub mod standby_rescue;
 pub mod standby_return;
 pub mod state;
+pub mod status_glow;
 pub mod ticket;
 pub mod ticket_dialog;
 pub mod tooltip;
@@ -208,6 +215,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     let setup = wt_setup::real_setup(&paths.app_dir, &paths.state_dir, paths.wt_agent_script(), &env, (&paths.wsl_launcher(), &paths.wt_agent_sh()));
     let wt = WtHost::new(setup, fx, Worker::spawn("wt-host"), now);
     let host_map = wt.host_map();
+    let frame_hold = wt.frame_hold();
     let agent_group = deck_win::taskbar::TaskbarGroup {
         app_id: deck_core::wt::TASKBAR_APP_ID.into(),
         icon: paths.agent_icon(),
@@ -315,6 +323,9 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         costs::get_costs,
         costs::get_costs_popup,
         costs::close_costs_popup,
+        dictation::orpheus_link,
+        dictation_key::orpheus_pick_key,
+        dictation_key::orpheus_cancel_pick,
         ui_watch::ui_pong,
     ]);
     let ext_handlers = ext.handlers();
@@ -354,6 +365,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
             }
             dock::start(handle);
             costs::start(handle);
+            dictation::start(handle);
             poll::start(handle);
             plus_menu::start(handle);
             hotkey::start(handle, combo);
@@ -371,6 +383,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
             hotkey::listen(handle, right, "Ablage-rechts-Taste", |app| standby_park::park_front(app, deck_core::standby::Side::Right));
             hotkey::listen(handle, back, "Ablage-zurück-Taste", standby_return::back_latest);
             focus_heir::start(desktop.clone(), host_map.clone());
+            border_layers::start(desktop.clone(), host_map.clone(), frame_hold);
             agent_windows::start(desktop, host_map, Some(agent_group));
             ui_watch::start(handle, watch_dir);
             for e in setup_ext.iter() {

@@ -71,16 +71,21 @@ const OPEN_ROUNDS: usize = 3;
 const OPEN_PAINT: Duration = Duration::from_millis(120);
 
 /// Unter dem Vorhang ([`Desktop::curtain`]) über dem Monitor von `around` arbeiten:
-/// `work` legt die Fenster, danach folgen Ringe, Schatten und Glow, dann geht der Vorhang
+/// `work` legt die Fenster, danach folgen Ringe, Schatten und Schein, dann geht der Vorhang
 /// weg. Ohne Vorhang (geht nicht, Attrappe) bekommt `work` `None` statt der Wartefunktion
 /// und macht es so schlicht wie möglich.
-fn under_curtain(d: &dyn Desktop, around: Option<Rect>, work: impl FnOnce(Option<&dyn Fn(Duration)>)) {
+fn under_curtain(d: &dyn Desktop, around: Option<Rect>, hold: &FrameHold, work: impl FnOnce(Option<&dyn Fn(Duration)>)) {
     let curtain = around.and_then(|r| wt_tiles::monitor_of(d, r)).and_then(|m| d.curtain(&[m]));
     let Some(curtain) = curtain else {
         work(None);
         return;
     };
+    let holding = Holding::start(hold);
     work(Some(&|t| curtain.wait(t)));
+    // Ringe, Schatten und Schein folgen den Fenstern, sobald der Halt weg ist; gelüftet wird,
+    // wenn sie nachgezogen haben (zwei Durchgänge, höchstens 400 ms), nicht nach fester Zeit.
+    crate::border_layers::catch_up(hold, &|t| curtain.wait(t));
+    drop(holding);
     curtain.lift();
 }
 
@@ -91,6 +96,7 @@ fn under_curtain(d: &dyn Desktop, around: Option<Rect>, work: impl FnOnce(Option
 fn under_curtain_rounds(
     d: &dyn Desktop,
     around: Option<Rect>,
+    hold: &FrameHold,
     mut round: impl FnMut(Option<&dyn Fn(Duration)>),
     more: impl Fn(&dyn Fn(Duration)) -> bool,
 ) {
@@ -101,7 +107,10 @@ fn under_curtain_rounds(
     };
     let wait = |t| curtain.wait(t);
     loop {
+        let holding = Holding::start(hold);
         round(Some(&wait));
+        crate::border_layers::catch_up(hold, &wait);
+        drop(holding);
         if !more(&wait) {
             break;
         }
@@ -111,14 +120,14 @@ fn under_curtain_rounds(
 
 /// Den Block in der Reihenfolge `slots` kacheln; muss dabei ein Fenster sichtbar umziehen,
 /// unter dem Vorhang (zweimal gelegt: ein Terminal setzt seine Größe gern noch einmal).
-fn retile_veiled(d: &dyn Desktop, slots: &[String]) {
+fn retile_veiled(d: &dyn Desktop, slots: &[String], hold: &FrameHold) {
     let plan = wt_tiles::tile_plan(d, slots, 0);
     if !wt_tiles::needs_moving(d, &plan) {
         wt_tiles::tile(d, slots, 0);
         return;
     }
     let around = plan.first().and_then(|(h, _)| d.window_rect(*h));
-    under_curtain(d, around, |wait| match wait {
+    under_curtain(d, around, hold, |wait| match wait {
         Some(wait) => place_until_still(d, slots, wait, 2),
         None => {
             wt_tiles::tile(d, slots, 0);
@@ -145,8 +154,29 @@ const SCREEN_CACHE_S: f64 = 0.5;
 /// `wt_hosts.json`), damit auch das erste Fenster nach einem Neustart passt.
 const CELL_FILE: &str = "wt_cell.json";
 
-/// Die Buchstaben, die in Windows Terminal leben, geteilt mit dem Fokus-Rahmen.
+/// Die Buchstaben, die in Windows Terminal leben, geteilt mit dem Rahmen-Thread.
 pub type HostMap = Arc<RwLock<BTreeMap<String, String>>>;
+
+/// Gesetzt, solange das Deck mehrere Agentenfenster hintereinander anfasst (alle holen,
+/// alle verstecken, Block nach vorn). Ringe und Schatten warten so lange: sonst würden sie
+/// für jeden Zwischenstand neu gemalt.
+pub type FrameHold = Arc<AtomicBool>;
+
+/// Hält [`FrameHold`] bis zum Ende des Auftrags, auch wenn der abstürzt.
+struct Holding(FrameHold);
+
+impl Holding {
+    fn start(hold: &FrameHold) -> Holding {
+        hold.store(true, Ordering::SeqCst);
+        Holding(hold.clone())
+    }
+}
+
+impl Drop for Holding {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
 
 pub struct WtHost {
     setup: WtSetup,
@@ -164,6 +194,7 @@ pub struct WtHost {
     tiler: WtTiler,
     /// Zuletzt gemessene Fensterlage je Block (Zeitpunkt, Reihen, Spalten des Monitors).
     screen: HashMap<String, (f64, Vec<Vec<String>>, u32)>,
+    frame_hold: FrameHold,
     /// Angeforderte Fenster, die mit Vorgabe aufgehen: daran wird die Zelle vermessen.
     spots: HashMap<String, wt::Spot>,
     /// Zeichenzelle der Agentenfenster, Pixel bei 100 % ([`wt::learn_cell`]).
@@ -246,6 +277,7 @@ impl WtHost {
             last_fg: None,
             tiler: WtTiler::default(),
             screen: HashMap::new(),
+            frame_hold: FrameHold::default(),
             spots: HashMap::new(),
             cell,
             clock,
@@ -297,6 +329,10 @@ impl WtHost {
 
     pub fn host_map(&self) -> HostMap {
         self.hosts.clone()
+    }
+
+    pub fn frame_hold(&self) -> FrameHold {
+        self.frame_hold.clone()
     }
 
     fn hosts(&self) -> BTreeMap<String, String> {
@@ -408,14 +444,14 @@ impl WtHost {
                 // Auftrag läuft: vorher steht womöglich noch ein Öffnen in der Schlange.
                 self.screen.remove(&win);
                 let explicit = self.next_order.remove(&win);
-                let (d, parked) = (self.fx.desktop.clone(), self.parked_now.clone());
+                let (d, hold, parked) = (self.fx.desktop.clone(), self.frame_hold.clone(), self.parked_now.clone());
                 let block = win.clone();
                 self.worker.run(move || {
                     let d = d.as_ref();
                     let set = open::tile_now(d, &block, &slots, &parked);
                     let lying = wt_tiles::screen_rows(d, &set).concat();
                     let order = deck_core::arrange::order_now(explicit.as_deref(), &lying, &before, &set);
-                    retile_veiled(d, &order);
+                    retile_veiled(d, &order, &hold);
                 });
                 self.settle.retain(|(w, _)| *w != win);
                 self.settle.extend(SETTLE_AFTER_S.iter().map(|dt| (win.clone(), now + dt)));
@@ -482,14 +518,14 @@ impl WtHost {
             if live.is_empty() {
                 continue;
             }
-            let (d, parked) = (self.fx.desktop.clone(), self.parked_now.clone());
+            let (d, hold, parked) = (self.fx.desktop.clone(), self.frame_hold.clone(), self.parked_now.clone());
             self.screen.remove(&win);
             self.worker.run(move || {
                 let live = open::tile_now(d.as_ref(), &win, &live, &parked);
                 let lying: Vec<String> = wt_tiles::screen_rows(d.as_ref(), &live).concat();
                 let order = deck_core::arrange::keep_order(&lying, &live, None);
                 // Muss doch noch ein Fenster umziehen, dann wie jeder Umzug unter dem Vorhang.
-                retile_veiled(d.as_ref(), &order);
+                retile_veiled(d.as_ref(), &order, &hold);
             });
         }
     }
@@ -603,13 +639,13 @@ impl WtHost {
                 self.screen.remove(win);
             }
         }
-        let (d, parked, win) = (self.fx.desktop.clone(), self.parked_now.clone(), win.to_string());
+        let (d, hold, parked, win) = (self.fx.desktop.clone(), self.frame_hold.clone(), self.parked_now.clone(), win.to_string());
         self.worker.run(move || {
             // Ein Fenster, das eben erst aufging, gehört mit dazu: hinten an.
             let slots = open::tile_now(d.as_ref(), &win, &slots, &parked);
             let plan = wt_tiles::tile_plan(d.as_ref(), &slots, 0);
             if !wt_tiles::only_moves(d.as_ref(), &plan) {
-                retile_veiled(d.as_ref(), &slots);
+                retile_veiled(d.as_ref(), &slots, &hold);
                 return;
             }
             // Umsortieren tauscht Plätze gleich großer Kacheln: kein Terminal muss neu
@@ -617,6 +653,7 @@ impl WtHost {
             // tools/probe, auch unter Last). Ein Vorhang kostete hier nur Zeit (280 → 680 ms
             // bis zur Ruhe). Ringe und Schatten warten, bis alle liegen, und ziehen dann in
             // einem Schritt nach, statt jedem Fenster einzeln.
+            let _hold = Holding::start(&hold);
             wt_tiles::tile(d.as_ref(), &slots, 0);
         });
     }
@@ -775,8 +812,8 @@ impl WtHost {
         if let Ok(mut q) = self.opens.lock() {
             q.push_back(OpenRequest { win: win.to_string(), name, line, target, order, ahead: ahead.len(), reserve: false });
         }
-        let (launcher, d, queue, parked) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.opens.clone(), self.parked_now.clone());
-        self.worker.run(move || open::open_queued(d.as_ref(), launcher.as_ref(), &queue, &parked));
+        let (launcher, d, hold, queue, parked) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone(), self.opens.clone(), self.parked_now.clone());
+        self.worker.run(move || open::open_queued(d.as_ref(), launcher.as_ref(), &queue, &hold, &parked));
     }
 
     /// Kommandozeile für `wt.exe`: PowerShell mit `wt_agent.ps1`, bei Agenten in WSL
@@ -847,8 +884,9 @@ impl WtHost {
         if slots.is_empty() {
             return false;
         }
-        let d = self.fx.desktop.clone();
+        let (d, hold) = (self.fx.desktop.clone(), self.frame_hold.clone());
         self.worker.run(move || {
+            let _hold = Holding::start(&hold);
             let mut hwnds = Vec::new();
             for s in &slots {
                 if let Some(h) = wt_tiles::hwnd_of(d.as_ref(), s)
@@ -872,9 +910,10 @@ impl WtHost {
         if slots.is_empty() {
             return false;
         }
-        let d = self.fx.desktop.clone();
+        let (d, hold) = (self.fx.desktop.clone(), self.frame_hold.clone());
         self.worker.run(move || {
-            wt_tiles::bring_front(d.as_ref(), &slots, cursor);
+            let _hold = Holding::start(&hold);
+            wt_tiles::bring_front(d.as_ref(), &slots, cursor, &|wait| crate::border_layers::catch_up(&hold, wait));
         });
         true
     }
@@ -905,9 +944,10 @@ impl WtHost {
     /// und die Agentenfenster minimieren.
     pub fn hide_all(&mut self, slots: &[String], back: Option<deck_win::Hwnd>) {
         let slots = slots.to_vec();
-        let d = self.fx.desktop.clone();
+        let (d, hold) = (self.fx.desktop.clone(), self.frame_hold.clone());
         self.worker.run(move || {
-            wt_tiles::hide(d.as_ref(), &slots, back);
+            let _hold = Holding::start(&hold);
+            wt_tiles::hide(d.as_ref(), &slots, back, &|wait| crate::border_layers::catch_up(&hold, wait));
         });
     }
 
@@ -941,10 +981,10 @@ impl WtHost {
         if let Ok(mut q) = self.closes.lock() {
             q.push_back(CloseRequest { slot: slot.to_string(), win, pid, pid_file, rest });
         }
-        let (d, procs, queue, parked, ender) =
-            (self.fx.desktop.clone(), self.fx.procs.clone(), self.closes.clone(), self.parked_now.clone(), self.ender.clone());
+        let (d, procs, hold, queue, parked, ender) =
+            (self.fx.desktop.clone(), self.fx.procs.clone(), self.frame_hold.clone(), self.closes.clone(), self.parked_now.clone(), self.ender.clone());
         self.worker.run(move || {
-            let ending = close::close_queued(d.as_ref(), &queue, &parked);
+            let ending = close::close_queued(d.as_ref(), &queue, &hold, &parked);
             if ending.is_empty() {
                 return;
             }

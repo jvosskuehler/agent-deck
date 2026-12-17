@@ -30,7 +30,7 @@ crates/deck-win/        Win32: Fenster, Monitore, DPI, Prozesse, Tasten an Konso
                         Vorhang, Vorschaubilder, globale Tastenkürzel.
 crates/deck-hooks/      Claude-Code-Hooks: deck-report, deck-statusline.
 crates/deck-services/   Hintergrunddienste: Usage-Poller, Zusammenfassung, Hell/Dunkel,
-                        Prozesse geschlossener Chats, worktree-Aufräumen, Tokenkosten,
+                        Prozesse geschlossener Chats, worktree-Aufräumen, Tokenkosten, ORPHEUS,
                         Selbst-Update, deck-setup. Wirkung nach außen hinter Traits.
 app/src-tauri/          Die App: Fenster, Andocken, WT-Host, Poll-Schleife, Befehle,
                         Erweiterungsschnittstelle (extension.rs).

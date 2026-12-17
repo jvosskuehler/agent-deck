@@ -107,7 +107,8 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 
 Dazu wie bisher ohne Version: `dock_edge`, `dock_along`, `panel_pos`, `panel_zoom`, die
 Tastenkürzel (`jump_hotkey` …), `middle_scroll` (`false` = kein Scrollen mit der mittleren
-Maustaste), `auto_update` (`false` = kein Selbst-Update). Frühere Schlüssel (`glow`, `border`, `group_shadow`, `frame_season`) liest
+Maustaste), `auto_update` (`false` = kein Selbst-Update), `dictation_key` (Diktiertaste, fehlt =
+`right_ctrl`; Kennungen in `deck_core::dictation::talk_key`). Frühere Schlüssel (`glow`, `border`, `group_shadow`, `frame_season`) liest
 diese Fassung nicht mehr; sie bleiben unberührt in der Datei.
 
 Ebenfalls ohne Version und ohne Migration, die Tasten der Standby-Ablage (Vorgaben in
@@ -126,6 +127,9 @@ der zwischen Ausgaben wechselt. Das gilt auch für die Schalter, die es bis 09.1
 `account_limit_action`): sie bleiben stehen und werden nicht mehr gelesen. Der Ort für
 den Sonnenstand ist keine Einstellung, er kommt aus der Zeitzone von Windows
 (`docs/BETRIEB.md`, „Hell/Dunkel“).
+
+`orpheus.dat` (App-Ordner): die Anmeldung bei ORPHEUS (Refresh Token), per DPAPI an das
+Windows-Konto gebunden. Fehlt sie, ist das Deck nicht verbunden; „Trennen“ löscht sie.
 
 `standby_stats.jsonl` (App-Ordner): eine Zeile je Rückkehr aus der Ablage mit `ts`, `slot`,
 `side`, `lain_s` (Liegezeit in Sekunden) und `cache` (Cache-Stand der Kachel in dem

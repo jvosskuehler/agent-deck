@@ -1,8 +1,11 @@
-//! Ein durchklickbares, nie aktives Fenster, das ein fertiges Bild mit Deckung je Pixel
-//! zeigt (`UpdateLayeredWindow`): Schatten des Panels, Ankerzeichen beim Mittelklick-Scrollen.
+//! Das Fenster für den Gruppenschatten (`deck_core::group_shadow`): ein durchklickbares,
+//! nie aktives Fenster, das direkt HINTER dem untersten Agentenfenster einer Gruppe liegt
+//! und dort ein fertiges Bild mit Deckung je Pixel zeigt (`UpdateLayeredWindow`). Der Schein
+//! (`deck_core::status_glow`) nimmt dasselbe Fenster, nur direkt VOR seinem Agentenfenster.
+//! Auch der Schatten des Panels und das Ankerzeichen beim Mittelklick-Scrollen nutzen es.
 //!
-//! Ein rohes Win32-Fenster ([`crate::frame_window`]) und an den Thread gebunden, der es
-//! anlegt; dessen Schleife ruft `pump_messages`.
+//! Ein rohes Win32-Fenster ([`crate::frame_window`]) und an den
+//! Thread gebunden, der es anlegt; dessen Schleife ruft `pump_messages`.
 
 use std::marker::PhantomData;
 
@@ -12,8 +15,9 @@ use windows::Win32::Graphics::Gdi::{
     CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WINDOW_EX_STYLE,
+    DestroyWindow, GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WINDOW_EX_STYLE,
+    WS_EX_TOPMOST,
 };
 use windows::core::w;
 
@@ -33,6 +37,40 @@ impl ShadowWindow {
         guard::check("shadow_window")?;
         let hwnd = create_layer(w!("AgentDeckGroupShadow"), WINDOW_EX_STYLE(0))?;
         Ok(ShadowWindow { hwnd, shown: false, _not_send: PhantomData })
+    }
+
+    /// Ein Fenster für den Schein über einem Agentenfenster. Eigene Klasse: `tools/probe`
+    /// zählt Ringe und Schatten an ihrer.
+    pub fn new_glow() -> Result<ShadowWindow> {
+        guard::check("shadow_window")?;
+        let hwnd = create_layer(w!("AgentDeckStatusGlow"), WINDOW_EX_STYLE(0))?;
+        Ok(ShadowWindow { hwnd, shown: false, _not_send: PhantomData })
+    }
+
+    /// Hinter welches Fenster muss dieses, um direkt VOR `target` zu liegen? Das Ergebnis
+    /// ist das `below` für [`ShadowWindow::show`], [`ShadowWindow::move_to`] und
+    /// [`ShadowWindow::restack`]. Liegt über `target` nichts oder nur ein Fenster „immer im
+    /// Vordergrund“, ist es der Anfang der Folge: hinter einem solchen einsortiert, würde
+    /// dieses selbst eines.
+    pub fn slot_in_front_of(&self, target: Hwnd) -> Hwnd {
+        // SAFETY: reine Abfragen; ein ungültiges Fenster ergibt „keines“ bzw. 0.
+        unsafe {
+            let prev = |h: HWND| GetWindow(h, GW_HWNDPREV).ok().filter(|p| !p.is_invalid());
+            let above = match prev(target.h()) {
+                Some(p) if p == self.hwnd => prev(self.hwnd),
+                other => other,
+            };
+            match above {
+                Some(p) if GetWindowLongPtrW(p, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 => Hwnd(p.0 as isize),
+                _ => Hwnd(0),
+            }
+        }
+    }
+
+    /// Liegt dieses Fenster direkt vor `target`?
+    pub fn is_in_front_of(&self, target: Hwnd) -> bool {
+        // SAFETY: reine Abfrage.
+        unsafe { GetWindow(target.h(), GW_HWNDPREV) }.is_ok_and(|p| p == self.hwnd)
     }
 
     /// Das Bild `bgra` (vormultipliziert, Zeilen von oben, genau `area` groß) auf die

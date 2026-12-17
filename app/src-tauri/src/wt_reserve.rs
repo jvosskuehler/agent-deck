@@ -198,11 +198,11 @@ impl WtHost {
         let outcome: OutcomeSlot = Arc::new(Mutex::new(None));
         self.reserve.outcome = outcome.clone();
         self.reserve.spawning = true;
-        let (launcher, d) = (self.fx.launcher.clone(), self.fx.desktop.clone());
+        let (launcher, d, hold) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone());
         note(format!("Reserve-Agent {name} wird angelegt"));
         self.worker.run(move || {
             let d = d.as_ref();
-            let result = spawn_hidden(d, &*launcher, &line, &name, target);
+            let result = spawn_hidden(d, &*launcher, &line, &name, target, &hold);
             if let Ok(mut o) = outcome.lock() {
                 *o = Some(result);
             }
@@ -262,8 +262,8 @@ impl WtHost {
         if let Ok(mut q) = self.opens.lock() {
             q.push_back(OpenRequest { win: win.to_string(), name: name.clone(), line: Vec::new(), target, order, ahead: ahead.len(), reserve: true });
         }
-        let (launcher, d, queue, parked) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.opens.clone(), self.parked_now.clone());
-        self.worker.run(move || open::open_queued(d.as_ref(), launcher.as_ref(), &queue, &parked));
+        let (launcher, d, hold, queue, parked) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone(), self.opens.clone(), self.parked_now.clone());
+        self.worker.run(move || open::open_queued(d.as_ref(), launcher.as_ref(), &queue, &hold, &parked));
         Some(name)
     }
 
@@ -319,14 +319,14 @@ impl WtHost {
 /// Auf dem Arbeiter-Thread: die Reserve unter dem Vorhang starten, ihr Fenster verstecken
 /// und den Fokus zurückgeben. Vorher noch einmal nach Ruhe fragen (der Auftrag kann hinter
 /// anderen gewartet haben), hinterher, ob in der Zwischenzeit jemand getippt hat.
-fn spawn_hidden(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launcher, line: &[String], name: &str, target: Option<Rect>) -> Outcome {
+fn spawn_hidden(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launcher, line: &[String], name: &str, target: Option<Rect>, hold: &FrameHold) -> Outcome {
     let before = d.foreground();
     if !reserve::quiet(d.input_idle_s(), before.as_ref().map(|w| w.class.as_str())) {
         return Outcome::Skipped;
     }
     let started = Instant::now();
     let mut result = Outcome::NoWindow;
-    under_curtain(d, target, |wait| {
+    under_curtain(d, target, hold, |wait| {
         let pause = |t: Duration| match wait {
             Some(w) => w(t),
             None => std::thread::sleep(t),

@@ -67,12 +67,12 @@ impl WtHost {
         let target = spot.as_ref().map(|(_, r)| *r);
         self.pending.insert(name.to_string(), (self.clock)());
         let line = self.window_line(name, folder, argv, spot.as_ref().map(|(sp, _)| sp), account);
-        let (launcher, d) = (self.fx.launcher.clone(), self.fx.desktop.clone());
+        let (launcher, d, hold) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone());
         let name = name.to_string();
         self.worker.run(move || {
             let d = d.as_ref();
             let front = d.foreground().map(|w| w.hwnd);
-            under_curtain(d, target, |wait| {
+            under_curtain(d, target, &hold, |wait| {
                 if !launcher.launch(&line) {
                     note(format!("Agent {name}: Fenster nicht gestartet"));
                     return;

@@ -63,7 +63,7 @@ fn hide(d: &dyn Desktop, request: CloseRequest) -> Ending {
 
 /// Auf dem Arbeiter-Thread: alle wartenden Schließen übernehmen, Fenster verstecken und
 /// die übrigen legen. Die Shells leben danach noch: beenden mit [`end_shells`].
-pub(super) fn close_queued(d: &dyn Desktop, queue: &CloseQueue, parked: &ParkedNow) -> Vec<Ending> {
+pub(super) fn close_queued(d: &dyn Desktop, queue: &CloseQueue, hold: &FrameHold, parked: &ParkedNow) -> Vec<Ending> {
     let Some(first) = queue.lock().ok().and_then(|q| q.front().map(|r| r.slot.clone())) else { return Vec::new() };
     let around = wt_tiles::hwnd_of(d, &first).and_then(|h| d.window_rect(h));
     let mut ending: Vec<Ending> = Vec::new();
@@ -74,6 +74,7 @@ pub(super) fn close_queued(d: &dyn Desktop, queue: &CloseQueue, parked: &ParkedN
     under_curtain_rounds(
         d,
         around,
+        hold,
         |wait| {
             rounds += 1;
             for r in take_all(queue) {
@@ -137,7 +138,7 @@ mod tests {
 
     /// Wie im Host: erst unter dem Vorhang verstecken und legen, dann die Shells beenden.
     fn close_all(desk: &FakeDesktop, procs: &FakeProcesses, queue: &CloseQueue, parked: &ParkedNow) -> usize {
-        let ending = close_queued(desk, queue, parked);
+        let ending = close_queued(desk, queue, &FrameHold::default(), parked);
         let curtains = desk.curtains();
         end_shells(desk, procs, ending);
         curtains
@@ -156,9 +157,9 @@ mod tests {
     fn three_columns() -> Arc<FakeDesktop> {
         let desk = Arc::new(FakeDesktop::default());
         desk.use_curtain();
-        desk.add_wt(Hwnd(11), "A1", Rect::new(0, 0, 640, 1040), false);
-        desk.add_wt(Hwnd(12), "A2", Rect::new(640, 0, 1280, 1040), false);
-        desk.add_wt(Hwnd(13), "A3", Rect::new(1280, 0, 1920, 1040), false);
+        desk.add_wt(Hwnd(11), "A1", Rect::new(2, 2, 638, 1038), false);
+        desk.add_wt(Hwnd(12), "A2", Rect::new(642, 2, 1278, 1038), false);
+        desk.add_wt(Hwnd(13), "A3", Rect::new(1282, 2, 1918, 1038), false);
         desk
     }
 
@@ -175,8 +176,8 @@ mod tests {
         assert_eq!(desk.visibility(), [(Hwnd(12), false)]);
         assert_eq!(desk.curtains(), 1);
         let placed = desk.placed();
-        assert!(placed.contains(&(Hwnd(11), Rect::new(0, -1, 960, 1040))));
-        assert!(placed.contains(&(Hwnd(13), Rect::new(960, -1, 1920, 1040))));
+        assert!(placed.contains(&(Hwnd(11), Rect::new(2, 2, 958, 1038))));
+        assert!(placed.contains(&(Hwnd(13), Rect::new(962, 2, 1918, 1038))));
         assert!(placed.iter().all(|(h, _)| *h != Hwnd(12)));
     }
 
@@ -192,7 +193,7 @@ mod tests {
         assert_eq!(*procs.killed.lock().unwrap(), [41, 42]);
         let placed = desk.placed();
         assert!(!placed.is_empty());
-        assert!(placed.iter().all(|p| *p == (Hwnd(13), Rect::new(0, -1, 1920, 1040))), "keine Zwischenlage in zwei Spalten: {placed:?}");
+        assert!(placed.iter().all(|p| *p == (Hwnd(13), Rect::new(2, 2, 1918, 1038))), "keine Zwischenlage in zwei Spalten: {placed:?}");
         assert!(queue.lock().unwrap().is_empty());
     }
 
@@ -201,7 +202,7 @@ mod tests {
         let desk = three_columns();
         let queue = CloseQueue::default();
         queue.lock().unwrap().push_back(request("A2", 42, &["A1", "A3"]));
-        let ending = close_queued(desk.as_ref(), &queue, &ParkedNow::default());
+        let ending = close_queued(desk.as_ref(), &queue, &FrameHold::default(), &ParkedNow::default());
         assert_eq!(desk.curtains(), 1);
         assert_eq!(desk.visibility(), [(Hwnd(12), false)], "schon versteckt");
         assert_eq!(ending.len(), 1, "die Shell beendet erst end_shells");

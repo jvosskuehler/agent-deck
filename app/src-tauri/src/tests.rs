@@ -328,7 +328,7 @@ fn terminal_agents_open_in_their_own_window_and_take_keys_through_the_console() 
     r.deck.create_agent("A", 100.0);
     let argv = r.launcher.0.lock().unwrap().last().cloned().unwrap();
     // Geht gleich an seinem Platz auf: leerer Block = ganze Arbeitsfläche der Hauptanzeige.
-    assert_eq!(&argv[..7], ["wt.exe", "-w", "deck-A1", "--focus", "--pos=0,-1", "--size=188,46", "new-tab"]);
+    assert_eq!(&argv[..7], ["wt.exe", "-w", "deck-A1", "--focus", "--pos=2,2", "--size=188,46", "new-tab"]);
     assert!(argv.contains(&"--suppressApplicationTitle".to_string()));
 
     r.wt_agent("A1", 4242);

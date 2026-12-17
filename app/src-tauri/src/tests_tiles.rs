@@ -36,8 +36,8 @@ fn a_new_resolution_retiles_the_block_on_the_same_monitor() {
     r.wt_block("A", "repo");
     r.wt_agent("A1", 4242);
     r.wt_agent("A2", 4243);
-    r.desk.add_wt(Hwnd(31), "A1", Rect::new(0, -1, 960, 1040), false);
-    r.desk.add_wt(Hwnd(32), "A2", Rect::new(960, -1, 1920, 1040), false);
+    r.desk.add_wt(Hwnd(31), "A1", Rect::new(2, 2, 958, 1038), false);
+    r.desk.add_wt(Hwnd(32), "A2", Rect::new(962, 2, 1918, 1038), false);
     for _ in 0..8 {
         r.deck.wt.terminals("A");
     }
@@ -47,7 +47,7 @@ fn a_new_resolution_retiles_the_block_on_the_same_monitor() {
     let placed = r.desk.placed();
     assert!(placed.len() > before, "nachgekachelt");
     let a2 = placed.iter().rev().find(|(h, _)| *h == Hwnd(32)).unwrap().1;
-    assert_eq!(a2.right, 2560, "die zweite Kachel reicht bis an den neuen Rand");
+    assert_eq!(a2.right, 2558, "die zweite Kachel reicht bis an den neuen Rand (Ring frei)");
 }
 
 #[test]
@@ -60,9 +60,9 @@ fn a_reordered_block_reports_the_new_order_in_its_old_rows_before_the_windows_mo
     for (n, slot) in ["A1", "A2", "A3"].iter().enumerate() {
         r.wt_agent(slot, 4242 + n as u32);
     }
-    r.desk.add_wt(Hwnd(31), "A1", Rect::new(0, 0, 960, 520), false);
-    r.desk.add_wt(Hwnd(32), "A2", Rect::new(960, 0, 1920, 520), false);
-    r.desk.add_wt(Hwnd(33), "A3", Rect::new(0, 520, 960, 1040), false);
+    r.desk.add_wt(Hwnd(31), "A1", Rect::new(2, 2, 958, 518), false);
+    r.desk.add_wt(Hwnd(32), "A2", Rect::new(962, 2, 1918, 518), false);
+    r.desk.add_wt(Hwnd(33), "A3", Rect::new(2, 522, 958, 1038), false);
     let mut host = crate::wt_host::WtHost::new(r.deck.wt.setup_for_tests(), r.deck.wt.effects_for_tests(), crate::worker::Worker::inline(), still);
     let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     assert_eq!(host.screen_rows("A").0, [v(&["A1", "A2"]), v(&["A3"])]);
@@ -85,9 +85,9 @@ fn a_chat_moved_in_the_grid_reorders_cards_and_windows_like_the_panel_does() {
         r.wt_agent(slot, 4242 + n as u32);
     }
     // A7 liegt in der Ablage: lebt, hat aber kein sichtbares Fenster.
-    r.desk.add_wt(Hwnd(31), "A1", Rect::new(0, 0, 640, 1040), false);
-    r.desk.add_wt(Hwnd(32), "A2", Rect::new(640, 0, 1280, 1040), false);
-    r.desk.add_wt(Hwnd(33), "A3", Rect::new(1280, 0, 1920, 1040), false);
+    r.desk.add_wt(Hwnd(31), "A1", Rect::new(2, 2, 638, 1038), false);
+    r.desk.add_wt(Hwnd(32), "A2", Rect::new(642, 2, 1278, 1038), false);
+    r.desk.add_wt(Hwnd(33), "A3", Rect::new(1282, 2, 1918, 1038), false);
     let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     r.deck.store.order.insert("A".into(), v(&["A1", "A7", "A2", "A3"]));
     r.deck.move_in_grid("A", &v(&["A3", "A1", "A2"]), vec![v(&["A3", "A1", "A2"])]);

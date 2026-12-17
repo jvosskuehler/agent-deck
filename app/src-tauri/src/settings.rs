@@ -15,6 +15,7 @@
 use deck_core::appearance::{self, Appearance};
 use deck_core::claude::settings::{WriteValues, effort_label, effort_spec, read_values, write_values};
 use deck_core::deck_settings as ds;
+use deck_core::dictation::talk_key::TalkKey;
 use deck_core::dock::Edge;
 use deck_core::i18n::Lang;
 use deck_core::view::SettingsView;
@@ -47,6 +48,11 @@ impl Deck {
         let mode = cur.mode.as_ref().and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("default").to_string();
         let effort = effort_label(cur.effort.as_ref().and_then(Value::as_str), cur.ultracode).to_string();
         let mut shortcuts = deck_core::shortcuts::rows(s, self.lang);
+        let talk_key = TalkKey::from_settings(s);
+        let connected = crate::dictation::connected();
+        if connected {
+            shortcuts.splice(shortcuts.len().saturating_sub(1)..shortcuts.len().saturating_sub(1), talk_key.shortcuts(self.lang));
+        }
         // Kürzel einer Erweiterung vor Alt+V, das immer zuletzt steht (Claude Code selbst).
         shortcuts.splice(shortcuts.len().saturating_sub(1)..shortcuts.len().saturating_sub(1), self.ext.shortcuts(s, self.lang));
         SettingsView {
@@ -65,6 +71,8 @@ impl Deck {
             accounts: self.account_views(),
             auto_update: deck_core::update::enabled(s),
             version: env!("CARGO_PKG_VERSION").to_string(),
+            orpheus_connected: connected,
+            orpheus_key: talk_key.label(self.lang).to_string(),
             extras: self.ext.iter().filter_map(|e| e.settings_section(self)).collect(),
         }
     }

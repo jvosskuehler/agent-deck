@@ -52,6 +52,10 @@ pub fn tick(app: &AppHandle, beater: &mut Beater) {
         let v = d.tick(now);
         // Anmeldung eines Kontos durch oder neue Zahlen: das Einstellungsfenster zieht nach.
         let settings = d.accounts_changed().then(|| d.settings_view());
+        // Zustand je Slot für den Schein um die Agentenfenster.
+        if let Ok(mut m) = crate::group_shadow::statuses().write() {
+            *m = v.blocks.iter().flat_map(|b| b.tiles.iter()).map(|t| (t.slot.clone(), t.status)).collect();
+        }
         tooltip::refresh(app, &d);
         // Für die Karten der Ablage: Lagebild und letzte Frage je geparktem Agenten (fehlt
         // das Lagebild, wird es angestoßen und kommt über den Takt nach).

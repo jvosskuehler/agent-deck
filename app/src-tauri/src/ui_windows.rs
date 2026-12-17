@@ -12,6 +12,7 @@
 //! | `ticket` | kleiner Dialog „Ticket zuweisen“, Schließen versteckt nur |
 //! | `keys` | „Tastenkürzel“, nur zum Ansehen, Schließen versteckt nur |
 //! | `costs` | Tokenkosten je Ticket in der freien Kachel neben den Agenten bzw. per Taste aufgeklappt (`cost_window.rs`), Begleiter wie [`companion`] |
+//! | `dictation` | Anzeige beim Diktieren über dem Eingabefeld (`dictation_window.rs`), klickt durch, ebenfalls ein Begleiter |
 //!
 //! Jeder Dialog (`dialog()`) ist so hoch wie sein Inhalt: die Ansicht misst sich mit
 //! `useDialogFit`, Rust setzt die Höhe (`fit_dialog`). Ein Rollbalken erscheint nur, wenn
@@ -33,6 +34,7 @@ pub const TICKET: &str = "ticket";
 pub const KEYS: &str = "keys";
 pub const STANDBY: &str = "standby";
 pub const COSTS: &str = "costs";
+pub const DICTATION: &str = "dictation";
 
 /// Grundgerüst jedes Fensters. Nur im Messstand (`tools/probe`) gesetzt:
 /// `AGENT_DECK_DEVTOOLS_PORT` öffnet den DevTools-Port der WebView2, darüber ruft das
@@ -148,6 +150,7 @@ pub fn create_all(app: &AppHandle, english: bool) -> tauri::Result<()> {
     dialog(app, TICKET, "Ticket", (380.0, 150.0))?;
     dialog(app, KEYS, if english { "Shortcuts" } else { "Tastenkürzel" }, (500.0, 250.0))?;
     companion(app, COSTS, if english { "Agent Deck token cost" } else { "Agent Deck Tokenkosten" }, (600.0, 400.0))?;
+    companion(app, DICTATION, if english { "Agent Deck dictation" } else { "Agent Deck Diktat" }, (420.0, 44.0))?;
     Ok(())
 }
 

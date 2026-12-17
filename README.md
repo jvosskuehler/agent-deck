@@ -67,6 +67,10 @@ geht auch später im Deck unter Einstellungen. `-Verbose` zeigt jeden Schritt.
 Der Auto-Modus neuer Agenten ist nach der Installation aus, Auto-Compact ist an. Ändern
 im Deck unter Einstellungen.
 
+**Diktieren:** Unter Einstellungen > Einrichtung mit ORPHEUS verbinden. Danach Strg rechts
+tippen, sprechen, nochmal tippen: der Text steht am Cursor des Agenten. Esc verwirft, mit
+Umschalt glättet Claude den Text vorher.
+
 **Entfernen:** Windows-Einstellungen › Apps › Agent Deck › Deinstallieren, oder
 
 ```powershell

@@ -73,6 +73,14 @@ autoUpdate: boolean,
  */
 version: string, 
 /**
+ * Mit ORPHEUS verbunden (zum Diktieren in den Agenten)?
+ */
+orpheusConnected: boolean, 
+/**
+ * Name der Diktiertaste in der Sprache des Decks.
+ */
+orpheusKey: string, 
+/**
  * Abschnitte, die Erweiterungen dem Fenster hinzufügen (in dieser Ausgabe keine).
  * Die Oberfläche zeigt nur die, für die sie eine Ansicht registriert hat.
  */

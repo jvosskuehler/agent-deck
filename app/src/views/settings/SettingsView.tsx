@@ -5,7 +5,7 @@
 // Ein Fenster, eine Spalte (480 breit), jede Einstellung eine Zeile. Sichtbar ist, was
 // man öfter anfasst: Neue Agenten (Modell, Modus, Effort), Deck (Hell/Dunkel, Andocken)
 // und die Konten. Was man einmal einrichtet (Repos-Ordner, Windows oder WSL, Sprache,
-// Zeilen von Erweiterungen), klappt „Einrichtung“ auf; ob es offen ist, merkt sich die
+// ORPHEUS, Zeilen von Erweiterungen), klappt „Einrichtung“ auf; ob es offen ist, merkt sich die
 // Oberfläche. Taugt der Repos-Ordner nicht, steht der Abschnitt mit einem Hinweis von
 // selbst offen; Rust öffnet das Fenster dann beim Start. Ein- und Ausschalter gibt es
 // nicht: was das Deck kann, läuft.
@@ -22,6 +22,8 @@ import { useDialogFit } from "../useDialogFit";
 import { AccountsSection } from "./AccountsSection";
 import { AgentEnvFields } from "./AgentEnvFields";
 import { PathRow, SegRow } from "./controls";
+import { DictationKeyRow } from "./DictationKeyRow";
+import { OrpheusRow } from "./OrpheusRow";
 import "../../styles/settings.css";
 
 /** So lange steht „Gespeichert“ nach einer Änderung (ms). */
@@ -51,12 +53,6 @@ const REPOS_NOTICE = {
   unset: "reposUnset",
   missing: "reposMissing",
   noRepos: "reposNoRepos",
-} as const;
-
-const APPEARANCE_HINT = {
-  sun: "appearanceSunHint",
-  light: "appearanceFixedHint",
-  dark: "appearanceFixedHint",
 } as const;
 
 export function SettingsView() {
@@ -111,6 +107,16 @@ export function SettingsView() {
       .catch((err: unknown) => setError(String(err)));
   };
 
+  const refresh = () => {
+    commands
+      .getSettings()
+      .then((next) => {
+        setSettings(next);
+        setError(null);
+      })
+      .catch((err: unknown) => setError(String(err)));
+  };
+
   const restartPanel = () => {
     commands.restartPanel().catch((err: unknown) => setError(String(err)));
   };
@@ -135,9 +141,6 @@ export function SettingsView() {
     writeSetupOpen(!setupOpen);
     setSetupWanted(!setupOpen);
   };
-
-  // Was die Wahl über das Deck hinaus tut; „System“ braucht keinen Satz.
-  const appearanceHint = settings.appearance in APPEARANCE_HINT ? t(lang, APPEARANCE_HINT[settings.appearance as keyof typeof APPEARANCE_HINT]) : undefined;
 
   // Zeilen der Erweiterungen, in der Reihenfolge, in der Rust sie meldet.
   const extras = settings.extras.flatMap((x) => {
@@ -171,7 +174,7 @@ export function SettingsView() {
         ) : saved ? (
           <span className="set-status set-status--saved">{t(lang, "savedNote")}</span>
         ) : (
-          <span className="set-status">{t(lang, "liveNote")}</span>
+          <span className="set-status">{t(lang, "version", { version: settings.version })}</span>
         )}
       </header>
 
@@ -195,7 +198,6 @@ export function SettingsView() {
           label={t(lang, "appearance")}
           options={appearanceOptions(lang)}
           value={matchOption(appearanceOptions(lang), settings.appearance)}
-          hint={appearanceHint}
           onChange={(v) => save("appearance", v)}
         />
         <SegRow label={t(lang, "dockEdge")} options={edgeOptions(lang)} value={matchOption(edgeOptions(lang), settings.dockEdge)} onChange={(v) => save("dockEdge", v)} />
@@ -203,7 +205,6 @@ export function SettingsView() {
           label={t(lang, "updates")}
           options={updateOptions(lang)}
           value={settings.autoUpdate ? "on" : "off"}
-          hint={t(lang, "updatesHint", { version: settings.version })}
           onChange={(v) => save("autoUpdate", v === "on")}
         />
       </section>
@@ -231,6 +232,8 @@ export function SettingsView() {
             />
             <AgentEnvFields lang={lang} settings={settings} save={save} />
             <SegRow label={t(lang, "language")} options={languageOptions()} value={matchOption(languageOptions(), settings.language)} onChange={(v) => save("language", v)} />
+            <OrpheusRow lang={lang} connected={settings.orpheusConnected} onChanged={refresh} onError={setError} />
+            {settings.orpheusConnected && <DictationKeyRow lang={lang} name={settings.orpheusKey} onError={setError} />}
             {extras}
           </section>
           {divider}

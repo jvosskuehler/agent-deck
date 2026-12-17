@@ -1,10 +1,12 @@
 //! Die freie Kachel neben den Agentenfenstern eines Blocks: 5 Fenster liegen als 3 + 2,
 //! rechts unten bleibt eine Kachel leer (`arrange::grid_gap`). Der Kern zeigt dort
-//! nichts; eine Erweiterung kann sie füllen (`WtHost::gap`, `ui_windows::companion`).
+//! die Tokenkosten (`cost_window.rs`); eine Erweiterung kann sie füllen (`WtHost::gap`).
 //!
 //! Eine Lücke gibt es nur, solange die Fenster so liegen, wie [`wt_tiles::tile`] sie
 //! gelegt hat. Hat der Nutzer eines verschoben, maximiert oder minimiert, weiß das Deck
 //! nicht, was auf dem Bildschirm frei ist, und zeigt nichts.
+
+use std::sync::{Arc, Mutex, OnceLock};
 
 use deck_core::arrange::{self, max_cols_for};
 use deck_win::effects::Desktop;
@@ -12,9 +14,28 @@ use deck_win::{Hwnd, Rect};
 
 use crate::wt_tiles;
 
+pub type FilledCell = Arc<Mutex<Option<Rect>>>;
+
+/// Wo gerade das Kostenfenster oder eine Erweiterung die freie Kachel füllt. Die Naht zwischen den Kacheln
+/// (`group_shadow`) läuft dann auch an dieser Fläche entlang.
+pub fn filled() -> FilledCell {
+    static CELL: OnceLock<FilledCell> = OnceLock::new();
+    CELL.get_or_init(FilledCell::default).clone()
+}
+
+/// Von dem, der sie füllt: sein Fenster steht jetzt auf `rect` in der freien Kachel (`None` =
+/// es ist weg).
+pub fn set_filled(rect: Option<Rect>) {
+    if let Ok(mut cell) = filled().lock() {
+        *cell = rect;
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gap {
-    /// Fläche der freien Kachel (physische Pixel), so groß wie eine Agentenkachel.
+    /// Fläche der freien Kachel (physische Pixel): die ganze Kachel samt dem Streifen, in
+    /// dem bei den Agenten der Ring liegt. Wer sie füllt, füllt auch den Streifen und bleibt
+    /// eckig, sonst schiene dort der Desktop durch.
     pub rect: Rect,
     /// Das vorderste Agentenfenster des Blocks: wer die Lücke füllt, legt sich direkt
     /// dahinter, also mit den Agenten zusammen vorn oder hinten, nie über ein fremdes Fenster.
@@ -69,11 +90,11 @@ mod tests {
         let d = tiled(5);
         let g = gap(&d, &slots(5)).expect("Lücke");
         let last = d.window_rect(Hwnd(104)).unwrap();
-        // Die Agentenfenster reichen eine Zeile höher (`wt_tiles::TOP_SEAM_PX`), die Lücke nicht.
-        assert_eq!(g.rect.top, last.top + wt_tiles::TOP_SEAM_PX, "gleiche Reihe wie das letzte Fenster");
-        assert_eq!(g.rect.left, last.right, "bündig am Nachbarn");
-        assert_eq!(g.rect.width(), last.width(), "so breit wie eine Kachel");
-        assert_eq!(g.rect.height(), last.height() - wt_tiles::TOP_SEAM_PX);
+        let ring = deck_core::group_shadow::ring_px(1.0) as i32;
+        assert_eq!(g.rect.top, last.top - ring, "gleiche Reihe wie das letzte Fenster, samt Ring");
+        assert_eq!(g.rect.left, last.right + ring, "bündig an den Ring des Nachbarn");
+        assert_eq!(g.rect.width(), last.width() + 2 * ring, "so breit wie eine Kachel samt Ring");
+        assert_eq!(g.rect.height(), last.height() + 2 * ring);
     }
 
     #[test]

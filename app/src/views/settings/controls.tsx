@@ -6,8 +6,6 @@ import type { Option } from "../../logic/settingsOptions";
 
 interface RowProps {
   label: string;
-  /** Kleine Zeile unter der Bedienung: was die Wahl bewirkt. */
-  hint?: string;
   /** Id des Felds, zu dem der Name gehört (Textfeld, Auswahlliste). */
   htmlFor?: string;
   /** Hervorheben: hier fehlt etwas. */
@@ -15,7 +13,7 @@ interface RowProps {
   children: ReactNode;
 }
 
-export function Row({ label, hint, htmlFor, alert, children }: RowProps) {
+export function Row({ label, htmlFor, alert, children }: RowProps) {
   return (
     <div className="set-line" data-alert={alert || undefined}>
       {htmlFor ? (
@@ -26,7 +24,6 @@ export function Row({ label, hint, htmlFor, alert, children }: RowProps) {
         <span className="set-line-label">{label}</span>
       )}
       {children}
-      {hint && <span className="set-line-hint">{hint}</span>}
     </div>
   );
 }
@@ -35,13 +32,12 @@ interface SegRowProps {
   label: string;
   options: Option[];
   value: string | null;
-  hint?: string;
   onChange(value: string): void;
 }
 
-export function SegRow({ label, options, value, hint, onChange }: SegRowProps) {
+export function SegRow({ label, options, value, onChange }: SegRowProps) {
   return (
-    <Row label={label} hint={hint}>
+    <Row label={label}>
       <div className="seg" role="radiogroup" aria-label={label}>
         {options.map((o) => {
           const on = o.value === value;
@@ -91,12 +87,11 @@ interface TextRowProps {
   label: string;
   value: string;
   placeholder?: string;
-  hint?: string;
   /** Gespeichert wird beim Verlassen des Felds oder mit Enter, nicht bei jedem Tastendruck. */
   onCommit(value: string): void;
 }
 
-export function TextRow({ label, value, placeholder, hint, onCommit }: TextRowProps) {
+export function TextRow({ label, value, placeholder, onCommit }: TextRowProps) {
   const id = useId();
   const [draft, setDraft] = useState(value);
   // Neuer Stand aus Rust (gespeichert, normalisiert): ins Feld übernehmen.
@@ -105,7 +100,7 @@ export function TextRow({ label, value, placeholder, hint, onCommit }: TextRowPr
     if (draft.trim() !== value) onCommit(draft.trim());
   };
   return (
-    <Row label={label} hint={hint} htmlFor={id}>
+    <Row label={label} htmlFor={id}>
       <input
         id={id}
         className="set-input"

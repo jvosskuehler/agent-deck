@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use deck_core::dock::Area;
-use deck_core::status_ring::{ring_px, ring_rgb};
+use deck_core::group_shadow::{ring_px, ring_rgb};
 use deck_core::grid_move::cell_of;
 use deck_core::standby::{self, Hover, Origin, Side, Target};
 use deck_core::standby_view::DragScene;
@@ -51,6 +51,10 @@ struct Drag {
     work: Area,
     scale: f64,
     thumbs: Thumbs,
+    /// Hält Ringe und Schatten still, solange ein Fenster aus dem Raster
+    /// unterwegs ist: sonst bekämen die Nachbarn ihren eigenen Schatten zurück und rückten
+    /// sichtbar um dessen Breite.
+    hold: crate::wt_host::FrameHold,
 }
 
 fn pause(ms: u32) {
@@ -70,14 +74,14 @@ pub fn begin(app: &AppHandle, slot: String, origin: &str) {
     let d = s.desktop.clone();
     let letter = crate::deck::Deck::letter(&slot);
     // Reihenfolge der liegenden Fenster, bevor sich irgendetwas bewegt.
-    let rows: Vec<String> = {
+    let (rows, hold): (Vec<String>, crate::wt_host::FrameHold) = {
         let mut deck = lock(&s.deck);
         // Mitten im Kontowechsel wechselt das Fenster: nicht ziehen.
         if deck.wt.is_restarting(&slot) {
             note(format!("Ablage: {slot} zieht gerade auf ein anderes Konto um, Ziehen abgelehnt"));
             return;
         }
-        deck.wt.screen_rows(&letter).0.concat()
+        (deck.wt.screen_rows(&letter).0.concat(), deck.wt.frame_hold())
     };
     let (work, scale, thumbs, status, handover, lying) = {
         let mut c = lock(&s.standby);
@@ -116,7 +120,10 @@ pub fn begin(app: &AppHandle, slot: String, origin: &str) {
             };
             let cells = cells_for(lying.len() + 1, work, scale);
             let home_cell = home.and_then(|h| cell_of(&cells, h));
-            let drag = Drag { slot, origin, hwnd, size, home, home_cell, lying, cells, work, scale, thumbs };
+            let drag = Drag { slot, origin, hwnd, size, home, home_cell, lying, cells, work, scale, thumbs, hold };
+            if origin == Origin::Grid {
+                drag.hold.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
             // Erst das Abbild, dann das Fenster weg: sonst wäre die Kachel ein Bild lang leer.
             let ring = (ring_px(scale) * 2) as i32;
             drag.thumbs.show(ThumbId::Drag, hwnd, rect(standby::thumb_rect(size, pointer, scale)), ring_rgb(status, light), ring);
@@ -201,6 +208,7 @@ impl Drag {
     }
 
     fn end(&self, app: &AppHandle) {
+        self.hold.store(false, std::sync::atomic::Ordering::SeqCst);
         let s = shared(app);
         let mut c = lock(&s.standby);
         c.drag = None;
@@ -238,6 +246,7 @@ impl Drag {
             }
             (Target::Insert(i), Origin::Parked(_)) => {
                 let Some(cell) = self.cells.get(i).copied() else { return self.end(app) };
+                self.hold.store(false, std::sync::atomic::Ordering::SeqCst);
                 note(format!("Ablage: {} zurück im Raster (Platz {})", self.slot, i + 1));
                 land(app, d, &self.thumbs, self.hwnd, &self.slot, cell, standby::insert_at(&self.lying, &self.slot, i));
             }

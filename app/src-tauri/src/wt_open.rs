@@ -92,7 +92,7 @@ fn mark_appeared(d: &dyn Desktop, batch: &mut OpenBatch) {
 
 /// Auf dem Arbeiter-Thread: alle wartenden Starts übernehmen ([`OpenBatch`]). Kommt ein
 /// Klick, während schon gelegt wird, übernimmt ihn derselbe Vorhang in einer weiteren Runde.
-pub(super) fn open_queued(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launcher, queue: &OpenQueue, parked: &ParkedNow) {
+pub(super) fn open_queued(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launcher, queue: &OpenQueue, hold: &FrameHold, parked: &ParkedNow) {
     let Some(around) = queue.lock().ok().and_then(|q| q.front().map(|r| r.target)) else { return };
     let start = Instant::now();
     let mut batch = OpenBatch::new(0.0);
@@ -112,6 +112,7 @@ pub(super) fn open_queued(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launc
     under_curtain_rounds(
         d,
         around,
+        hold,
         |wait| {
             let Some(wait) = wait else {
                 // Ohne Vorhang einer nach dem anderen: erst die liegenden beiseite, dann das
@@ -211,22 +212,22 @@ mod tests {
     fn quick_clicks_open_under_one_curtain_and_the_block_is_laid_once_in_click_order() {
         let desk = Arc::new(FakeDesktop::default());
         desk.use_curtain();
-        desk.add_wt(Hwnd(11), "A1", Rect::new(0, 0, 1920, 1040), false);
+        desk.add_wt(Hwnd(11), "A1", Rect::new(2, 2, 1918, 1038), false);
         let launcher = Opening { desk: desk.clone(), next: AtomicIsize::new(12), started: Mutex::default() };
         let queue = OpenQueue::default();
         for n in ["A2", "A3", "A4"] {
             queue.lock().unwrap().push_back(request(n));
         }
-        open_queued(desk.as_ref(), &launcher, &queue, &ParkedNow::default());
+        open_queued(desk.as_ref(), &launcher, &queue, &FrameHold::default(), &ParkedNow::default());
         assert_eq!(desk.curtains(), 1, "ein Vorhang für alle drei");
         assert_eq!(*launcher.started.lock().unwrap(), ["A2", "A3", "A4"]);
         assert!(queue.lock().unwrap().is_empty());
         // 2 × 2 auf 1920 × 1040, jedes Fenster nur an seine endgültige Kachel.
         let want = [
-            (Hwnd(11), Rect::new(0, -1, 960, 520)),
-            (Hwnd(12), Rect::new(960, -1, 1920, 520)),
-            (Hwnd(13), Rect::new(0, 519, 960, 1040)),
-            (Hwnd(14), Rect::new(960, 519, 1920, 1040)),
+            (Hwnd(11), Rect::new(2, 2, 958, 518)),
+            (Hwnd(12), Rect::new(962, 2, 1918, 518)),
+            (Hwnd(13), Rect::new(2, 522, 958, 1038)),
+            (Hwnd(14), Rect::new(962, 522, 1918, 1038)),
         ];
         for (h, r) in desk.placed() {
             assert_eq!(Some(&(h, r)), want.iter().find(|(w, _)| *w == h), "keine Zwischenlage");
@@ -238,35 +239,35 @@ mod tests {
     fn a_reserve_taken_over_among_quick_clicks_comes_under_the_same_curtain() {
         let desk = Arc::new(FakeDesktop::default());
         desk.use_curtain();
-        desk.add_wt(Hwnd(11), "A1", Rect::new(0, 0, 1920, 1040), false);
+        desk.add_wt(Hwnd(11), "A1", Rect::new(2, 2, 1918, 1038), false);
         desk.add_wt(Hwnd(30), "A2", Rect::new(500, 500, 900, 800), false);
         desk.set_visible(Hwnd(30), false).unwrap();
         let launcher = Opening { desk: desk.clone(), next: AtomicIsize::new(12), started: Mutex::default() };
         let queue = OpenQueue::default();
         queue.lock().unwrap().push_back(OpenRequest { reserve: true, line: Vec::new(), ..request("A2") });
         queue.lock().unwrap().push_back(request("A3"));
-        open_queued(desk.as_ref(), &launcher, &queue, &ParkedNow::default());
+        open_queued(desk.as_ref(), &launcher, &queue, &FrameHold::default(), &ParkedNow::default());
         assert_eq!(desk.curtains(), 1);
         assert_eq!(*launcher.started.lock().unwrap(), ["A3"], "die Reserve startet kein wt.exe");
         assert_eq!(desk.visibility().last(), Some(&(Hwnd(30), true)));
         let a2: Vec<Rect> = desk.placed().into_iter().filter(|(h, _)| *h == Hwnd(30)).map(|(_, r)| r).collect();
-        assert_eq!(a2.last(), Some(&Rect::new(640, -1, 1280, 1040)), "mittlere Spalte, in Klickreihenfolge");
+        assert_eq!(a2.last(), Some(&Rect::new(642, 2, 1278, 1038)), "mittlere Spalte, in Klickreihenfolge");
     }
 
     #[test]
     fn a_parked_window_is_left_out_of_the_block_a_new_agent_joins() {
         let desk = Arc::new(FakeDesktop::default());
         desk.use_curtain();
-        desk.add_wt(Hwnd(11), "A1", Rect::new(0, 0, 960, 1040), false);
+        desk.add_wt(Hwnd(11), "A1", Rect::new(2, 2, 958, 1038), false);
         // A2 liegt in der Ablage, ist aber gerade zu sehen (Vorschau).
-        desk.add_wt(Hwnd(12), "A2", Rect::new(960, 0, 1920, 1040), false);
+        desk.add_wt(Hwnd(12), "A2", Rect::new(962, 2, 1918, 1038), false);
         let launcher = Opening { desk: desk.clone(), next: AtomicIsize::new(13), started: Mutex::default() };
         let queue = OpenQueue::default();
         queue.lock().unwrap().push_back(request("A3"));
         let parked: ParkedNow = Arc::new(RwLock::new(vec!["A2".into()]));
-        open_queued(desk.as_ref(), &launcher, &queue, &parked);
+        open_queued(desk.as_ref(), &launcher, &queue, &FrameHold::default(), &parked);
         assert!(desk.placed().iter().all(|(h, _)| *h != Hwnd(12)), "die Ablage wird nie gekachelt");
-        assert!(desk.placed().contains(&(Hwnd(13), Rect::new(960, -1, 1920, 1040))));
+        assert!(desk.placed().contains(&(Hwnd(13), Rect::new(962, 2, 1918, 1038))));
     }
 
     #[test]
@@ -274,7 +275,7 @@ mod tests {
         let desk = FakeDesktop::default();
         desk.use_curtain();
         let rounds = std::cell::Cell::new(0);
-        under_curtain_rounds(&desk, Some(Rect::new(0, 0, 100, 100)), |_| rounds.set(rounds.get() + 1), |_| rounds.get() < 2);
+        under_curtain_rounds(&desk, Some(Rect::new(0, 0, 100, 100)), &FrameHold::default(), |_| rounds.set(rounds.get() + 1), |_| rounds.get() < 2);
         assert_eq!(rounds.get(), 2);
         assert_eq!(desk.curtains(), 1, "kein kurzes Lüften zwischen den Runden");
     }

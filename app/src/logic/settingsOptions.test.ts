@@ -43,14 +43,13 @@ describe("Texte", () => {
     const keys = [
       "waitingForAgents",
       "usageOpen",
-      "liveNote",
-      "appearanceFixedHint",
-      "agentEnvHint",
+      "version",
+      "orpheusWait",
+      "dictConnecting",
       "setupTitle",
       "reposUnset",
       "reposMissing",
       "reposNoRepos",
-      "appearanceSunHint",
     ] as const;
     for (const k of keys) {
       for (const lang of ["de", "en"] as const) expect(t(lang, k)).not.toMatch(/[—–]/);

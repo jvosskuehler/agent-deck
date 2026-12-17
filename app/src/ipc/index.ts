@@ -70,6 +70,9 @@ export const commands = {
   getCosts: () => getBackend().invoke("get_costs", {}),
   getCostsPopup: () => getBackend().invoke("get_costs_popup", {}),
   closeCostsPopup: () => fire(getBackend().invoke("close_costs_popup", {}), "close_costs_popup"),
+  orpheusLink: (connect: boolean) => getBackend().invoke("orpheus_link", { connect }),
+  orpheusPickKey: () => getBackend().invoke("orpheus_pick_key", {}),
+  orpheusCancelPick: () => fire(getBackend().invoke("orpheus_cancel_pick", {}), "orpheus_cancel_pick"),
   // Konten: mit Antwort, damit die Oberfläche einen abgelehnten Befehl zeigen kann.
   setDefaultAccount: (id: string) => getBackend().invoke("set_default_account", { id }),
   setAgentAccount: (slot: string, id: string | null) => getBackend().invoke("set_agent_account", { slot, id }),

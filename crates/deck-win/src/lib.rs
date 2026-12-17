@@ -17,7 +17,9 @@
 #![cfg(windows)]
 
 pub mod arrange;
+pub mod clipboard;
 pub mod console_input;
+pub mod console_screen;
 pub mod dpapi;
 pub mod dpi;
 pub mod effects;
@@ -28,8 +30,10 @@ pub mod glide;
 pub mod hidden;
 pub mod hotkey;
 pub mod key_hook;
+pub mod key_watch;
 pub mod idle;
 pub mod junction;
+pub mod mic;
 pub mod monitor;
 pub mod mouse_hook;
 pub mod proc_env;
