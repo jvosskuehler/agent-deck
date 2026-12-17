@@ -226,6 +226,10 @@ Endete seine letzte Antwort am Limit (Fehler `rate_limit` oder Claudes Hinweis �
 reached · set to continue automatically …“), bekommt er beim Fortsetzen einen Anstoß und
 arbeitet unter dem neuen Konto weiter (`api_stop::ended_at_limit`); das angekündigte
 Weitermachen gehörte dem alten Prozess und fällt mit dem Umzug weg.
+Arbeitet nur noch ein Unteragent (die Antwort im Hauptverlauf ist zu Ende,
+`api_stop::main_turn_over`), wartet der Umzug wie bei jeder Arbeit, außer das Konto ist
+voll: dann zieht der Chat nach 2 s um, die Unteragenten enden, und der Anstoß sagt es ihm
+(Log: „nur noch Unteragenten liefen, sie enden damit: mit Anstoß“).
 Sonst steht claude unter dem neuen Konto an der Eingabezeile, die Kachel ist darum idle (eine
 ungelesene Antwort bleibt ungelesen). Endet claude dort sofort wieder (Konto nicht
 zugelassen, Session nicht gefunden), bleibt die Shell unter dem Zielkonto am Prompt

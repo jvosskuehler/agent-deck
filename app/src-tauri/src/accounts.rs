@@ -52,6 +52,8 @@ pub struct AccountsState {
     pub waits: deck_core::account_wait::MoveWaits,
     /// Ziel je Slot und seit wann: ein Umzug beginnt erst, wenn es eine Weile hielt.
     pub settle: deck_core::account_settle::TargetSettle,
+    /// Seit wann nur noch ein Unteragent arbeitet (eine neue Frage steht erst kurz danach im Transcript).
+    pub helpers: deck_core::account_settle::TargetSettle,
     /// Eben gelandete Umzüge, deren claude noch geprüft wird (`Deck::check_landed`).
     pub landed: Vec<Landed>,
     /// Wie oft das Fortsetzen nach einem Umzug in diesem Lauf scheiterte.
@@ -79,6 +81,7 @@ impl Default for AccountsState {
             blocked: HashSet::new(),
             waits: Default::default(),
             settle: Default::default(),
+            helpers: Default::default(),
             landed: Vec::new(),
             failed_resumes: 0,
             retry_after: HashMap::new(),

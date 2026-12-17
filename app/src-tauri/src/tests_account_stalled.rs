@@ -13,7 +13,7 @@ use serde_json::json;
 
 use crate::account_moves::LANDED_CHECK_S;
 use crate::tests::Rig;
-use crate::tests_accounts::{agent, dir_of, entry, killed, launches, shell_at, state_on_disk, three_accounts, tile};
+use crate::tests_accounts::{agent, dir_of, entry, full, killed, launches, shell_at, state_on_disk, three_accounts, tile};
 
 const SID: &str = "f9cc922b-c282-46f1-afa7-97d71d17b0b9";
 const T0: f64 = 5_000.0;
@@ -66,6 +66,56 @@ fn a_chat_stopped_by_its_limit_moves_when_it_is_pinned_to_another_account() {
     r.deck.tick(T0 + SETTLE_S + 1.0);
     assert_eq!(killed(&r), vec![40]);
     assert_eq!(r.deck.store.slot_accounts.get("B4"), Some(&entry("a3", true, None)));
+}
+
+/// Der Chat hat geantwortet (`stop_reason`), danach meldet ein Unteragent weiter Arbeit.
+fn answered(r: &Rig, slot: &str, stop_reason: &str) {
+    let prompt = json!({"type": "user", "isSidechain": false, "message": {"role": "user", "content": "Zwischenstand"}});
+    let reply = json!({"type": "assistant", "isSidechain": false, "message": {"role": "assistant", "stop_reason": stop_reason, "content": [{"type": "text", "text": "Läuft noch"}]}});
+    fs::write(r.deck.paths.app_dir.join(format!("{slot}.jsonl")), format!("{prompt}\n{reply}\n")).unwrap();
+}
+
+#[test]
+fn a_subagent_does_not_hold_a_chat_on_a_full_account() {
+    let mut r = three_accounts();
+    agent(&r, "B4", 40, "running");
+    answered(&r, "B4", "end_turn");
+    r.deck.services.test_usage.insert(MAIN.into(), full(100));
+    r.deck.services.test_usage.insert("a2".into(), full(40));
+    r.deck.tick(T0);
+    assert!(killed(&r).is_empty(), "eine eben gestellte Frage stünde noch nicht im Transcript");
+    r.deck.tick(T0 + SETTLE_S + 0.1);
+    assert_eq!(killed(&r), vec![40]);
+    let args = r.last_claude_args();
+    assert_eq!(&args[..2], ["--resume", SID]);
+    let nudge = deck_core::account_rules::after_helpers_prompt(r.deck.lang);
+    assert_eq!(args.last().map(String::as_str), Some(nudge), "auf die Meldung der Unteragenten wartete er sonst vergeblich");
+    assert_eq!(r.deck.store.slot_accounts.get("B4"), Some(&entry("a2", false, None)));
+}
+
+#[test]
+fn a_chat_working_itself_or_on_an_account_with_room_still_finishes_first() {
+    let mut r = three_accounts();
+    agent(&r, "B4", 40, "running");
+    answered(&r, "B4", "tool_use");
+    agent(&r, "B5", 41, "waiting");
+    answered(&r, "B5", "end_turn");
+    r.deck.services.test_usage.insert(MAIN.into(), full(100));
+    r.deck.services.test_usage.insert("a2".into(), full(40));
+    r.deck.tick(T0);
+    r.deck.tick(T0 + 10.0);
+    assert!(killed(&r).is_empty(), "der Chat selbst arbeitet, der andere wartet auf eine Freigabe");
+
+    let mut r = three_accounts();
+    agent(&r, "B4", 40, "running");
+    answered(&r, "B4", "end_turn");
+    r.deck.services.test_usage.insert(MAIN.into(), full(60));
+    r.deck.tick(T0);
+    r.deck.set_default_account("a2").unwrap();
+    r.deck.tick(T0 + 1.0);
+    r.deck.tick(T0 + 10.0);
+    assert!(killed(&r).is_empty(), "das Konto hat Luft: der Unteragent darf fertig werden");
+    assert_eq!(r.deck.acc.waits.reason("B4"), Some(MoveWait::Working));
 }
 
 #[test]

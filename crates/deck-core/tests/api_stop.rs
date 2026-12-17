@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 
-use deck_core::api_stop::{ApiStop, ApiStopWatch, STOP_ERROR, TAIL_BYTES, ended_at_limit, last_stop, read_tail, turn_ended};
+use deck_core::api_stop::{ApiStop, ApiStopWatch, STOP_ERROR, TAIL_BYTES, ended_at_limit, last_stop, main_turn_over, read_tail, turn_ended};
 use deck_core::isotime::parse_iso;
 use deck_core::slot_state::SlotState;
 use serde_json::{Value, json};
@@ -196,4 +196,29 @@ fn other_errors_a_normal_answer_or_a_newer_question_are_not_the_limit() {
     assert!(!ended_at_limit(&[prompt("14:10:00"), answer("14:10:30")].join("\n")));
     assert!(!ended_at_limit(&[limit_notice("14:10:00"), prompt("14:12:00"), answer("14:12:30")].join("\n")));
     assert!(!ended_at_limit(&[prompt("14:10:00"), answer("14:10:30"), api_error("14:10:40", "rate_limit", true)].join("\n")), "ein Unteragent");
+}
+
+fn reply(t: &str, stop_reason: serde_json::Value, sidechain: bool) -> String {
+    json!({"type": "assistant", "isSidechain": sidechain, "timestamp": at(t),
+        "message": {"role": "assistant", "stop_reason": stop_reason, "content": [{"type": "text", "text": "Stand"}]}})
+    .to_string()
+}
+
+#[test]
+fn the_main_turn_is_over_after_its_last_reply_even_while_a_subagent_works_on() {
+    let mut chat = vec![prompt("14:10:00"), reply("14:10:30", json!("end_turn"), false)];
+    chat.extend(trailer());
+    chat.push(json!({"type": "queue-operation", "operation": "remove", "timestamp": at("14:12:00")}).to_string());
+    assert!(main_turn_over(&chat.join("\n")));
+    chat.push(reply("14:13:00", json!("tool_use"), true));
+    assert!(main_turn_over(&chat.join("\n")), "der Unteragent zählt nicht");
+    assert!(main_turn_over(&stopped_chat().join("\n")), "ein API-Fehler beendet sie auch");
+}
+
+#[test]
+fn the_main_turn_goes_on_while_a_tool_runs_a_question_is_open_or_the_end_is_unknown() {
+    assert!(!main_turn_over(&[prompt("14:10:00"), reply("14:10:30", json!("tool_use"), false)].join("\n")));
+    assert!(!main_turn_over(&[reply("14:10:30", json!("end_turn"), false), prompt("14:11:00")].join("\n")));
+    assert!(!main_turn_over(&[prompt("14:10:00"), reply("14:10:30", json!(null), false)].join("\n")));
+    assert!(!main_turn_over(""));
 }

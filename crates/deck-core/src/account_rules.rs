@@ -6,6 +6,8 @@
 //!   auf und setzt die Session fort. Das geht nur, wenn er gerade nichts tut. Mitten in
 //!   einer Antwort oder vor einer Rückfrage beendet, ginge Arbeit verloren; bis dahin
 //!   steht auf der Kachel, wohin er nach der Antwort geht.
+//! * Arbeitet nur noch ein Unteragent und ist das Konto voll, wartet der Umzug nicht: der
+//!   Chat selbst käme dort nicht mehr weiter ([`after_helpers_prompt`]).
 //! * Ändert sich das Ziel zurück, bevor der Umzug lief, passiert nichts: gerechnet wird in
 //!   jedem Takt neu, gemerkt wird kein Auftrag.
 
@@ -111,5 +113,14 @@ pub fn after_limit_prompt(lang: Lang) -> &'static str {
     lang.l(
         "Dein Konto war am Limit, das Agent Deck hat die Session unter einem anderen Konto fortgesetzt. Mach dort weiter, wo du aufgehört hast.",
         "Your account hit its limit, Agent Deck resumed the session under another account. Carry on where you left off.",
+    )
+}
+
+/// Anstoß für einen Agenten, dessen Unteragenten der Umzug beendet hat: auf ihre Meldung
+/// wartete er sonst vergeblich.
+pub fn after_helpers_prompt(lang: Lang) -> &'static str {
+    lang.l(
+        "Das Agent Deck hat die Session unter einem anderen Konto fortgesetzt. Deine laufenden Unteragenten wurden dabei beendet und melden sich nicht mehr. Prüfe, wie weit sie gekommen sind, und mach dort weiter.",
+        "Agent Deck resumed the session under another account. Your running subagents were ended and will not report back. Check how far they got and carry on from there.",
     )
 }

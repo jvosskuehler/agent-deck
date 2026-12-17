@@ -72,7 +72,7 @@ pub(crate) fn state_on_disk(r: &Rig, slot: &str) -> Option<Value> {
     deck_core::paths::load_json(&deck_core::paths::state_path(&r.deck.paths.state_dir, slot))
 }
 
-fn full(session: i64) -> UsageSnapshot {
+pub(crate) fn full(session: i64) -> UsageSnapshot {
     let session = Limit { kind: "session".into(), group: "session".into(), label: "Session".into(), percent: Some(session), ..Limit::default() };
     UsageSnapshot { state: "ok".into(), limits: vec![session], ..UsageSnapshot::default() }
 }

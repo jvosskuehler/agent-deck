@@ -103,6 +103,25 @@ pub fn ended_at_limit(chunk: &str) -> bool {
     false
 }
 
+/// Ist die Antwort im Hauptverlauf zu Ende? Meldet der Agent trotzdem Arbeit, kommt sie von
+/// einem Unteragenten: dessen Hooks schreiben in dieselbe Zustandsdatei.
+pub fn main_turn_over(chunk: &str) -> bool {
+    for rec in chunk.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        if rec.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        match rec.get("type").and_then(Value::as_str) {
+            Some("assistant") => {
+                let reason = text(rec.get("message").and_then(|m| m.get("stop_reason")));
+                return rec.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true) || reason == Some("end_turn");
+            }
+            Some("user") if !local_command(&rec) => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Ist die Antwort eines Agenten zu Ende, der `status` um `reported` gemeldet hat? Nur
 /// wenn er Arbeit meldet und seit dem Fehler kein Hook mehr kam: eine jüngere Meldung
 /// heißt, er arbeitet wieder (neue Frage, Unteragent).

@@ -23,14 +23,18 @@
 //! demselben Weg. Scheitert das Fortsetzen (claude endet sofort), steht die Shell unter
 //! dem Zielkonto am Prompt, der Eintrag stimmt also; [`Deck::check_landed`] sagt es einmal.
 
-use deck_core::account_rules::{after_limit_prompt, after_move, agent_account, move_undone, resumable_session};
+use std::collections::HashMap;
+
+use deck_core::account_rules::{after_helpers_prompt, after_limit_prompt, after_move, agent_account, move_undone, resumable_session};
 use deck_core::account_wait::{MoveWait, waited_text};
 use deck_core::accounts::{self, Account, SlotAccount};
+use deck_core::accounts_view::AccountsInput;
 use deck_core::agent_flags::flags;
-use deck_core::api_stop::{TAIL_BYTES, ended_at_limit, read_tail};
+use deck_core::api_stop::{TAIL_BYTES, ended_at_limit, main_turn_over, read_tail};
 use deck_core::claude::summary_cache::transcript_path;
 use deck_core::crash_resume::{LAUNCH_WAIT_S, MAX_TRIES};
 use deck_core::field::text;
+use deck_core::prompt_cache::WORKING;
 use deck_core::view::DeckView;
 
 use crate::applog::note;
@@ -49,7 +53,8 @@ pub struct Move {
     tries: u32,
     cwd: Option<String>,
     args: String,
-    /// Anstoß zum Weitermachen, wenn die letzte Antwort am Limit endete.
+    /// Anstoß zum Weitermachen: die letzte Antwort endete am Limit, oder der Umzug beendet
+    /// Unteragenten.
     prompt: Option<&'static str>,
     /// Der Eintrag vor dem Umzug: gilt wieder, wenn die alte Shell sich nicht beenden ließ.
     before: Option<SlotAccount>,
@@ -91,9 +96,11 @@ impl Deck {
         }
         let default = self.default_account(&list);
         let held = self.held_for_resume();
+        let full = self.full_accounts(&list, now);
         let shown = &self.shown_slots;
         self.acc.waits.keep(|slot| shown.iter().any(|s| s == slot));
         self.acc.settle.keep(|slot| shown.iter().any(|s| s == slot));
+        self.acc.helpers.keep(|slot| shown.iter().any(|s| s == slot));
         for tile in view.blocks.iter().flat_map(|b| b.tiles.iter()) {
             let slot = tile.slot.as_str();
             // Beim Schließen ist der Eintrag des Slots schon vergessen, die Kachel aber noch
@@ -104,6 +111,7 @@ impl Deck {
             let a = agent_account(self.store.slot_accounts.get(slot), &default, &list);
             if !a.moving() {
                 self.acc.settle.forget(slot);
+                self.acc.helpers.forget(slot);
                 self.acc.blocked.remove(slot);
                 self.acc.retry_after.remove(slot);
                 self.acc.waits.clear(slot, now);
@@ -121,6 +129,12 @@ impl Deck {
             let signed_out = a.target != accounts::MAIN && !self.acc.status.get(&a.target).is_some_and(|s| s.signed_in);
             let resting = self.acc.resting.contains(slot);
             let why = resting.then_some(MoveWait::Resting).or_else(|| signed_out.then_some(MoveWait::SignedOut)).or_else(|| MoveWait::of(tile.status));
+            // Ein Unteragent hält den Chat nicht auf einem vollen Konto fest.
+            let stuck = why == Some(MoveWait::Working) && full.contains(&a.running) && self.only_helpers(slot);
+            if !stuck {
+                self.acc.helpers.forget(slot);
+            }
+            let why = why.filter(|_| !(stuck && self.acc.helpers.settled(slot, &a.target, now)));
             if let Some(why) = why {
                 if self.acc.waits.note(slot, why, now) {
                     note(why.line(slot, &accounts::resolve(&list, &a.target).label, &a.target));
@@ -134,6 +148,25 @@ impl Deck {
                 break;
             }
         }
+    }
+
+    /// Die Ids der vollen Konten.
+    fn full_accounts(&self, list: &[Account], now: f64) -> Vec<String> {
+        let (default, info, in_flight) = (self.default_account(list), self.account_info(list), HashMap::new());
+        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+        input.full_ids(now).into_iter().map(String::from).collect()
+    }
+
+    /// Das Ende des Transcripts, das der Agent gemeldet hat.
+    fn transcript_tail(&self, slot: &str) -> Option<String> {
+        let path = text(self.states.get(slot)?.get("transcript"))?;
+        read_tail(std::path::Path::new(path), TAIL_BYTES)
+    }
+
+    /// Meldet der Agent nur noch Arbeit, weil ein Unteragent läuft?
+    fn only_helpers(&self, slot: &str) -> bool {
+        let working = self.states.get(slot).and_then(|s| text(s.get("status"))).is_some_and(|s| WORKING.contains(&s));
+        working && self.transcript_tail(slot).is_some_and(|t| main_turn_over(&t))
     }
 
     /// Ein Hindernis je Slot einmal protokollieren, nicht in jedem Takt.
@@ -152,8 +185,9 @@ impl Deck {
         let running = self.running_state(slot);
         let flag = |k: &str| running.as_ref().and_then(|s| text(s.get(k))).map(String::from);
         let (model, effort, mode) = (flag("model"), flag("effort"), field("mode"));
-        let at_limit = session.is_some() && field("transcript").and_then(|p| read_tail(std::path::Path::new(&p), TAIL_BYTES)).is_some_and(|t| ended_at_limit(&t));
-        let prompt = at_limit.then(|| after_limit_prompt(self.lang));
+        let at_limit = session.is_some() && self.transcript_tail(slot).is_some_and(|t| ended_at_limit(&t));
+        let helpers = session.is_some() && !at_limit && self.only_helpers(slot);
+        let prompt = if at_limit { Some(after_limit_prompt(self.lang)) } else { helpers.then(|| after_helpers_prompt(self.lang)) };
         let shell = self.wt.shell_of(slot).map(|(pid, created)| deck_core::restore::Shell { pid, created });
         let cwd = self.start_dir_of(slot, shell);
         let copy = session.as_deref().and_then(|sid| self.copy_for_target(slot, sid, field("transcript").as_deref(), cwd.as_deref(), to, list));
@@ -177,7 +211,11 @@ impl Deck {
             Some(sid) => {
                 self.acc.carry.insert(slot.to_string());
                 self.acc.sessions.insert(slot.to_string(), sid.clone());
-                let nudge = if prompt.is_some() { ", am Limit stehengeblieben: mit Anstoß" } else { "" };
+                let nudge = match (at_limit, helpers) {
+                    (true, _) => ", am Limit stehengeblieben: mit Anstoß",
+                    (_, true) => ", nur noch Unteragenten liefen, sie enden damit: mit Anstoß",
+                    _ => "",
+                };
                 let copied = if copy.is_some() { " als eigene Kopie für das Zielkonto" } else { "" };
                 format!("Session {} wird{copied} fortgesetzt{nudge}", short(sid))
             }
