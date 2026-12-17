@@ -74,3 +74,18 @@ export function LockIcon() {
     </svg>
   );
 }
+
+/** Ordner in der Ordnerpille. */
+export function FolderIcon({ size = 9 }: { size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16">
+      <path
+        d="M1.5 12.5v-9h4.6l1.6 2h6.8v7z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

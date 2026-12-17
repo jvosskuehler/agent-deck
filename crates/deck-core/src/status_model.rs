@@ -125,6 +125,18 @@ pub fn mode_cycle<S: AsRef<str>>(cycle: &[S], bypass: bool) -> Vec<String> {
     out
 }
 
+/// Claudes Name eines Permission-Modus (`permission_mode`, `defaultMode`) → Deck-Name (wie
+/// `config::MODE_CYCLE`).
+pub fn deck_mode(claude: &str) -> String {
+    let low = claude.to_lowercase();
+    match low.as_str() {
+        "default" => "manual".into(),
+        "acceptedits" => "accept".into(),
+        "bypasspermissions" => "bypass".into(),
+        _ => low,
+    }
+}
+
 /// Ist-Permission-Modus aus einem Hook-Event übernehmen: `(modus_index, ts)` bei einem
 /// NEUEREN Event mit gültigem Modus, sonst `None`. So folgt die Annahme des Decks dem
 /// zuletzt gemeldeten echten Modus.

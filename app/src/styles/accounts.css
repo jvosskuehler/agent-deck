@@ -34,11 +34,19 @@
 
 /* ── Pille an der Kachel ─────────────────────────────────────────────────── */
 
-.pill {
+.pills {
   position: absolute;
   top: -8px;
   left: 10px;
+  right: 18px;
   z-index: 3;
+  display: flex;
+  pointer-events: none;
+}
+
+.pill {
+  flex: none;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -83,6 +91,41 @@
 .block[data-tile-drag] .pill[data-quiet] {
   opacity: 0;
   pointer-events: none;
+}
+
+/* Ordnerpille rechts neben dem Konto. Ist das Konto in Ruhe unsichtbar, hält es hier
+   keinen Platz frei: die Ordnerpille steht dann vorn und rückt bei Hover nach rechts. */
+.pills[data-folder] .pill:not(.pill--folder) {
+  max-width: 110px;
+  margin-right: 6px;
+  overflow: hidden;
+  transition:
+    opacity var(--motion-quick) ease,
+    max-width var(--motion-quick) ease,
+    margin-right var(--motion-quick) ease,
+    padding var(--motion-quick) ease;
+}
+
+.tile:not(:hover, :focus-visible) .pills[data-folder] .pill[data-quiet]:not(:focus-visible),
+.block[data-tile-drag] .pills[data-folder] .pill[data-quiet] {
+  max-width: 0;
+  margin-right: 0;
+  padding: 0;
+}
+
+.pill--folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.pill--folder svg {
+  flex: none;
+}
+
+.pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── Liste an der Pille (steht im Panel, Lage aus logic/popover.ts) ──────── */

@@ -90,10 +90,10 @@ Sessions“ (die 10 neuesten Claude-Sessions, „Titel · Ordner“, fortsetzen)
 in“ (Repos unter dem Repos-Ordner, je Starten / Anheften), „Anderer Ordner …“, „Lösen“.
 Natives Menü statt eigener Liste mit Nadeln wie in VS Code: es ist schon da, sieht aus wie
 die anderen Menüs und braucht keine Vorlage. Jede Session kommt in die Reihe, die es schon
-gibt, und läuft in ihrem Ordner; ihre Karte nennt den Ordner links in der Fußzeile (gedämpft,
-vor Ticket und PR). Eine eigene Reihe je Ordner gab es kurz (15.12.2026): ihre Fenster lagen
-als zweites Raster über dem ersten, und gemeinsam gekachelt standen Karten und Fenster in
-verschiedener Reihenfolge.
+gibt, und läuft in ihrem Ordner; den nennt die Ordnerpille ihrer Karte („Konten“). Eine
+eigene Reihe je Ordner gab es kurz (15.12.2026): ihre Fenster lagen als zweites Raster
+über dem ersten, und gemeinsam gekachelt standen Karten und Fenster in verschiedener
+Reihenfolge.
 
 ## Blockkopf
 
@@ -262,6 +262,10 @@ Panel aus wie ohne. Variante „B · Ein Schalter, ruhige Kacheln“
   Umzug atmet sie, der Statustext nennt das Ziel („nach Antwort → Privat“, „wechselt zu
   Privat“) und „Modell · Effort“ weicht ihm. Limit des Kontos erreicht: Ring 2 px in der
   Fehlerfarbe. Ein Druck auf die Pille ist weder Klick auf die Karte noch Ziehen.
+- **Ordnerpille**: rechts neben der Kontopille (Abstand 6), wenn der Agent nicht im Ordner
+  seiner Reihe startete. Gleiche Maße, Kartengrund, Rand 1 px hl-high, Ordnersymbol und
+  Name, immer sichtbar, ohne Klick; ein langer Name endet mit „…“. Ist die Kontopille in
+  Ruhe unsichtbar, steht die Ordnerpille an ihrer Stelle und rückt bei Hover nach rechts.
 - **Liste an der Pille** (308 breit, Kartengrund, Rand hl-med, Radius 10): Kopf „Konto für
   B3“ gedämpft, dann „Folgt Standard“ (rechts „zurzeit Arbeit“) und je Konto „Fest
   <Name>“ mit Farbpunkt und den Wochenwerten („Woche 61 % · Fable 43 %“: Woche und jedes

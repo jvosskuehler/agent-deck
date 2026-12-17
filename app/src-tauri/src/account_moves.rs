@@ -196,7 +196,7 @@ impl Deck {
 
     /// Die Session-Id einer Kopie im Besitz des Zielkontos, wenn das Deck sie selbst anlegt
     /// (`deck_core::claude::session_copy`); `None` = die Session selbst fortsetzen.
-    fn copy_for_target(&self, slot: &str, sid: &str, transcript: Option<&str>, cwd: Option<&str>, to: &str, list: &[Account]) -> Option<String> {
+    pub(crate) fn copy_for_target(&self, slot: &str, sid: &str, transcript: Option<&str>, cwd: Option<&str>, to: &str, list: &[Account]) -> Option<String> {
         let reported = transcript.map(std::path::PathBuf::from).filter(|p| p.file_stem().is_some_and(|s| s == sid) && p.is_file());
         let transcript = reported.or_else(|| transcript_path(&self.paths.projects_dir, sid, cwd))?;
         let (_, claude_json) = self.account_files(accounts::resolve(list, to));

@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use deck_core::account_rules;
-use deck_core::accounts::MAIN;
+use deck_core::accounts;
 use deck_core::agent_flags::{flags, valid_session};
 use deck_core::config::WINDOWS;
 use deck_core::start_folders::{self, folder_name};
@@ -60,12 +60,16 @@ impl Deck {
             return;
         }
         let Some(win) = self.row_for_start(&folder) else { return };
+        let accounts = self.account_list();
+        let start = self.start_account(&accounts);
+        // Gehört die Session einem anderen Konto, fragte claude beim Fortsetzen nach.
+        let copy = accounts::several(&accounts).then(|| self.copy_for_target("neu", sid, None, Some(&folder), &start, &accounts)).flatten();
+        let sid = copy.as_deref().unwrap_or(sid);
         let args = flags(Some(sid), None, None, None);
-        // Die Liste liest nur die Transcripts des Hauptkontos, also läuft sie dort weiter.
-        let account = self.launch_account(MAIN, &self.account_list());
+        let account = self.launch_account(&start, &accounts);
         if let Some(slot) = self.wt.resume_agent(&win, "", Some(&folder), &args, None, account.as_ref()) {
             self.acc.sessions.insert(slot.clone(), sid.to_string());
-            self.started(&slot, &folder, &win, account_rules::fresh(MAIN), now);
+            self.started(&slot, &folder, &win, account_rules::fresh(&start), now);
         }
     }
 

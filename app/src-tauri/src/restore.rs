@@ -125,6 +125,14 @@ impl Deck {
         if !hidden.is_empty() {
             self.park_restored(&hidden, now);
         }
+        // Weiterlaufende Agenten öffnete das vorige Deck: ihr Ordner steht nur im Abbild.
+        for c in &snap.chats {
+            if let (Some(s), Some(dir)) = (&c.shell, &c.cwd)
+                && self.wt.shell_alive(s.pid, s.created)
+            {
+                self.restore.started_in.insert(c.slot.clone(), dir.clone());
+            }
+        }
         let mut tracker = Tracker::new(snap);
         // Einfrieren und Halten galten dem letzten Lauf; dieser trägt wieder aus.
         tracker.start_run();

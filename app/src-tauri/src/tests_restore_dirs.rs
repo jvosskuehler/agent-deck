@@ -105,3 +105,21 @@ fn an_account_move_reopens_the_chat_in_its_start_folder() {
     assert_eq!(launches(&r).len(), 1, "Umzug begonnen");
     assert!(opened_in(&r, &start), "{:?}", launches(&r));
 }
+
+#[test]
+fn an_agent_that_outlives_the_deck_still_names_its_folder_afterwards() {
+    let mut r = rig();
+    r.wt_block("B", "Repos");
+    r.session.set(NEW.0, NEW.1);
+    let api = r.deck.paths.app_dir.join("Repos").join("api");
+    std::fs::create_dir_all(&api).unwrap();
+    let api = api.to_string_lossy().into_owned();
+    shell_at(&r, "B1", 41, NEW.1 + 60.0);
+    report(&r, "B1", &api, "C:/anderswo/s.jsonl");
+    r.deck.tick(T0);
+    let session = std::sync::Arc::clone(&r.deck.restore.session);
+    r.deck.restore = Default::default();
+    r.deck.restore.session = session;
+    r.deck.plan_restore(T0 + 5.0);
+    assert_eq!(r.deck.restore.started_in.get("B1"), Some(&api));
+}

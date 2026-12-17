@@ -24,7 +24,7 @@ use deck_core::i18n::Lang;
 use deck_core::api_stop::{ApiStopWatch, STOP_ERROR};
 use deck_core::query_end::QueryWatch;
 use deck_core::slot_state::{SlotState, StateFolder};
-use deck_core::status_model::{adopt_hook_mode, mode_cycle};
+use deck_core::status_model::{adopt_hook_mode, deck_mode, mode_cycle};
 use deck_core::view::{DeckView, RefView};
 use deck_win::effects::Desktop;
 
@@ -383,6 +383,7 @@ impl Deck {
         };
         let mut view = build_deck_view(&input, &mut self.memory);
         self.mark_failed_restores(&mut view);
+        self.fill_start_modes(&mut view);
         self.shown_slots = view.blocks.iter().flat_map(|b| b.tiles.iter().map(|t| t.slot.clone())).collect();
         self.tile_refs = view.blocks.iter().flat_map(|b| b.tiles.iter()).map(|t| (t.slot.clone(), (t.ticket.clone(), t.pr.clone()))).collect();
         self.refs_files.sync(&self.tile_refs);
@@ -392,6 +393,17 @@ impl Deck {
             self.active_slot = None;
         }
         view
+    }
+
+    /// Den Modus meldet Claude erst mit der ersten Nachricht. Bis dahin gilt der, mit dem der
+    /// Agent startete: bei einem fortgesetzten sein gemerkter, sonst der aus den Einstellungen.
+    fn fill_start_modes(&mut self, view: &mut DeckView) {
+        let default = self.mode_cache.get(&self.paths.claude_settings).as_ref().and_then(|v| v.as_str()).map(deck_mode);
+        let snap = self.restore.tracker.snapshot();
+        for t in view.blocks.iter_mut().flat_map(|b| b.tiles.iter_mut()).filter(|t| t.mode.is_empty()) {
+            let kept = snap.chat(&t.slot).and_then(|c| c.mode.clone());
+            t.mode = kept.or_else(|| default.clone()).unwrap_or_default();
+        }
     }
 
     /// Projektkürzel für Tickets: das einer Erweiterung, sonst leer (dann zählen nur

@@ -13,20 +13,11 @@ use std::path::PathBuf;
 use deck_core::api_stop::STOP_ERROR;
 use deck_core::paths::{load_json, save_json, state_path};
 use deck_core::field::text;
+use deck_core::status_model::deck_mode;
 use deck_core::text::{char_len, first_line, take_chars};
 use serde_json::{Map, Value};
 
 use crate::env::HookEnv;
-
-/// Claude-Code-`permission_mode` → Deck-Name (wie `config::MODE_CYCLE`).
-fn map_mode(pm: &str) -> &str {
-    match pm {
-        "default" => "manual",
-        "acceptedits" => "accept",
-        "bypasspermissions" => "bypass",
-        other => other,
-    }
-}
 
 /// Notification-Typen, die WIRKLICH eine Entscheidung verlangen. Der Hook feuert auch
 /// für idle_prompt, auth_success, elicitation_complete … – die sind keine Rückfrage.
@@ -36,8 +27,7 @@ type Data = Map<String, Value>;
 
 /// Deck-Name des gemeldeten Permission-Modus.
 pub fn mode_of(data: &Data) -> Option<String> {
-    let low = text(data.get("permission_mode"))?.to_lowercase();
-    Some(map_mode(&low).to_string())
+    text(data.get("permission_mode")).map(deck_mode)
 }
 
 /// Effort aus dem Event (`effort.level` oder ein Text).

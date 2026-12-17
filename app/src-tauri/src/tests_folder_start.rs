@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use deck_core::start_folders::pinned;
 
 use crate::tests::{Rig, rig};
+use crate::tests_accounts::three_accounts;
 
 const SID: &str = "f9cc922b-c282-46f1-afa7-97d71d17b0b9";
 
@@ -91,4 +92,27 @@ fn pins_are_saved_once_and_removed_again() {
     assert_eq!(on_disk["pinned_folders"][0].as_str(), Some(s(&api).as_str()));
     r.deck.unpin_folder(&s(&api));
     assert!(pinned(&r.deck.store.settings).is_empty());
+}
+
+#[test]
+fn a_resumed_session_runs_under_the_default_account() {
+    let mut r = three_accounts();
+    r.deck.set_default_account("a2").unwrap();
+    let web = folder(&r, "web");
+    r.deck.resume_session(SID, &s(&web), 100.0);
+    let slot = r.deck.await_new.as_ref().and_then(|a| a.target.clone()).expect("kein Start");
+    assert_eq!(r.deck.store.slot_accounts.get(&slot).map(|a| a.account.as_str()), Some("a2"));
+}
+
+#[test]
+fn a_new_session_shows_the_mode_it_starts_in_until_claude_reports_one() {
+    let mut r = rig();
+    r.wt_block("A", "Repos");
+    fs::create_dir_all(r.deck.paths.claude_settings.parent().unwrap()).unwrap();
+    fs::write(&r.deck.paths.claude_settings, r#"{"permissions": {"defaultMode": "bypassPermissions"}}"#).unwrap();
+    r.wt_agent("A1", 77);
+    let mode = |r: &mut Rig, now| r.deck.tick(now).blocks[0].tiles[0].mode.clone();
+    assert_eq!(mode(&mut r, 100.0), "bypass");
+    r.state("A1", serde_json::json!({"slot": "A1", "status": "idle", "ts": 101.0, "mode": "plan"}));
+    assert_eq!(mode(&mut r, 102.0), "plan", "gemeldet geht vor");
 }

@@ -23,6 +23,7 @@ import {
 } from "../../logic/status";
 import { useScheme } from "../useScheme";
 import { AccountPill } from "./AccountPill";
+import { FolderPill } from "./FolderPill";
 
 export interface TileHandlers {
   onPointerDown(slot: string, e: PointerEvent<HTMLElement>): void;
@@ -120,7 +121,12 @@ function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, pla
         />
       )}
       <span className="tile-hover" aria-hidden="true" />
-      {tile.account && <AccountPill slot={tile.slot} account={tile.account} open={accountOpen} lang={lang} onToggle={handlers.onAccount} />}
+      {(tile.account || tile.folder) && (
+        <span className="pills" data-folder={tile.folder ? "" : undefined}>
+          {tile.account && <AccountPill slot={tile.slot} account={tile.account} open={accountOpen} lang={lang} onToggle={handlers.onAccount} />}
+          {tile.folder && <FolderPill name={tile.folder} />}
+        </span>
+      )}
 
       <span className="tile-row">
         <span className="tile-status" style={{ color: look.ink }}>
@@ -136,8 +142,6 @@ function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, pla
           immer da (auch leer), damit die Zeit nicht springt, wenn links etwas fehlt. */}
       <span className="tile-row tile-row--foot">
         <span className="tile-ref">
-          {tile.folder && <span className="tile-folder">{tile.folder}</span>}
-          {tile.folder && (tile.ticket || tile.pr) && " "}
           {tile.ticket && (
             <span className={`tile-ticket${tile.ticket.detected ? " tile-ref--detected" : ""}`}>{tile.ticket.text}</span>
           )}
