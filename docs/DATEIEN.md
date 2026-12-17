@@ -235,7 +235,8 @@ nur Kleinbuchstaben und Ziffern), dessen Einträge auf die des Hauptkontos zeige
 | Eintrag | Im Konto-Ordner |
 |---|---|
 | Ordner `projects hooks scripts skills plugins themes file-history sessions session-env shell-snapshots paste-cache ide jobs downloads backups agents commands todos output-styles` | Junction auf den des Hauptkontos |
-| Dateien `CLAUDE.md settings.json keybindings.json history.jsonl agent-deck-wt.settings.json` | symbolischer Link, ohne Entwicklermodus harter Link, zuletzt Kopie (welche Art, steht im Log) |
+| Dateien `settings.json keybindings.json history.jsonl agent-deck-wt.settings.json` | symbolischer Link, ohne Entwicklermodus harter Link, zuletzt Kopie (welche Art, steht im Log) |
+| `CLAUDE.md` | eigen, nur die Zeile `@~/.claude/CLAUDE.md`: unter `CLAUDE_CONFIG_DIR` lädt Claude Code `~/.claude/CLAUDE.md` nicht mehr und warnt, solange nichts sie importiert. Ein Symlink aus älteren Fassungen wird ersetzt, eine Kopie bleibt |
 | `.credentials.json` | eigen: die Anmeldung dieses Kontos |
 | `.claude.json` | eigen: einmal aus der des Hauptkontos kopiert, ohne `oauthAccount` |
 | `.agent-deck-account` | Marke: diesen Ordner hat das Deck angelegt; ohne sie löscht es nichts |

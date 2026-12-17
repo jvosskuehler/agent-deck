@@ -31,7 +31,10 @@ pub const LINK_DIRS: [&str; 19] = [
     "paste-cache", "ide", "jobs", "downloads", "backups", "agents", "commands", "todos", "output-styles",
 ];
 /// Dateien, die es teilt.
-pub const LINK_FILES: [&str; 5] = ["CLAUDE.md", "settings.json", "keybindings.json", "history.jsonl", "agent-deck-wt.settings.json"];
+pub const LINK_FILES: [&str; 4] = ["settings.json", "keybindings.json", "history.jsonl", "agent-deck-wt.settings.json"];
+/// Wird nicht verknüpft, sondern importiert: Claude Code lädt `~/.claude/CLAUDE.md` unter
+/// `CLAUDE_CONFIG_DIR` nicht mehr und warnt, solange die Datei des Kontos sie nicht importiert.
+pub const MEMORY_FILE: &str = "CLAUDE.md";
 /// Liegt in jedem Ordner, den das Deck als Konto angelegt hat. Ohne sie entfernt das Deck
 /// nichts: ein verschriebener Pfad in den Einstellungen soll keinen fremden Ordner leeren.
 pub const MARKER: &str = ".agent-deck-account";
@@ -45,6 +48,8 @@ pub enum LinkKind {
     DirSymlink,
     FileSymlink,
     HardLink,
+    /// Eine eigene Datei, die die des Hauptkontos per `@` importiert.
+    Import,
     /// Weder Link noch harter Link ging: die Datei ist ab jetzt eine eigene Kopie.
     Copy,
 }
@@ -56,6 +61,7 @@ impl LinkKind {
             LinkKind::DirSymlink => "Verzeichnis-Symlink",
             LinkKind::FileSymlink => "Symlink",
             LinkKind::HardLink => "harter Link",
+            LinkKind::Import => "Import",
             LinkKind::Copy => "Kopie",
         }
     }
@@ -114,6 +120,35 @@ fn link_file(target: &Path, link: &Path) -> Result<LinkKind, String> {
     fs::copy(target, link).map(|_| LinkKind::Copy).map_err(|e| e.to_string())
 }
 
+/// Die Importzeile auf die `CLAUDE.md` des Hauptkontos; liegt es am üblichen Ort, in der
+/// Form, die Claude Code in seiner Warnung selbst vorschlägt.
+pub fn memory_import(main: &Path, home: &Path) -> String {
+    let target = if main == home.join(".claude") {
+        format!("~/.claude/{MEMORY_FILE}")
+    } else {
+        main.join(MEMORY_FILE).to_string_lossy().replace('\\', "/")
+    };
+    format!("@{target}\n")
+}
+
+/// Die `CLAUDE.md` des Kontos als Import anlegen. Ein symbolischer Link aus älteren
+/// Fassungen wird ersetzt; eine eigene Datei (Kopie, harter Link) bleibt, wie sie ist.
+fn import_memory(main: &Path, dir: &Path, report: &mut LinkReport) {
+    if junction::entry(&main.join(MEMORY_FILE)) == Entry::Missing {
+        return;
+    }
+    let link = dir.join(MEMORY_FILE);
+    let result = match junction::entry(&link) {
+        Entry::Missing => Ok(()),
+        Entry::FileLink => fs::remove_file(&link),
+        _ => return,
+    };
+    match result.and_then(|()| fs::write(&link, memory_import(main, &deck_core::paths::home_dir()))) {
+        Ok(()) => report.linked.push((MEMORY_FILE.to_string(), LinkKind::Import)),
+        Err(e) => report.failed.push((MEMORY_FILE.to_string(), e.to_string())),
+    }
+}
+
 /// Für jeden Eintrag der Listen, den es im Hauptkonto gibt und im Konto noch nicht, eine
 /// Verknüpfung anlegen. Vorhandenes bleibt, wie es ist (auch eine Datei, die inzwischen
 /// eine eigene geworden ist). Läuft beim Anlegen, beim Start des Decks und vor jedem
@@ -137,6 +172,7 @@ pub fn link_missing(main: &Path, dir: &Path) -> LinkReport {
             Err(why) => report.failed.push((name.to_string(), why)),
         }
     }
+    import_memory(main, dir, &mut report);
     report
 }
 

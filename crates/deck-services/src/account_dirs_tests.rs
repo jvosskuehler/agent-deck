@@ -35,7 +35,9 @@ fn a_new_account_shares_only_the_listed_entries_and_gets_its_own_claude_json_wit
     let report = create_in(&main, &main_json, &dir).unwrap();
     assert!(report.failed.is_empty(), "{report:?}");
     let names: Vec<&str> = report.linked.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["projects", "skills", "CLAUDE.md", "settings.json"], "nur was es im Hauptkonto gibt");
+    assert_eq!(names, ["projects", "skills", "settings.json", "CLAUDE.md"], "nur was es im Hauptkonto gibt");
+    assert_eq!(report.linked[3].1, LinkKind::Import);
+    assert_eq!(fs::read_to_string(dir.join("CLAUDE.md")).unwrap(), memory_import(&main, Path::new(r"C:\nirgends")));
     assert_eq!(report.linked[0].1, LinkKind::Junction);
     assert!(report.summary().unwrap().starts_with("verknüpft: projects (Junction), skills (Junction)"));
 
@@ -73,6 +75,28 @@ fn the_repair_pass_links_what_appeared_later_and_leaves_existing_entries_alone()
     assert_eq!(fs::read_to_string(dir.join("CLAUDE.md")).unwrap(), "eigene Regeln");
     assert_eq!(fs::read_to_string(main.join("CLAUDE.md")).unwrap(), "Regeln");
     assert_eq!(fs::read_to_string(dir.join(CLAUDE_JSON)).unwrap(), r#"{"eigen":1}"#);
+}
+
+#[test]
+fn the_claude_md_import_uses_the_tilde_form_for_the_usual_main_folder() {
+    let home = Path::new(r"C:\Users\jemand");
+    assert_eq!(memory_import(&home.join(".claude"), home), "@~/.claude/CLAUDE.md\n");
+    assert_eq!(memory_import(Path::new(r"D:\konto\.claude"), home), "@D:/konto/.claude/CLAUDE.md\n");
+}
+
+#[test]
+fn a_linked_claude_md_from_older_versions_becomes_an_import_and_the_main_file_stays() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (main, _) = main_account(tmp.path());
+    let dir = tmp.path().join("a2");
+    fs::create_dir_all(&dir).unwrap();
+    if std::os::windows::fs::symlink_file(main.join("CLAUDE.md"), dir.join("CLAUDE.md")).is_err() {
+        return; // ohne Entwicklermodus gibt es keinen Symlink, den es zu ersetzen gäbe
+    }
+    let report = link_missing(&main, &dir);
+    assert!(report.linked.contains(&("CLAUDE.md".to_string(), LinkKind::Import)), "{report:?}");
+    assert_eq!(junction::entry(&dir.join("CLAUDE.md")), Entry::File);
+    assert_eq!(fs::read_to_string(main.join("CLAUDE.md")).unwrap(), "Regeln");
 }
 
 #[test]
