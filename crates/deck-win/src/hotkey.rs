@@ -46,9 +46,14 @@ pub enum HotkeyEvent {
     Pressed,
 }
 
+const VK_F13: u32 = 0x7C;
+const VK_F24: u32 = 0x87;
+
 /// `"ctrl+alt+space"` → [`Combo`]. Buchstaben, Ziffern, F1 bis F24 und benannte Tasten;
 /// Modifier `ctrl`/`strg`, `alt`, `shift`, `win`. Mindestens ein Modifier ist Pflicht:
-/// eine nackte globale Taste nähme sie jedem anderen Programm weg. Unbrauchbar → `None`.
+/// eine nackte globale Taste nähme sie jedem anderen Programm weg. Ausnahme F13 bis F24:
+/// die hat keine normale Tastatur, sie kommen nur von Makro-Tastaturen, und kein Programm
+/// rechnet mit ihnen. Unbrauchbar → `None`.
 pub fn parse(combo: &str) -> Option<Combo> {
     let parts: Vec<String> = combo
         .split('+')
@@ -57,7 +62,8 @@ pub fn parse(combo: &str) -> Option<Combo> {
         .collect();
     let (key, mods) = parts.split_last()?;
     if mods.is_empty() {
-        return None;
+        let vk = key_code(key)?;
+        return (VK_F13..=VK_F24).contains(&vk).then_some(Combo { modifiers: 0, vk });
     }
     let mut modifiers = 0;
     for m in mods {
@@ -278,8 +284,10 @@ mod tests {
     }
 
     #[test]
-    fn a_key_without_a_modifier_is_refused() {
-        assert_eq!(parse("f13"), None);
+    fn f13_to_f24_work_without_a_modifier() {
+        assert_eq!(parse("f13"), Some(Combo { modifiers: 0, vk: 0x7C }));
+        assert_eq!(parse("F20"), Some(Combo { modifiers: 0, vk: 0x83 }));
+        assert_eq!(parse("f24"), Some(Combo { modifiers: 0, vk: 0x87 }));
         assert_eq!(parse("f12"), None);
         assert_eq!(parse("<"), None);
     }

@@ -47,7 +47,14 @@ impl Deck {
         // Ohne Vorgabe in settings.json startet claude im Standardmodus.
         let mode = cur.mode.as_ref().and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("default").to_string();
         let effort = effort_label(cur.effort.as_ref().and_then(Value::as_str), cur.ultracode).to_string();
-        let mut shortcuts = deck_core::shortcuts::rows(s, self.lang);
+        let mut shortcuts = if self.ext.own_free_tile() {
+            // Ohne Kostenfenster auch ohne seine Taste in der Liste (leer = aus).
+            let mut without_costs = s.clone();
+            without_costs.insert("costs_hotkey".into(), "".into());
+            deck_core::shortcuts::rows(&without_costs, self.lang)
+        } else {
+            deck_core::shortcuts::rows(s, self.lang)
+        };
         let talk_key = TalkKey::from_settings(s);
         let connected = crate::dictation::connected();
         if connected {

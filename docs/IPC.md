@@ -320,7 +320,9 @@ Schalter oder Einstellungen, die hier etwas freischalten, gibt es bewusst nicht.
   (Agent zu oder neues Ticket), `reserve_agent` (einen Agenten versteckt vorwärmen,
   `deck_core::reserve`; der Kern kann es, schaltet es aber nie selbst ein), `self_update`
   (`false` schaltet das Selbst-Update ab; jede Ausgabe mit eigener Binärdatei muss das,
-  sonst ersetzt das Update sie durch die Team-Ausgabe). Unter der Sperre des Decks darf eine Erweiterung ihre
+  sonst ersetzt das Update sie durch die Team-Ausgabe), `owns_free_tile` (`true`: die
+  Erweiterung stellt ein eigenes Fenster in die freie Kachel, Kostenfenster und Kostentaste
+  des Kerns bleiben aus). Unter der Sperre des Decks darf eine Erweiterung ihre
   eigenen Mutexe nehmen, nie umgekehrt.
 - **Befehle:** Ein `invoke`, dessen Name eine Erweiterung in `commands` führt, geht zuerst
   an deren Handler, alle anderen an den Kern. Die Oberfläche ruft sie über `extra.invoke`

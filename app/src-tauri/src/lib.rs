@@ -252,6 +252,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         deck_core::shortcuts::single(&deck.store.settings, "fullscreen_hotkey", deck_core::config::FULLSCREEN_HOTKEY);
     let reopen_combo =
         deck_core::shortcuts::single(&deck.store.settings, "reopen_closed_hotkey", deck_core::config::REOPEN_CLOSED_HOTKEY);
+    let core_costs = !ext.own_free_tile();
     let costs_combo = deck_core::shortcuts::single(&deck.store.settings, "costs_hotkey", deck_core::config::COSTS_HOTKEY);
     let middle_scroll =
         deck.store.settings.get(deck_core::autoscroll::SETTING).and_then(serde_json::Value::as_bool).unwrap_or(true);
@@ -364,7 +365,9 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
                 ui_windows::present(handle, ui_windows::SETTINGS);
             }
             dock::start(handle);
-            costs::start(handle);
+            if core_costs {
+                costs::start(handle);
+            }
             dictation::start(handle);
             poll::start(handle);
             plus_menu::start(handle);
@@ -373,7 +376,9 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
             hotkey::start_new_agent(handle, new_agent_combo);
             hotkey::start_fullscreen(handle, fullscreen_combo);
             hotkey::start_reopen_closed(handle, reopen_combo, host_map.clone());
-            hotkey::listen(handle, costs_combo, "Kostentaste", cost_window::toggle);
+            if core_costs {
+                hotkey::listen(handle, costs_combo, "Kostentaste", cost_window::toggle);
+            }
             autoscroll::start(desktop.clone(), host_map.clone(), middle_scroll);
             standby::start(handle);
             standby_live::start(handle);

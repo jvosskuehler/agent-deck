@@ -105,6 +105,12 @@ pub trait DeckExtension: Send + Sync + 'static {
     fn self_update(&self) -> bool {
         true
     }
+
+    /// Stellt die Erweiterung ein eigenes Fenster in die freie Kachel? Dann bleiben das
+    /// Kostenfenster des Kerns und seine Taste aus, sonst lägen zwei Fenster übereinander.
+    fn owns_free_tile(&self) -> bool {
+        false
+    }
 }
 
 /// Die Erweiterungen dieser Ausgabe, in der übergebenen Reihenfolge.
@@ -132,6 +138,11 @@ impl Extensions {
     /// Erlauben alle Erweiterungen das Selbst-Update?
     pub fn self_update(&self) -> bool {
         self.0.iter().all(|e| e.self_update())
+    }
+
+    /// Belegt eine Erweiterung die freie Kachel selbst?
+    pub fn own_free_tile(&self) -> bool {
+        self.0.iter().any(|e| e.owns_free_tile())
     }
 
     /// Will eine Erweiterung den Reserve-Agenten?
@@ -179,6 +190,7 @@ mod tests {
         assert_eq!(none.ticket_prefix(&Settings::new()), "");
         assert!(none.owner_of("get_view").is_none());
         assert!(!none.reserve_agent(&Settings::new()), "die Team-Ausgabe wärmt keinen Agenten vor");
+        assert!(!none.own_free_tile(), "die freie Kachel gehört dem Kostenfenster");
     }
 
     #[test]

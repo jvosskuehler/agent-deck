@@ -37,7 +37,7 @@ pub const SCHEME_DARK: &str = "papier-ebenen-nacht";
 /// Der Fensterrand der Agenten bekommt diese Farbe, damit gekachelte Fenster ohne
 /// sichtbare Fuge aneinanderstoßen.
 pub const PAPER_LIGHT: u32 = 0xFAF4ED;
-pub const PAPER_DARK: u32 = 0x191724;
+pub const PAPER_DARK: u32 = 0x1D1C1B;
 
 /// Randfarbe der Agentenfenster; ohne Auskunft über den Modus hell.
 pub fn paper_for(light: Option<bool>) -> u32 {
