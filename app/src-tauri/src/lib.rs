@@ -289,6 +289,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         commands::set_setting,
         commands::pick_folder,
         commands::restart_panel,
+        commands::quit_deck,
         commands::focus_block,
         commands::get_ticket,
         commands::submit_ticket,

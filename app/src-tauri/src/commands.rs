@@ -197,6 +197,24 @@ pub async fn restart_panel(app: AppHandle) -> Res<()> {
     Ok(())
 }
 
+/// „Beenden“: das Deck endet, die Agenten laufen in ihren Fenstern weiter. Weggelegte
+/// Fenster kommen vorher zurück: versteckt holte sie ohne Deck nichts mehr. Im Herzschlag
+/// steht „exit“ (`lib.rs`, `RunEvent::Exit`), der nächste Start übernimmt die Agenten.
+#[tauri::command]
+pub async fn quit_deck(app: AppHandle) -> Res<()> {
+    let s = shared(&app);
+    {
+        let mut c = lock(&s.standby);
+        if let Some(shown) = crate::standby_rescue::release_all(s.desktop.as_ref(), &mut c.parked) {
+            c.save();
+            note(format!("Beenden: {shown} weggelegte Fenster wieder gezeigt"));
+        }
+    }
+    note("--- Beenden angefordert ---");
+    app.exit(0);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn show_block_menu(app: AppHandle, letter: String) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || menu::show_block(&app, &letter)).await.map_err(|e| e.to_string())

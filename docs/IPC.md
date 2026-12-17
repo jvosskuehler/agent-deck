@@ -74,6 +74,7 @@ nicht auf das erste Ereignis warten muss.
 | `set_setting` | `key` (Feldname aus `SettingsView` oder Schlüssel einer Erweiterung), `value` | `SettingsView` | sofort speichern; einen Schlüssel, den der Kern nicht kennt, bekommt die Erweiterung (`DeckExtension::set_setting`) |
 | `pick_folder` | `start` (Ordner, in dem der Dialog aufgeht) | Pfad oder `null` (abgebrochen) | „Ändern…“ am Repos-Ordner: Ordner-Dialog von Windows (`deck_win::folder_pick`), modal zum fragenden Fenster; gespeichert wird danach per `set_setting` |
 | `restart_panel` | – | – | „Panel neu starten“: frische Instanz mit denselben Argumenten, diese endet |
+| `quit_deck` | – | – | „Beenden“ in den Einstellungen: das Deck endet (Herzschlag `exit`), die Agenten laufen in ihren Fenstern weiter; weggelegte Fenster werden vorher wieder gezeigt und die Ablage geleert |
 | `show_block_menu` | `letter` | – | Rechtsklick auf den Kopf eines Blocks: natives Menü (vergessen) |
 | `show_plus_menu` | – | – | Rechtsklick auf die ＋-Karte: natives Menü, in jeder Reihe dasselbe (angeheftete Ordner, letzte Sessions fortsetzen, neue Session in einem Repo oder anderen Ordner, lösen; `plus_menu.rs`). Jede Session kommt in die vorhandene Reihe und läuft in ihrem Ordner |
 | `panel_hold` | `hold: boolean` | – | Karte oder Block wird gezogen: Panel bleibt offen (höchstens 60 s) |

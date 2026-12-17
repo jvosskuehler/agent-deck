@@ -242,6 +242,7 @@ export function createMockBackend(): Backend {
     account_list_ready: () => emit("deck://overlay-shown", "accounts"),
     account_list_close: () => setAccountList(false),
     restart_panel: () => console.info("[mock] Panel neu starten"),
+    quit_deck: () => console.info("[mock] Deck beenden"),
     pick_folder: ({ start }) => {
       console.info("[mock] Ordner-Dialog ab", start);
       return "C:/Users/nutzer/src";

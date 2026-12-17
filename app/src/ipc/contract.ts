@@ -81,6 +81,8 @@ export interface Commands {
   pick_folder: { args: { start: string }; ret: string | null };
   /** „Panel neu starten“: frische Instanz, diese endet. */
   restart_panel: { args: Record<string, never>; ret: void };
+  /** „Beenden“: das Deck endet, die Agenten laufen weiter. */
+  quit_deck: { args: Record<string, never>; ret: void };
   /** Rechtsklick auf den Kopf eines Blocks: natives Menü (anheften bzw. lösen, vergessen). */
   show_block_menu: { args: { letter: string }; ret: void };
   /** Rechtsklick auf die ＋-Karte: natives Menü (angeheftet, letzte Sessions, neue Session in, anderer Ordner). */

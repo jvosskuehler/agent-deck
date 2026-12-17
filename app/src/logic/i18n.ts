@@ -41,6 +41,7 @@ const TEXTS = {
   updates: ["Updates", "Updates"],
   updatesHint: ["Version {version}. Neue Versionen kommen von selbst, sobald kein Agent arbeitet.", "Version {version}. New versions install themselves while no agent is working."],
   restartPanel: ["Neu starten", "Restart"],
+  quitDeck: ["Beenden", "Quit"],
   appearance: ["Hell/Dunkel", "Light/Dark"],
   appearanceFixedHint: ["Nur Deck und Agenten.", "Deck and agents only."],
   appearanceSunHint: ["Schaltet auch Windows um.", "Also switches Windows."],

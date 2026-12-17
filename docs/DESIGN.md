@@ -392,7 +392,8 @@ Deck hinaus wirkt, klein unter der Bedienung in Spalte 2:
 
 Unten eine Fußzeile aus leisen Knöpfen (`tool-btn`): links „Einrichtung ▸/▾“ klappt den
 letzten Abschnitt auf und zu (die Oberfläche merkt es sich, `localStorage`), rechts
-„Tastenkürzel“, „Neu starten“.
+„Tastenkürzel“, „Neu starten“, „Beenden“ (das Deck endet, die Agenten laufen weiter;
+weggelegte Fenster kommen vorher zurück).
 
 **Keine Ein- und Ausschalter.** Was das Deck kann, läuft: Auto-Compact, Chats nach einem
 Neustart wiederherstellen, Standby-Ablage, beim Limit von selbst das Konto wechseln. Ein

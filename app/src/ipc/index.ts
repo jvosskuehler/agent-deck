@@ -46,6 +46,7 @@ export const commands = {
   /** Einstellung einer Erweiterung (Schlüssel, die SettingsView nicht kennt). */
   setExtraSetting: (key: string, value: unknown) => getBackend().invoke("set_setting", { key, value }),
   restartPanel: () => getBackend().invoke("restart_panel", {}),
+  quitDeck: () => getBackend().invoke("quit_deck", {}),
   pickFolder: (start: string) => getBackend().invoke("pick_folder", { start }),
   focusBlock: (letter: string) => fire(getBackend().invoke("focus_block", { letter }), "focus_block"),
   tooltipContentSize: (width: number, height: number) =>

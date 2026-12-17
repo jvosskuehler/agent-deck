@@ -115,6 +115,10 @@ export function SettingsView() {
     commands.restartPanel().catch((err: unknown) => setError(String(err)));
   };
 
+  const quitDeck = () => {
+    commands.quitDeck().catch((err: unknown) => setError(String(err)));
+  };
+
   const pickRepos = () => {
     commands
       .pickFolder(settings.reposRoot)
@@ -243,6 +247,9 @@ export function SettingsView() {
         </button>
         <button type="button" className="tool-btn" onClick={restartPanel}>
           {t(lang, "restartPanel")}
+        </button>
+        <button type="button" className="tool-btn" onClick={quitDeck}>
+          {t(lang, "quitDeck")}
         </button>
       </footer>
     </div>
