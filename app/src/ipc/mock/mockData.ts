@@ -163,7 +163,7 @@ export function initialSettings(): SettingsView {
     wslDistros: ["Ubuntu", "Debian"],
     appearance: "system",
     autoUpdate: true,
-    version: "0.4.1",
+    version: "0.5.0",
     // Die Konten trägt `mockAccounts.ts` bei jedem Senden ein.
     accounts: [],
     extras: [],
