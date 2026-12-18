@@ -235,7 +235,9 @@ impl Job {
         if polish {
             pill::show(&self.app, Phase::Polishing, true);
             let context = field.clone().flatten().unwrap_or_default();
-            if let Some(better) = polished(&self.app, slot, &text, &context) {
+            let better = polished(&self.app, slot, &text, &context);
+            crate::dictation_samples::record(&self.app, &text, better.as_deref());
+            if let Some(better) = better {
                 text = better;
                 polished_it = true;
             }

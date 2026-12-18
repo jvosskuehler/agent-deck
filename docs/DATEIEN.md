@@ -131,6 +131,11 @@ den Sonnenstand ist keine Einstellung, er kommt aus der Zeitzone von Windows
 `orpheus.dat` (App-Ordner): die Anmeldung bei ORPHEUS (Refresh Token), per DPAPI an das
 Windows-Konto gebunden. Fehlt sie, ist das Deck nicht verbunden; „Trennen“ löscht sie.
 
+`dictation-samples.jsonl` (App-Ordner): nur mit `dictation_samples: true` in
+`deck_settings.json`, eine Zeile je geglättetem Diktat mit `at`, `raw` (Text von ORPHEUS) und
+`polished` (`null` = nicht geglättet), höchstens 1000 Zeilen. Zum Auswerten des Glättens;
+nie ins Log (`dictation_samples.rs`).
+
 `standby_stats.jsonl` (App-Ordner): eine Zeile je Rückkehr aus der Ablage mit `ts`, `slot`,
 `side`, `lain_s` (Liegezeit in Sekunden) und `cache` (Cache-Stand der Kachel in dem
 Moment). Nur zum Auswerten, das Deck liest sie nie.

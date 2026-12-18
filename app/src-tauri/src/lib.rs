@@ -26,6 +26,7 @@ pub mod costs;
 pub mod deck;
 pub mod dictation;
 pub mod dictation_key;
+pub mod dictation_samples;
 pub mod dictation_text;
 pub mod dictation_window;
 pub mod dialog_fit;
