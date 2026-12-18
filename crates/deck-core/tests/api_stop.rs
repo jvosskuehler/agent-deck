@@ -198,6 +198,25 @@ fn other_errors_a_normal_answer_or_a_newer_question_are_not_the_limit() {
     assert!(!ended_at_limit(&[prompt("14:10:00"), answer("14:10:30"), api_error("14:10:40", "rate_limit", true)].join("\n")), "ein Unteragent");
 }
 
+/// Meldung eines Unteragenten, der selbst am Limit scheiterte.
+fn task_notification(t: &str) -> String {
+    json!({"type": "user", "isSidechain": false, "timestamp": at(t), "origin": {"kind": "task-notification", "producer": "session-task"},
+        "message": {"role": "user", "content": "<task-notification>\n<status>failed</status>\n</task-notification>"}})
+    .to_string()
+}
+
+#[test]
+fn a_task_notification_after_the_limit_keeps_the_conversation_at_the_limit() {
+    let mut chat = vec![task_notification("14:10:00"), api_error("14:10:01", "rate_limit", false)];
+    chat.extend(trailer());
+    chat.push(task_notification("14:10:06"));
+    assert!(ended_at_limit(&chat.join("\n")));
+    assert!(!main_turn_over(&chat.join("\n")), "die Meldung selbst ist noch offen");
+    chat.push(answer("14:10:20"));
+    assert!(!ended_at_limit(&chat.join("\n")), "beantwortet: das Limit ist vorbei");
+    assert!(!ended_at_limit(&[answer("14:10:00"), task_notification("14:10:06")].join("\n")), "ohne Limit davor");
+}
+
 fn reply(t: &str, stop_reason: serde_json::Value, sidechain: bool) -> String {
     json!({"type": "assistant", "isSidechain": sidechain, "timestamp": at(t),
         "message": {"role": "assistant", "stop_reason": stop_reason, "content": [{"type": "text", "text": "Stand"}]}})

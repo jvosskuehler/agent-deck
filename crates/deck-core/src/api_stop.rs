@@ -79,6 +79,12 @@ pub fn last_stop(chunk: &str) -> Option<ApiStop> {
     None
 }
 
+/// Meldung eines Hintergrundauftrags (`origin.kind`), etwa eines Unteragenten, der selbst
+/// am Limit scheiterte. Kommt sie nach dem Limit, schickt Claude Code sie nicht mehr ab.
+fn task_notification(rec: &Value) -> bool {
+    text(rec.get("origin").and_then(|o| o.get("kind"))) == Some("task-notification")
+}
+
 /// Hinweis, den Claude Code ins Transcript schreibt, wenn es nach einem Limit später selbst
 /// weitermachen will („… set to continue automatically at …“).
 const LIMIT_NOTICE: &str = "Usage limit reached";
@@ -86,6 +92,7 @@ const LIMIT_NOTICE: &str = "Usage limit reached";
 /// Endete das Gespräch an einem Limit? Wie [`last_stop`] mit `rate_limit`, dazu der Fall,
 /// dass Claude die Antwort im Kulanzrest selbst abschloss und nur den Hinweis schrieb.
 /// Das angekündigte Weitermachen gehört dem laufenden Prozess; ein Umzug beendet ihn.
+/// Meldungen von Hintergrundaufträgen danach ändern daran nichts, sie bleiben unbeantwortet.
 pub fn ended_at_limit(chunk: &str) -> bool {
     for rec in chunk.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
         if rec.get("isSidechain").and_then(Value::as_bool) == Some(true) {
@@ -96,7 +103,7 @@ pub fn ended_at_limit(chunk: &str) -> bool {
             Some("assistant") => {
                 return rec.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true) && text(rec.get("error")) == Some(RATE_LIMIT);
             }
-            Some("user") if !local_command(&rec) => return false,
+            Some("user") if !local_command(&rec) && !task_notification(&rec) => return false,
             _ => {}
         }
     }

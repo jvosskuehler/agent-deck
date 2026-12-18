@@ -129,8 +129,8 @@ impl Deck {
             let signed_out = a.target != accounts::MAIN && !self.acc.status.get(&a.target).is_some_and(|s| s.signed_in);
             let resting = self.acc.resting.contains(slot);
             let why = resting.then_some(MoveWait::Resting).or_else(|| signed_out.then_some(MoveWait::SignedOut)).or_else(|| MoveWait::of(tile.status));
-            // Ein Unteragent hält den Chat nicht auf einem vollen Konto fest.
-            let stuck = why == Some(MoveWait::Working) && full.contains(&a.running) && self.only_helpers(slot);
+            // Ein Unteragent oder eine unbeantwortete Meldung hält den Chat nicht auf einem vollen Konto fest.
+            let stuck = why == Some(MoveWait::Working) && full.contains(&a.running) && self.held_on_full_account(slot);
             if !stuck {
                 self.acc.helpers.forget(slot);
             }
@@ -167,6 +167,13 @@ impl Deck {
     fn only_helpers(&self, slot: &str) -> bool {
         let working = self.states.get(slot).and_then(|s| text(s.get("status"))).is_some_and(|s| WORKING.contains(&s));
         working && self.transcript_tail(slot).is_some_and(|t| main_turn_over(&t))
+    }
+
+    /// Meldet der Agent Arbeit, obwohl die Hauptantwort zu Ende ist (nur noch Unteragenten)
+    /// oder am Limit stand und danach nur Meldungen von Hintergrundaufträgen kamen?
+    fn held_on_full_account(&self, slot: &str) -> bool {
+        let working = self.states.get(slot).and_then(|s| text(s.get("status"))).is_some_and(|s| WORKING.contains(&s));
+        working && self.transcript_tail(slot).is_some_and(|t| main_turn_over(&t) || ended_at_limit(&t))
     }
 
     /// Ein Hindernis je Slot einmal protokollieren, nicht in jedem Takt.
