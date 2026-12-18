@@ -165,7 +165,7 @@ export function initialSettings(): SettingsView {
     autoUpdate: true,
     orpheusConnected: false,
     orpheusKey: "Strg rechts",
-    version: "0.5.0",
+    version: "0.6.0",
     // Die Konten trägt `mockAccounts.ts` bei jedem Senden ein.
     accounts: [],
     extras: [],
