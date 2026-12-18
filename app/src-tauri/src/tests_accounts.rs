@@ -365,6 +365,23 @@ fn an_agent_that_cannot_be_ended_stays_under_its_account_and_is_not_hammered() {
 }
 
 #[test]
+fn an_agent_whose_shell_ended_but_left_a_child_behind_still_moves() {
+    let mut r = three_accounts();
+    agent(&r, "B4", 40, "idle");
+    r.deck.tick(T0);
+    r.procs.kill_partly.store(true, Ordering::SeqCst);
+    r.deck.set_default_account("a2").unwrap();
+    r.deck.tick(T0 + 1.0);
+    r.deck.tick(T0 + SETTLE_S + 1.0);
+    assert_eq!(launches(&r).len(), 1, "die alte Shell ist weg: das neue Fenster startet");
+    assert_eq!(r.last_spec()["account"], "Privat");
+    shell_at(&r, "B4", 41, T0 + SETTLE_S + 2.0);
+    r.deck.tick(T0 + SETTLE_S + 3.0);
+    assert!(r.deck.acc.moves.is_empty());
+    assert_eq!(r.deck.store.slot_accounts.get("B4").map(|e| e.account.as_str()), Some("a2"));
+}
+
+#[test]
 fn a_move_whose_window_never_shows_up_is_tried_once_more_and_then_given_up() {
     let mut r = three_accounts();
     agent(&r, "B4", 40, "idle");

@@ -316,6 +316,8 @@ pub struct FakeProcesses {
     pub killed: Mutex<Vec<u32>>,
     /// Beenden scheitert (kein Zugriff): nichts wird vermerkt.
     pub refuse_kill: AtomicBool,
+    /// Beenden meldet einen Fehler, die Prozesse sind aber weg (ein Unterprozess blieb).
+    pub kill_partly: AtomicBool,
     /// Die Prozessliste; `None` = nicht lesbar.
     pub listed: Mutex<Option<Vec<ProcessInfo>>>,
 }
@@ -332,6 +334,10 @@ impl Processes for FakeProcesses {
             return Err(deck_win::Error::Rejected("kein Zugriff".into()));
         }
         self.killed.lock().unwrap().push(pid);
+        if self.kill_partly.load(Ordering::SeqCst) {
+            self.alive.lock().unwrap().remove(&pid);
+            return Err(deck_win::Error::Helper("taskkill endete mit 255".into()));
+        }
         Ok(())
     }
 }

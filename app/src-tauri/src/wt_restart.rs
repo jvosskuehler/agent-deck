@@ -118,6 +118,7 @@ impl WtHost {
         let win: String = slot.chars().take(1).collect();
         let Some(block) = self.folder(&win) else { return false };
         let Some(pid) = self.alive_slots().get(slot).copied() else { return false };
+        let created = self.shells.get(slot).map(|s| s.1);
         // Ein Agent, den das Deck gerade schließt, lebt noch einen Moment: ihn jetzt neu zu
         // öffnen, brächte ihn nach dem Schließen zurück.
         if self.restarts.contains_key(slot) || self.closing.contains(slot) {
@@ -174,9 +175,14 @@ impl WtHost {
             let front = d.foreground().map(|w| w.hwnd).filter(|h| Some(*h) != old);
             under_curtain(d, around, &hold, |wait| {
                 if let Err(e) = p.kill_tree(pid) {
-                    note(format!("wt_host.restart pid={pid}: {e}"));
-                    failed.store(true, Ordering::SeqCst);
-                    return;
+                    // taskkill /T meldet einen Fehler, wenn ein Unterprozess bleibt, auch wenn Shell und claude schon weg sind.
+                    let shell_lives = created.is_none_or(|c| p.process_start(pid).is_some_and(|s| wt::same_start(s as i64, c)));
+                    if shell_lives {
+                        note(format!("wt_host.restart pid={pid}: {e}"));
+                        failed.store(true, Ordering::SeqCst);
+                        return;
+                    }
+                    note(format!("Agent {slot}: Shell beendet, aber nicht jeder Unterprozess ({e}), Neustart geht weiter"));
                 }
                 let _ = fs::remove_file(&path);
                 let pause = |t: Duration| match wait {
