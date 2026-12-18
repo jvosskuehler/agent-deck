@@ -64,10 +64,13 @@ pub fn launch_spec(slot: &str, state_dir: &str, argv: &[String]) -> String {
     launch_spec_for(slot, state_dir, argv, None)
 }
 
-/// Wie [`launch_spec`], dazu das Konto: `config_dir` und `account` stehen nur in der
-/// Spec, wenn sie etwas zu setzen haben.
+/// Wie [`launch_spec`], dazu das Konto: `account_id`, `config_dir` und `account` stehen nur
+/// in der Spec, wenn sie etwas zu setzen haben.
 pub fn launch_spec_for(slot: &str, state_dir: &str, argv: &[String], account: Option<&LaunchAccount>) -> String {
     let mut spec = json!({"slot": slot, "state": state_dir, "args": argv});
+    if let Some(id) = account.map(|a| a.id.as_str()).filter(|id| !id.is_empty()) {
+        spec["account_id"] = id.into();
+    }
     if let Some(dir) = account.and_then(|a| a.config_dir.as_deref()).filter(|d| !d.is_empty()) {
         spec["config_dir"] = dir.into();
     }

@@ -3,7 +3,7 @@
 # Pane stehen und laesst sich weiter benutzen.
 #
 # -Spec ist Base64-JSON aus deck-core wt_spec::launch_spec_for: { slot, state, args,
-# config_dir?, account? }.
+# account_id?, config_dir?, account? }.
 param([Parameter(Mandatory = $true)][string]$Spec)
 
 $s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Spec)) | ConvertFrom-Json
@@ -33,15 +33,17 @@ $env:AGENT_DECK_SHELL = "$PID.$created"
 foreach ($n in 'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID',
                'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
                'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'NO_COLOR',
-               'AGENT_DECK_ACCOUNT') {
+               'AGENT_DECK_ACCOUNT', 'AGENT_DECK_ACCOUNT_ID') {
     Remove-Item "Env:$n" -ErrorAction SilentlyContinue
 }
 # Das Konto, unter dem dieser Agent laeuft (deck-core accounts): ein weiteres Konto hat
 # einen eigenen Konfigurationsordner, den nur diese Variable Claude Code nennt. Fuer das
 # Hauptkonto steht nichts in der Spec, dann bleibt alles, wie der Rechner es vorgibt.
 # Der Name ist fuer die Statuszeile und kommt nur, wenn das Deck mehrere Konten kennt.
+# Unter der Id schreibt die Statuszeile die Auslastung des Kontos mit (state\usage-live).
 if ($s.config_dir) { $env:CLAUDE_CONFIG_DIR = $s.config_dir }
 if ($s.account) { $env:AGENT_DECK_ACCOUNT = $s.account }
+if ($s.account_id) { $env:AGENT_DECK_ACCOUNT_ID = $s.account_id }
 # Windows Terminal kann 24-Bit-Farben, sagt es aber nicht an; ohne die Variable rechnet
 # Claude seine Farben auf 256 herunter.
 $env:COLORTERM = 'truecolor'

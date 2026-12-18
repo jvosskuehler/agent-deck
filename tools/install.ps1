@@ -54,7 +54,7 @@ $AppDir = Join-Path $env:LOCALAPPDATA 'claude-agent-deck'
 $Bin = Join-Path $AppDir 'bin'
 $SettingsFile = Join-Path $AppDir 'deck_settings.json'
 $Setup = Join-Path $Bin 'deck-setup.exe'
-$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe')
+$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe', 'deck-worker.exe')
 # Programme früherer Fassungen, die ein Update aus bin\ entfernt.
 $ObsoleteExes = @('deck-watchdog.exe')
 $Winget = 'winget install --source winget -e --id'

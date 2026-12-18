@@ -56,7 +56,7 @@ impl Deck {
         self.must_be_signed_in(&list, &target)?;
         note(format!("Agent {slot}: Umzug auf {} ({}) von Hand sofort, die laufende Antwort geht verloren", target.label, target.id));
         self.acc.retry_after.remove(slot);
-        if self.start_move(slot, &a.running, &a.target, &list, now) {
+        if self.start_move(slot, &a.running, &a.target, &list, now, false) {
             return Ok(());
         }
         refuse(format!("Das Fenster von Agent {slot} ließ sich nicht neu öffnen."), format!("The window of agent {slot} could not be reopened."))

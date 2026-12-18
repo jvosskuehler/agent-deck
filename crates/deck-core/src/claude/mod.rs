@@ -11,4 +11,5 @@ pub mod summarize;
 pub mod summary_cache;
 pub mod title;
 pub mod usage;
+pub mod usage_live;
 pub mod worktree_use;

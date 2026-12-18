@@ -14,7 +14,7 @@ $en = $s.lang -eq 'en'
 foreach ($n in 'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID',
                'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
                'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'NO_COLOR',
-               'AGENT_SLOT', 'AGENT_DECK_SHELL', 'AGENT_DECK_ACCOUNT') {
+               'AGENT_SLOT', 'AGENT_DECK_SHELL', 'AGENT_DECK_ACCOUNT', 'AGENT_DECK_ACCOUNT_ID') {
     Remove-Item "Env:$n" -ErrorAction SilentlyContinue
 }
 if ($s.config_dir) { $env:CLAUDE_CONFIG_DIR = $s.config_dir }

@@ -32,6 +32,8 @@ pub const LABEL_MAX: usize = 8;
 pub const DIR_NAME: &str = "accounts";
 /// Umgebungsvariable mit dem Kontonamen im Fenster des Agenten (für die Statuszeile).
 pub const ENV_LABEL: &str = "AGENT_DECK_ACCOUNT";
+/// Umgebungsvariable mit der Konto-Id im Fenster des Agenten; ohne sie gilt [`MAIN`].
+pub const ENV_ID: &str = "AGENT_DECK_ACCOUNT_ID";
 /// Datei je Slot: unter welchem Konto sein claude läuft ([`SlotAccount`]).
 pub const SLOT_FILE: &str = "slot_account.json";
 

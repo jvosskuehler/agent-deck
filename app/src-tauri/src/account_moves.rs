@@ -25,7 +25,8 @@
 
 use std::collections::HashMap;
 
-use deck_core::account_rules::{after_helpers_prompt, after_limit_prompt, after_move, agent_account, move_undone, resumable_session};
+use deck_core::account_rules::{after_cut_prompt, after_helpers_prompt, after_limit_prompt, after_move, agent_account, move_undone, resumable_session};
+use deck_core::account_settle::DUE_REPLY_WAIT_S;
 use deck_core::account_wait::{MoveWait, waited_text};
 use deck_core::accounts::{self, Account, SlotAccount};
 use deck_core::accounts_view::AccountsInput;
@@ -96,11 +97,12 @@ impl Deck {
         }
         let default = self.default_account(&list);
         let held = self.held_for_resume();
-        let full = self.full_accounts(&list, now);
+        let due = self.due_accounts(&list, now);
         let shown = &self.shown_slots;
         self.acc.waits.keep(|slot| shown.iter().any(|s| s == slot));
         self.acc.settle.keep(|slot| shown.iter().any(|s| s == slot));
         self.acc.helpers.keep(|slot| shown.iter().any(|s| s == slot));
+        self.acc.reply.keep(|slot| shown.iter().any(|s| s == slot));
         for tile in view.blocks.iter().flat_map(|b| b.tiles.iter()) {
             let slot = tile.slot.as_str();
             // Beim Schließen ist der Eintrag des Slots schon vergessen, die Kachel aber noch
@@ -112,6 +114,7 @@ impl Deck {
             if !a.moving() {
                 self.acc.settle.forget(slot);
                 self.acc.helpers.forget(slot);
+                self.acc.reply.forget(slot);
                 self.acc.blocked.remove(slot);
                 self.acc.retry_after.remove(slot);
                 self.acc.waits.clear(slot, now);
@@ -129,12 +132,19 @@ impl Deck {
             let signed_out = a.target != accounts::MAIN && !self.acc.status.get(&a.target).is_some_and(|s| s.signed_in);
             let resting = self.acc.resting.contains(slot);
             let why = resting.then_some(MoveWait::Resting).or_else(|| signed_out.then_some(MoveWait::SignedOut)).or_else(|| MoveWait::of(tile.status));
-            // Ein Unteragent oder eine unbeantwortete Meldung hält den Chat nicht auf einem vollen Konto fest.
-            let stuck = why == Some(MoveWait::Working) && full.contains(&a.running) && self.held_on_full_account(slot);
+            // Auf einem fälligen Konto halten Unteragenten und Meldungen den Chat nicht fest,
+            // die Hauptantwort höchstens `DUE_REPLY_WAIT_S`.
+            let on_due = why == Some(MoveWait::Working) && due.contains(&a.running);
+            let stuck = on_due && self.held_on_due_account(slot);
             if !stuck {
                 self.acc.helpers.forget(slot);
             }
-            let why = why.filter(|_| !(stuck && self.acc.helpers.settled(slot, &a.target, now)));
+            if !on_due || stuck {
+                self.acc.reply.forget(slot);
+            }
+            let helpers_go = stuck && self.acc.helpers.settled(slot, &a.target, now);
+            let cut = on_due && !stuck && self.acc.reply.held_for(slot, &a.target, now, DUE_REPLY_WAIT_S);
+            let why = why.filter(|_| !(helpers_go || cut));
             if let Some(why) = why {
                 if self.acc.waits.note(slot, why, now) {
                     note(why.line(slot, &accounts::resolve(&list, &a.target).label, &a.target));
@@ -144,17 +154,17 @@ impl Deck {
             if !settled {
                 continue;
             }
-            if self.start_move(slot, &a.running, &a.target, &list, now) {
+            if self.start_move(slot, &a.running, &a.target, &list, now, cut) {
                 break;
             }
         }
     }
 
-    /// Die Ids der vollen Konten.
-    fn full_accounts(&self, list: &[Account], now: f64) -> Vec<String> {
-        let (default, info, in_flight) = (self.default_account(list), self.account_info(list), HashMap::new());
+    /// Die Ids der Konten kurz vor voll (`Standing::due`).
+    fn due_accounts(&self, list: &[Account], now: f64) -> Vec<String> {
+        let (default, info, in_flight) = (self.default_account(list), self.account_info(list, now), HashMap::new());
         let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
-        input.full_ids(now).into_iter().map(String::from).collect()
+        input.due_ids(now).into_iter().map(String::from).collect()
     }
 
     /// Das Ende des Transcripts, das der Agent gemeldet hat.
@@ -171,7 +181,7 @@ impl Deck {
 
     /// Meldet der Agent Arbeit, obwohl die Hauptantwort zu Ende ist (nur noch Unteragenten)
     /// oder am Limit stand und danach nur Meldungen von Hintergrundaufträgen kamen?
-    fn held_on_full_account(&self, slot: &str) -> bool {
+    fn held_on_due_account(&self, slot: &str) -> bool {
         let working = self.states.get(slot).and_then(|s| text(s.get("status"))).is_some_and(|s| WORKING.contains(&s));
         working && self.transcript_tail(slot).is_some_and(|t| main_turn_over(&t) || ended_at_limit(&t))
     }
@@ -183,8 +193,9 @@ impl Deck {
         }
     }
 
-    /// Den Umzug beginnen. `false` = nicht gestartet (steht einmal im Protokoll).
-    pub(crate) fn start_move(&mut self, slot: &str, from: &str, to: &str, list: &[Account], now: f64) -> bool {
+    /// Den Umzug beginnen. `cut` = er unterbricht eine laufende Antwort auf einem fälligen
+    /// Konto, der Agent bekommt einen Anstoß. `false` = nicht gestartet (steht einmal im Protokoll).
+    pub(crate) fn start_move(&mut self, slot: &str, from: &str, to: &str, list: &[Account], now: f64, cut: bool) -> bool {
         let st = self.states.get(slot);
         let has_content = |path: &str| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
         let session = resumable_session(st, has_content).or_else(|| self.acc.sessions.get(slot).cloned());
@@ -194,7 +205,13 @@ impl Deck {
         let (model, effort, mode) = (flag("model"), flag("effort"), field("mode"));
         let at_limit = session.is_some() && self.transcript_tail(slot).is_some_and(|t| ended_at_limit(&t));
         let helpers = session.is_some() && !at_limit && self.only_helpers(slot);
-        let prompt = if at_limit { Some(after_limit_prompt(self.lang)) } else { helpers.then(|| after_helpers_prompt(self.lang)) };
+        let cut = session.is_some() && cut && !at_limit && !helpers;
+        let prompt = match (at_limit, helpers, cut) {
+            (true, _, _) => Some(after_limit_prompt(self.lang)),
+            (_, true, _) => Some(after_helpers_prompt(self.lang)),
+            (_, _, true) => Some(after_cut_prompt(self.lang)),
+            _ => None,
+        };
         let shell = self.wt.shell_of(slot).map(|(pid, created)| deck_core::restore::Shell { pid, created });
         let cwd = self.start_dir_of(slot, shell);
         let copy = session.as_deref().and_then(|sid| self.copy_for_target(slot, sid, field("transcript").as_deref(), cwd.as_deref(), to, list));
@@ -218,9 +235,10 @@ impl Deck {
             Some(sid) => {
                 self.acc.carry.insert(slot.to_string());
                 self.acc.sessions.insert(slot.to_string(), sid.clone());
-                let nudge = match (at_limit, helpers) {
-                    (true, _) => ", am Limit stehengeblieben: mit Anstoß",
-                    (_, true) => ", nur noch Unteragenten liefen, sie enden damit: mit Anstoß",
+                let nudge = match (at_limit, helpers, cut) {
+                    (true, _, _) => ", am Limit stehengeblieben: mit Anstoß",
+                    (_, true, _) => ", nur noch Unteragenten liefen, sie werden unterbrochen: mit Anstoß",
+                    (_, _, true) => ", Konto fällig und die Antwort lief zu lange, sie wird unterbrochen: mit Anstoß",
                     _ => "",
                 };
                 let copied = if copy.is_some() { " als eigene Kopie für das Zielkonto" } else { "" };
@@ -246,7 +264,13 @@ impl Deck {
         let transcript = reported.or_else(|| transcript_path(&self.paths.projects_dir, sid, cwd))?;
         let (_, claude_json) = self.account_files(accounts::resolve(list, to));
         match deck_services::session_copy::copy_for_account(&transcript, sid, &claude_json) {
-            Ok(copy) => copy,
+            Ok(copy) => copy.map(|c| {
+                if c.companion.failed > 0 {
+                    let (ok, failed) = (c.companion.files, c.companion.failed);
+                    note(format!("Agent {slot}: Begleitordner von Session {} unvollständig kopiert ({ok} Dateien, {failed} Fehler), betroffene Unteragenten lassen sich nicht fortsetzen", short(sid)));
+                }
+                c.session_id
+            }),
             Err(e) => {
                 note(format!("Agent {slot}: Session {} nicht kopiert ({e}), claude fragt beim Fortsetzen selbst nach dem Konto", short(sid)));
                 None

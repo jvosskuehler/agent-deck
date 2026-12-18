@@ -339,7 +339,7 @@ impl Deck {
         // Konten: die Leiste zeigt die Nutzung des Standardkontos.
         let accounts = self.account_list();
         let default = self.default_account(&accounts);
-        let info = self.account_info(&accounts);
+        let info = self.account_info(&accounts, now);
         let in_flight = self.moves_in_flight();
         let usage = info.get(&default).and_then(|i| i.usage.as_ref()).map(|s| deck_core::claude::usage::usage_view(s, now, self.lang));
         // Branches nur für die Ordner der Agenten, die gleich gezeigt werden.

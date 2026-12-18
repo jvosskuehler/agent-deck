@@ -8,6 +8,7 @@
 //! `deck/claude`, `deck/i18n.py`). `field` liest fremdes JSON tolerant, `text` zählt in
 //! Zeichen statt Bytes.
 
+pub mod account_choice;
 pub mod account_limit;
 pub mod account_list;
 pub mod account_list_watch;
@@ -82,6 +83,7 @@ pub mod view_accounts;
 pub mod wsl;
 pub mod wsl_launch;
 pub mod update;
+pub mod worker;
 pub mod wt;
 pub mod worktree_cleanup;
 pub mod wt_spec;

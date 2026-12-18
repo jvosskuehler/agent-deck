@@ -5,6 +5,7 @@
 //! (Einbaustellen in `services.rs`). Andere Ausgaben bauen über [`extension`] an; diese
 //! hier startet ohne Erweiterung (`main.rs`).
 
+pub mod account_auto;
 pub mod account_commands;
 pub mod account_list;
 pub mod account_menu;
@@ -88,6 +89,8 @@ mod testing;
 mod tests;
 #[cfg(test)]
 mod tests_account_close;
+#[cfg(test)]
+mod tests_account_due;
 #[cfg(test)]
 mod tests_account_login;
 #[cfg(test)]
@@ -176,6 +179,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     // SAFETY: wie oben, noch läuft kein anderer Thread.
     unsafe {
         std::env::remove_var(deck_core::accounts::ENV_LABEL);
+        std::env::remove_var(deck_core::accounts::ENV_ID);
         if inherited.is_some() {
             std::env::remove_var("CLAUDE_CONFIG_DIR");
         }

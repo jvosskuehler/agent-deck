@@ -29,6 +29,7 @@ impl Launcher for ProcessLauncher {
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT")
             .env_remove(deck_core::accounts::ENV_LABEL)
+            .env_remove(deck_core::accounts::ENV_ID)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
         match started {

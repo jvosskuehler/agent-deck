@@ -228,8 +228,13 @@ arbeitet unter dem neuen Konto weiter (`api_stop::ended_at_limit`); das angekün
 Weitermachen gehörte dem alten Prozess und fällt mit dem Umzug weg.
 Arbeitet nur noch ein Unteragent (die Antwort im Hauptverlauf ist zu Ende,
 `api_stop::main_turn_over`), wartet der Umzug wie bei jeder Arbeit, außer das Konto ist
-voll: dann zieht der Chat nach 2 s um, die Unteragenten enden, und der Anstoß sagt es ihm
-(Log: „nur noch Unteragenten liefen, sie enden damit: mit Anstoß“).
+fällig (kurz vor voll, unten „Limit“): dann zieht der Chat nach 2 s um, die Unteragenten
+werden unterbrochen, und der Anstoß sagt ihm, sie per SendMessage fortzusetzen (Log: „nur
+noch Unteragenten liefen, sie werden unterbrochen: mit Anstoß“). Läuft auf einem fälligen
+Konto die Hauptantwort selbst, wartet der Umzug höchstens 60 s und unterbricht sie dann,
+ebenfalls mit Anstoß (Log: „Konto fällig und die Antwort lief zu lange“). Damit die
+Unteragenten fortsetzbar sind, nimmt die Sitzungskopie ihren Begleitordner mit
+(`docs/DATEIEN.md`, „Konten“); Hintergrundbefehle überleben den Umzug nicht.
 Sonst steht claude unter dem neuen Konto an der Eingabezeile, die Kachel ist darum idle (eine
 ungelesene Antwort bleibt ungelesen). Endet claude dort sofort wieder (Konto nicht
 zugelassen, Session nicht gefunden), bleibt die Shell unter dem Zielkonto am Prompt
@@ -243,11 +248,13 @@ bekommt ihn nicht zurück; endet das Deck mitten im Umzug, öffnet das nächste 
 20 s unter dem Zielkonto wieder (Log: „Neustart beim Ende des letzten Decks
 unterbrochen“, Marke `<slot>.restart` in `docs/DATEIEN.md`).
 
-**Limit.** Voll ist ein Konto, wenn Session oder Woche bei 100 % steht (ein Limit hinter
-seinem Reset zählt nicht). Ist das Standardkonto voll, zeigt das Panel einen Hinweis mit
-dem freien Konto der kleinsten Auslastung, und das Deck setzt den Standard selbst
-dorthin, einmal je vollem Konto: wer danach von Hand zurückstellt, bleibt dort (der
-Hinweis bleibt dann stehen). Eine Wahl dazu gibt es nicht mehr (seit 09.12.2026).
+**Limit.** Fällig ist ein Konto, wenn Session oder Woche bei 98 % steht (ein Limit hinter
+seinem Reset zählt nicht); es zählt der frischere Wert aus Poller und letzter Antwort
+(`state\usage-live`, die Statuszeile schreibt ihn mit). Ist das Standardkonto fällig, setzt
+das Deck den Standard selbst auf ein Konto mit Luft (unter 80 % in 5 Stunden, unter 90 % in
+der Woche; dessen Woche zuerst endet, `deck_core::account_choice`), einmal je fälligem
+Konto: wer danach von Hand zurückstellt, bleibt dort. Hat kein Konto Luft, wechselt nichts.
+Voll (100 %) zeigt die Kachel, und das Panel bringt einen Hinweis mit dem Konto mit Luft.
 
 **Abgemeldet.** Verliert das Standardkonto seine Anmeldung (`.credentials.json` weg),
 zeigt das Panel denselben Hinweis („Privat ist nicht angemeldet.“, Knopf auf das freie
@@ -257,8 +264,8 @@ die Anmeldung und ziehen zum Standard, sobald er wieder angemeldet ist
 
 **Im Log** (Ids, Namen, Slots; nie E-Mail-Adressen): „Konten: main, a2 (Standard a2)“
 beim Start, „Konto a2 (Privat) angelegt: verknüpft: projects (Junction), …“, „Konto a2
-(Privat): angemeldet“, „Konto: Standard von main auf a2 (Privat) gesetzt“, „Konto: Limit
-von … erreicht, Standard von selbst auf … gesetzt“, „Agent B3: zieht von Arbeit (main)
+(Privat): angemeldet“, „Konto: Standard von main auf a2 (Privat) gesetzt“, „Konto: … (main)
+kurz vor dem Limit, Standard von selbst auf … gesetzt“, „Agent B3: zieht von Arbeit (main)
 auf Privat (a2) um, Session 1a2b3c4d wird fortgesetzt“ (hatte er gewartet, mit „, wartete
 184 s“), und je Slot und Grund einmal, wenn ein Umzug wartet oder scheitert: „Agent B3:
 Umzug auf Privat (a2) wartet, der Agent arbeitet noch“ (ebenso „vor dem Agenten steht eine
@@ -290,6 +297,49 @@ Fortsetzen ist gescheitert“. Dazu „Agent B3: Antwort endete mit einem API-Fe
   `CLAUDE_CONFIG_DIR` im Startskript sind der Windows-Weg; mit `agent_env` = `wsl` lehnen
   die Konto-Befehle mit einem Satz ab, die Ansicht trägt keine Konten, und Einträge in
   `accounts` bleiben unbeachtet liegen.
+
+## Arbeiter ohne Fenster (`deck-worker`)
+
+Ein Arbeiter ist ein eigener `claude -p` für einen Arbeitsstrang, unabhängig vom Chat, der
+ihn startet, und keine Kachel. Sein Konto wechselt er ohne Neustart: der Aufseher hängt
+die Junction `slots\<name>` auf einen anderen Kontoordner um (ab 90 % in 5 Stunden oder
+Woche, höchstens einmal in 10 Minuten, nur wenn ein Konto Luft hat).
+
+```
+deck-worker start rust-a --cwd C:\Repos\wt\4500-deck --prompt-file auftrag.md --model sonnet -- --permission-mode acceptEdits
+deck-worker wait rust-a --timeout 3600     # Ergebnistext; Exit 0 = fertig, 1 = gescheitert, 2 = gestoppt, 124 = Zeit um
+deck-worker list --json                    # alle Arbeiter, räumt verwaiste auf
+deck-worker status rust-a                  # eine Zeile: Zustand, Konto, Neustarts, Wechsel, letztes Ereignis
+deck-worker switch rust-a --to a2          # von Hand umhängen (ohne --to: bestes Konto)
+deck-worker send rust-a --prompt "Noch die Tests"   # weitere Nachricht, solange er läuft
+deck-worker stop rust-a                    # Aufseher und sein claude über PID + Startzeit
+```
+
+`start` kehrt sofort zurück. Der Aufseher läuft losgelöst (eigene Prozessgruppe, keine
+Konsole, nach Möglichkeit außerhalb des Job-Objekts); `taskkill /F /T` auf den Aufrufer
+trifft ihn nicht. Er startet claude mit `CLAUDE_CONFIG_DIR` = Slot, ohne `AGENT_SLOT`,
+Herkunftsmarke und geerbte Claude-Variablen. Endet claude ohne sauberes Ergebnis (Absturz,
+Limit, Fehler der API), setzt er mit `--resume <sitzung>` fort, höchstens dreimal in 10
+Minuten. Hat kein Konto Luft, steht er auf `waiting` und schläft bis zum nächsten Reset
+(höchstens 30 Minuten am Stück).
+
+Beobachten: `workers\<name>.json` und `workers\<name>.events.jsonl` (`docs/DATEIEN.md`).
+
+- **Hauptkonto als Ziel:** Zeigt der Slot auf `~/.claude`, liest Claude Code
+  `~/.claude/.claude.json` statt `~/.claude.json`. Das läuft (gemessen mit 2.1.353):
+  Anmeldung und claude.ai-Konnektoren sind da, Claude Code trägt `oauthAccount` dort
+  selbst ein. Es fehlen die MCP-Server aus `~/.claude.json` (`mcpServers`); ein Arbeiter,
+  der einen braucht, bekommt ihn mit `-- --mcp-config <datei>`. `~/.claude.json` bleibt
+  unberührt.
+- **`failed`, „Aufseher lebt nicht mehr“:** der Aufseher wurde beendet (Abmelden, Neustart
+  des Rechners). `list` beendet dann das claude des Arbeiters und nimmt den Slot weg; die
+  Sitzung lässt sich mit `claude --resume <session_id>` von Hand fortsetzen.
+- **`failed`, „Am Ort des Slots liegt ein echter Ordner“:** dort ist keine Junction, der
+  Aufseher fasst ihn nicht an. Prüfen, dass es kein Kontoordner ist, dann von Hand weg.
+- **Steht lange auf `waiting`:** alle Konten über 80 % (5 Stunden) bzw. 90 % (Woche);
+  `wait_until` nennt das Aufwachen.
+- Nach jedem Update von Claude Code einmal einen Wechsel probieren (`switch`): dass `-p`
+  beim Kontotausch nicht nachfragt, ist gemessenes Verhalten, kein Vertrag.
 
 ## Diagnose
 

@@ -27,7 +27,7 @@ fn usage(session: i64) -> UsageSnapshot {
 
 /// Hauptkonto angemeldet (40 %), Privat (a2) nicht mehr, Arbeit (a3) angemeldet (10 %).
 fn info() -> HashMap<String, AccountInfo> {
-    let signed_in = |session| AccountInfo { signed_in: true, mail: None, usage: Some(usage(session)) };
+    let signed_in = |session| AccountInfo { signed_in: true, mail: None, usage: Some(usage(session)), live: None };
     HashMap::from([(MAIN.to_string(), signed_in(40)), ("a2".to_string(), AccountInfo::default()), ("a3".to_string(), signed_in(10))])
 }
 

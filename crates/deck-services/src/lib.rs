@@ -58,6 +58,7 @@ pub mod usage;
 pub mod user_system;
 pub mod worktree_cleanup;
 pub mod updater;
+pub mod worker;
 pub mod wsl_cli;
 pub mod wt_fragment;
 pub mod wt_sharp;

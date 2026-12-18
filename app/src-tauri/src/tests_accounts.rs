@@ -542,15 +542,17 @@ fn the_bar_shows_the_default_accounts_usage() {
 #[test]
 fn the_deck_switches_the_default_by_itself_once() {
     let mut r = three_accounts();
-    r.deck.services.test_usage.insert(MAIN.into(), full(100));
+    r.deck.services.test_usage.insert(MAIN.into(), full(98));
     r.deck.services.test_usage.insert("a2".into(), full(40));
+    r.deck.services.test_usage.insert("a3".into(), full(85));
 
     let v = r.deck.tick(T0);
-    assert_eq!(r.deck.store.settings["default_account"], "a2", "auf das freie Konto mit der kleinsten Auslastung");
+    assert_eq!(r.deck.store.settings["default_account"], "a2", "kurz vor voll, auf das Konto mit Luft (a3 hat zu wenig)");
     assert_eq!(v.account_notice, None, "der neue Standard hat Luft");
     assert!(v.accounts[1].is_default);
 
     // Von Hand zurück auf das volle Konto: das Deck wechselt nicht noch einmal.
+    r.deck.services.test_usage.insert(MAIN.into(), full(100));
     r.deck.set_default_account(MAIN).unwrap();
     let v = r.deck.tick(T0 + 1.0);
     assert!(!r.deck.store.settings.contains_key("default_account"));

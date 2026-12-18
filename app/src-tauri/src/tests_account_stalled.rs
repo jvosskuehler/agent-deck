@@ -82,6 +82,7 @@ fn a_subagent_does_not_hold_a_chat_on_a_full_account() {
     answered(&r, "B4", "end_turn");
     r.deck.services.test_usage.insert(MAIN.into(), full(100));
     r.deck.services.test_usage.insert("a2".into(), full(40));
+    r.deck.services.test_usage.insert("a3".into(), full(85));
     r.deck.tick(T0);
     assert!(killed(&r).is_empty(), "eine eben gestellte Frage stünde noch nicht im Transcript");
     r.deck.tick(T0 + SETTLE_S + 0.1);

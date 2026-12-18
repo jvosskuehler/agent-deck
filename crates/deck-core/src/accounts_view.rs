@@ -1,13 +1,14 @@
 //! Die Konten fertig für die Oberfläche: Pille und Statustext der Kachel, Kontenliste,
-//! Hinweis bei erreichtem Limit, Einträge des Kachelmenüs. Regeln in `account_rules.rs`
-//! und `account_limit.rs`, Typen in `view_accounts.rs`.
+//! Hinweis bei erreichtem Limit, Einträge des Kachelmenüs. Regeln in `account_rules.rs`,
+//! `account_choice.rs` und `account_limit.rs`, Typen in `view_accounts.rs`.
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::account_limit::{Candidate, Load, suggestion};
+use crate::account_choice::{Choice, Standing, target};
 use crate::account_rules::{AgentAccount, agent_account, turn_over};
 use crate::accounts::{Account, MAIN, SlotAccount, index_of, resolve};
 use crate::claude::usage::{UsageSnapshot, usage_view};
+use crate::claude::usage_live::Live;
 use crate::i18n::Lang;
 use crate::view::Status;
 use crate::view_accounts::{AccountNotice, AccountView, TileAccount};
@@ -20,6 +21,8 @@ pub struct AccountInfo {
     pub mail: Option<String>,
     /// Stand des Usage-Pollers dieses Kontos.
     pub usage: Option<UsageSnapshot>,
+    /// Auslastung aus der letzten Antwort (`state\usage-live`); der frischere Stand zählt.
+    pub live: Option<Live>,
 }
 
 /// Alles, woraus die Konten-Ansicht entsteht.
@@ -44,22 +47,26 @@ impl AccountsInput<'_> {
         resolve(self.accounts, id).label.clone()
     }
 
-    fn load(&self, id: &str, now: f64) -> Load {
-        self.info.get(id).and_then(|i| i.usage.as_ref()).map(|s| Load::of(s, now)).unwrap_or_default()
+    /// Stand eines Kontos aus Poller und letzter Antwort.
+    pub fn standing(&self, id: &str, now: f64) -> Standing {
+        let info = self.info.get(id);
+        Standing::of(info.and_then(|i| i.usage.as_ref()), info.and_then(|i| i.live.as_ref()), now)
     }
 
     fn signed_in(&self, id: &str) -> bool {
         self.info.get(id).is_some_and(|i| i.signed_in)
     }
 
-    /// Ist das Limit dieses Kontos erreicht?
+    /// Ist das Limit dieses Kontos erreicht (100 %)? Nur für die Anzeige und das Lagebild;
+    /// gewechselt wird schon vorher ([`AccountsInput::due_ids`]).
     pub fn full(&self, id: &str, now: f64) -> bool {
-        self.load(id, now).full()
+        let s = self.standing(id, now);
+        s.session.is_some_and(|p| p >= 100) || s.week.is_some_and(|p| p >= 100)
     }
 
-    /// Die Ids aller vollen Konten.
-    pub fn full_ids(&self, now: f64) -> Vec<&str> {
-        self.accounts.iter().map(|a| a.id.as_str()).filter(|id| self.full(id, now)).collect()
+    /// Die Ids aller Konten, die verlassen werden sollen (`Standing::due`).
+    pub fn due_ids(&self, now: f64) -> Vec<&str> {
+        self.accounts.iter().map(|a| a.id.as_str()).filter(|id| self.standing(id, now).due()).collect()
     }
 
     /// Unter welchem Konto das Deck selbst `claude` aufruft (Lagebild): das Standardkonto,
@@ -80,14 +87,14 @@ impl AccountsInput<'_> {
         if self.default == MAIN || self.signed_in(self.default) { self.default } else { MAIN }
     }
 
-    /// Wohin sich ein Wechsel vom Standardkonto lohnt (`account_limit::suggestion`).
-    pub fn suggestion(&self, now: f64) -> Option<&str> {
-        let cands: Vec<Candidate> = self
+    /// Wohin der Standard wechselt, wenn er verlassen wird (`account_choice::target`).
+    pub fn target(&self, now: f64) -> Option<&str> {
+        let choices: Vec<Choice> = self
             .accounts
             .iter()
-            .map(|a| Candidate { id: &a.id, signed_in: self.signed_in(&a.id), load: self.load(&a.id, now) })
+            .map(|a| Choice { id: &a.id, signed_in: self.signed_in(&a.id), standing: self.standing(&a.id, now) })
             .collect();
-        suggestion(&cands, self.default)
+        target(&choices, Some(self.default))
     }
 
     /// Pille der Kachel und, wenn der Agent umzieht, der Statustext dazu („wechselt zu
@@ -151,7 +158,7 @@ impl AccountsInput<'_> {
             return None;
         }
         let name = self.label(self.default);
-        let target = self.suggestion(now);
+        let target = self.target(now);
         let text = match (signed_out, target.is_some(), lang.is_english()) {
             (true, true, false) => format!("{name} ist nicht angemeldet."),
             (true, true, true) => format!("{name} is not signed in."),

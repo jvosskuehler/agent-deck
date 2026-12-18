@@ -9,7 +9,7 @@
 # Wann die erste Zeichnung stand, steht in C:\probe\ready\<slot>.txt (UTC-Ticks).
 #
 # Für die Konten-Abläufe (accounts.ps1): jeder Aufruf steht mit Argumenten,
-# CLAUDE_CONFIG_DIR und AGENT_DECK_ACCOUNT in C:\probe\launch\<slot>.jsonl; den Zustand
+# CLAUDE_CONFIG_DIR, AGENT_DECK_ACCOUNT und AGENT_DECK_ACCOUNT_ID in C:\probe\launch\<slot>.jsonl; den Zustand
 # gibt C:\probe\status\<slot>.txt vor (idle, done, thinking, waiting), solange es sie gibt;
 # die Session kommt aus `--resume <id>`, sonst ist sie neu. `claude auth login` wartet,
 # bis im Konto-Ordner eine .credentials.json liegt (die legt der Ablauf hin).
@@ -22,7 +22,7 @@
 # sieht, dass in der Shell etwas läuft; C:\probe\bg\<slot>.txt startet ein zweites
 # (Hintergrundbefehl des Agenten).
 function Write-Launch([string]$name) {
-    $rec = [ordered]@{ utc = [DateTime]::UtcNow.ToString('o'); pid = $PID; args = @($script:args); config_dir = $env:CLAUDE_CONFIG_DIR; account = $env:AGENT_DECK_ACCOUNT }
+    $rec = [ordered]@{ utc = [DateTime]::UtcNow.ToString('o'); pid = $PID; args = @($script:args); config_dir = $env:CLAUDE_CONFIG_DIR; account = $env:AGENT_DECK_ACCOUNT; account_id = $env:AGENT_DECK_ACCOUNT_ID }
     New-Item -ItemType Directory -Force C:\probe\launch | Out-Null
     Add-Content "C:\probe\launch\$name.jsonl" ($rec | ConvertTo-Json -Compress)
 }

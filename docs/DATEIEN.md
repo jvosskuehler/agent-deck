@@ -102,7 +102,7 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 | `wsl_distro` | Text | Installer | – | Distro der Agenten; ohne sie gilt `windows` |
 | `wsl_home`, `wsl_mount_root` | Text | Installer | – | `$HOME` und Einhängepunkt der Laufwerke (`/mnt/`) in der Distro; fehlen sie, fragt das Deck beim Start die Distro (`agent_env.rs`) und trägt sie ein |
 | `accounts` | Liste | fehlt | – | Weitere Claude-Konten, je `{id, label, dir}` (unten, „Konten“). Das Hauptkonto steht nicht darin; ein Eintrag mit der Id `main` trägt nur dessen Namen |
-| `default_account` | Text | fehlt = `main` | – | Konto neuer Agenten und Ziel aller nicht festgelegten. Unbekannte Id = `main`. Ist es voll, setzt das Deck selbst ein freies |
+| `default_account` | Text | fehlt = `main` | – | Konto neuer Agenten und Ziel aller nicht festgelegten. Unbekannte Id = `main`. Ist es kurz vor voll (98 %), setzt das Deck selbst eines mit Luft (`deck_core::account_choice`) |
 | `pinned_folders` | Liste von Pfaden | fehlt | – | Angeheftete Ordner im Menü der ＋-Karte (`deck_core::start_folders`), als Windows-Pfade wie in `wt_hosts.json` (in WSL `\\wsl.localhost\…`); die letzte Nadel nimmt den Schlüssel mit |
 
 Dazu wie bisher ohne Version: `dock_edge`, `dock_along`, `panel_pos`, `panel_zoom`, die
@@ -279,7 +279,8 @@ Fenster schon gestartet, wartet es erst auf dessen Shell (sonst stünde die Sess
 doppelt offen). Wird ein Agent mitten im Umzug geschlossen, startet kein neues Fenster
 mehr, und eine schon gestartete Shell wird beendet, sobald sie sich meldet.
 
-Das Startskript bekommt das Konto in der Spec (`deck_core::wt_spec`): `config_dir` (nur
+Das Startskript bekommt das Konto in der Spec (`deck_core::wt_spec`): `account_id` (wird
+`AGENT_DECK_ACCOUNT_ID`; fehlt sie, meinen die Hooks `main`), `config_dir` (nur
 für ein weiteres Konto, wird `CLAUDE_CONFIG_DIR`) und `account` (der Name, wird
 `AGENT_DECK_ACCOUNT`, nur wenn es mehr als ein Konto gibt). `deck-statusline` hängt den
 Namen an die zweite Zeile (`…  ·  Privat`). Das Rezept der Reserve (`wt_reserve.json`,
@@ -290,6 +291,46 @@ Mutex `claude_usage_poller_v1`, geteilt mit dem Tray-Poller, Token von Claude De
 beigemischt). Jedes weitere angemeldete Konto hat `…\claude-usage\accounts\<id>\usage.json`
 (samt eigenem `poller.log`) und den Mutex `claude_usage_poller_v1_<id>`, Tokens nur aus
 seinem Ordner (`deck_services::usage::per_account`). Format und Backoff sind dieselben.
+
+`state\usage-live\<konto-id>.json` (`deck_core::claude::usage_live`, atomar): die
+Auslastung aus der letzten Antwort, `{"ts": <unix>, "session": {"percent", "resets_at"},
+"week": {…}}` (`resets_at` in Unix-Sekunden). `deck-statusline` schreibt sie aus
+`rate_limits` unter `AGENT_DECK_ACCOUNT_ID`, aber nur, wenn die Sitzung seit dem letzten
+Lauf eine Antwort bekam (Tokens oder Kosten in `<slot>.live.json` haben sich geändert): eine
+ruhende Sitzung meldet alle 15 s ihre alten Zahlen und überschriebe sonst die einer
+arbeitenden. Ein älterer Stand überschreibt nie einen neueren. Für Wechsel und Anzeige zählt
+je Konto der frischere Stand aus Poller und dieser Datei (`account_choice::Standing`,
+`usage_live::freshen`): ab 98 % ist ein Konto
+fällig, Ziel ist eines mit Luft (unter 80 % in 5 Stunden, unter 90 % in der Woche), dessen
+Woche zuerst endet. Ohne Konto mit Luft wechselt nichts.
+
+Umzug eines Agenten mit Fenster (`account_moves.rs`): er wartet auf das Ende der Antwort,
+auf einem fälligen Konto aber nicht auf Unteragenten und auf die Hauptantwort höchstens
+60 s (`DUE_REPLY_WAIT_S`); dann zieht er um und bekommt einen Anstoß. Legt das Deck eine
+Kopie der Session an (`deck_services::session_copy`), kopiert es den Begleitordner
+`<projektordner>\<alte-id>\` (`subagents\`, `tool-results\`) unverändert nach
+`<projektordner>\<neue-id>\`, ohne Verknüpfungen zu folgen: nur so lassen sich
+unterbrochene Unteragenten danach per SendMessage fortsetzen.
+
+## Arbeiter ohne Fenster: `slots\`, `workers\`
+
+`deck-worker` (`deck_core::worker`, `deck_services::worker`) legt unter
+`%LOCALAPPDATA%\claude-agent-deck` ab, oder unter dem Ordner aus `AGENT_DECK_WORKER_HOME`
+(Tests, Probeläufe):
+
+| Datei | Inhalt |
+|---|---|
+| `slots\<name>` | Junction auf den Kontoordner (`~/.claude` oder `accounts\<id>`); claude läuft mit `CLAUDE_CONFIG_DIR` = dieser Pfad. Liegt bewusst nicht unter `accounts\`. Weggenommen nur mit `remove_dir` auf die Junction selbst, nie rekursiv, und nur wenn `junction::entry` sie als Verknüpfung zeigt. |
+| `workers\<name>.json` | Zustand, atomar, nur der Aufseher schreibt (verwaist: `list`/`wait`, gestoppt: `stop`). Felder: `name`, `phase` (`starting`, `running`, `waiting`, `done`, `failed`, `stopped`), `supervisor`/`claude` (`{pid, started}` mit Startzeit als FILETIME), `session_id`, `account` (aktuelles Junction-Ziel), `slot`, `cwd`, `model`, `started_at`, `updated_at`, `ended_at`, `restarts`, `switches`, `last_switch_at`, `last_event`, `last_event_at`, `wait_until`, `result_file`, `error` (kurzer Grund, nie Verlaufstext), `exit_code`. Zeiten in Unix-Sekunden. |
+| `workers\<name>.result.md` | Text des letzten `result`. |
+| `workers\<name>.events.jsonl` | Ereignisprotokoll: je Zeile `t`, `type` und nur Zahlen oder Ids (`five_hour`, `five_hour_reset`, `week`, `week_reset`, `running`, `pid`, `from`/`to` beim Wechsel). Nie Prompt- oder Antworttext. Über 2 MB fängt es neu an. |
+| `workers\<name>.spec.json` | Auftrag samt Argumenten für den Aufseher; weg, sobald der Arbeiter endet. |
+| `workers\<name>.inbox\*.json`, `workers\<name>.switch` | Aufträge von `send` und `switch`; der Aufseher nimmt sie binnen einer Sekunde und löscht sie. |
+
+Jede `rate_limit_event` schreibt der Aufseher nach `state\usage-live\<konto>.json` für
+das Konto, auf das die Junction gerade zeigt (immer unter dem echten App-Ordner). Bis
+5 Minuten nach einem Wechsel lässt er Ereignisse aus, die noch die Resets des verlassenen
+Kontos tragen: die Anfrage lief dort (`worker::rules::from_left_account`).
 
 ## Chat-Titel: `summaries\<session>.json`, `areas.json`
 
@@ -342,7 +383,8 @@ in die Windows-Programme reicht:
 | `AGENT_DECK_CLAUDE_DIR` | setzt `wt_agent.sh` mit `/p` (WSL übersetzt ihn in `\\wsl.localhost\…`): Claudes Ordner in der Distro, für die Sprache der Statuszeile |
 
 Nur unter Windows (`wt_agent.ps1`): `AGENT_DECK_ACCOUNT`, der Name des Kontos für die
-Statuszeile (oben, „Konten“). In WSL gibt es nur das Hauptkonto.
+Statuszeile, und `AGENT_DECK_ACCOUNT_ID`, unter der sie die Auslastung mitschreibt (oben,
+„Konten“). In WSL gibt es nur das Hauptkonto.
 
 Der worktree-Marker `<slot>.worktree` enthält bei WSL-Agenten einen Linux-Pfad; das Deck
 rechnet ihn beim Lesen um (`Deck::read_files`). Der Ticket-Prompt nennt

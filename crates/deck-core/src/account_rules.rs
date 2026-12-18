@@ -6,8 +6,9 @@
 //!   auf und setzt die Session fort. Das geht nur, wenn er gerade nichts tut. Mitten in
 //!   einer Antwort oder vor einer Rückfrage beendet, ginge Arbeit verloren; bis dahin
 //!   steht auf der Kachel, wohin er nach der Antwort geht.
-//! * Arbeitet nur noch ein Unteragent und ist das Konto voll, wartet der Umzug nicht: der
-//!   Chat selbst käme dort nicht mehr weiter ([`after_helpers_prompt`]).
+//! * Ist das laufende Konto fällig (`account_choice::Standing::due`), wartet der Umzug nicht
+//!   auf Unteragenten ([`after_helpers_prompt`]) und auf die Hauptantwort höchstens
+//!   `account_settle::DUE_REPLY_WAIT_S` ([`after_cut_prompt`]): dort scheitern bald die Anfragen.
 //! * Ändert sich das Ziel zurück, bevor der Umzug lief, passiert nichts: gerechnet wird in
 //!   jedem Takt neu, gemerkt wird kein Auftrag.
 
@@ -107,20 +108,54 @@ fn keep(e: SlotAccount) -> Option<SlotAccount> {
     (e.pinned || e.account != crate::accounts::MAIN).then_some(e)
 }
 
+// Ein abgebrochener Unteragent lässt sich nach `--resume` per SendMessage mit seinem Verlauf
+// weiterführen (Claude Code 2.1.352); ein neu gestarteter finge von vorn an.
+macro_rules! resume_helpers_de {
+    () => {
+        "Setze jeden unterbrochenen Unteragenten per SendMessage an seine Agent-Id fort, er behält seinen Verlauf. Starte für dieselbe Arbeit keinen neuen. Hintergrundbefehle sind beendet und müssen bei Bedarf neu gestartet werden."
+    };
+}
+macro_rules! resume_helpers_en {
+    () => {
+        "Continue each interrupted subagent with SendMessage to its agent ID, it keeps its history. Do not start a new one for the same work. Background commands have ended and must be restarted if needed."
+    };
+}
+
 /// Anstoß für einen Agenten, dessen Antwort am Limit endete und der nun unter einem anderen
 /// Konto fortgesetzt wird: ohne ihn stünde er dort still, bis jemand „weiter“ schreibt.
 pub fn after_limit_prompt(lang: Lang) -> &'static str {
     lang.l(
-        "Dein Konto war am Limit, das Agent Deck hat die Session unter einem anderen Konto fortgesetzt. Mach dort weiter, wo du aufgehört hast.",
-        "Your account hit its limit, Agent Deck resumed the session under another account. Carry on where you left off.",
+        concat!(
+            "Dein Konto war am Limit, das Agent Deck hat die Sitzung unter einem anderen Konto fortgesetzt. Mach dort weiter, wo du aufgehört hast. Unteragenten, die am Limit mit Fehler endeten, gelten als unterbrochen. ",
+            resume_helpers_de!()
+        ),
+        concat!(
+            "Your account hit its limit, Agent Deck resumed the session under another account. Carry on where you left off. Subagents that ended with an error at the limit count as interrupted. ",
+            resume_helpers_en!()
+        ),
     )
 }
 
-/// Anstoß für einen Agenten, dessen Unteragenten der Umzug beendet hat: auf ihre Meldung
-/// wartete er sonst vergeblich.
+/// Anstoß für einen Agenten, dessen Unteragenten der Umzug unterbrochen hat: auf ihre
+/// Meldung wartete er sonst vergeblich.
 pub fn after_helpers_prompt(lang: Lang) -> &'static str {
     lang.l(
-        "Das Agent Deck hat die Session unter einem anderen Konto fortgesetzt. Deine laufenden Unteragenten wurden dabei beendet und melden sich nicht mehr. Prüfe, wie weit sie gekommen sind, und mach dort weiter.",
-        "Agent Deck resumed the session under another account. Your running subagents were ended and will not report back. Check how far they got and carry on from there.",
+        concat!("Das Agent Deck hat die Sitzung unter einem anderen Konto fortgesetzt. Laufende Unteragenten wurden dabei unterbrochen. ", resume_helpers_de!()),
+        concat!("Agent Deck resumed the session under another account. Running subagents were interrupted. ", resume_helpers_en!()),
+    )
+}
+
+/// Anstoß für einen Agenten, dessen Antwort der Umzug unterbrochen hat (fälliges Konto, die
+/// Antwort lief länger als `account_settle::DUE_REPLY_WAIT_S`).
+pub fn after_cut_prompt(lang: Lang) -> &'static str {
+    lang.l(
+        concat!(
+            "Das Agent Deck hat die Sitzung unter einem anderen Konto fortgesetzt, deine laufende Antwort wurde dabei unterbrochen. Mach dort weiter, wo du aufgehört hast. ",
+            resume_helpers_de!()
+        ),
+        concat!(
+            "Agent Deck resumed the session under another account, your running reply was interrupted. Carry on where you left off. ",
+            resume_helpers_en!()
+        ),
     )
 }

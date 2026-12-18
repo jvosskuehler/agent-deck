@@ -1,9 +1,11 @@
-//! Junctions (Verzeichnis-Verknüpfungen) anlegen und Verknüpfungen erkennen.
+//! Junctions (Verzeichnis-Verknüpfungen) anlegen, lesen, umhängen und Verknüpfungen erkennen.
 //!
 //! Ein weiteres Claude-Konto ist ein Ordner, dessen Unterordner auf die des Hauptkontos
 //! zeigen (`deck_services::account_dirs`). Eine Junction braucht dafür, anders als ein
 //! symbolischer Link, weder Administratorrechte noch den Entwicklermodus. Rusts
 //! Standardbibliothek kann sie nicht anlegen, darum hier über `FSCTL_SET_REPARSE_POINT`.
+//! Ein Arbeiter ohne Fenster (`deck-worker`) wechselt das Konto, indem er seine
+//! Slot-Junction auf einen anderen Kontoordner umhängt ([`retarget`]).
 //!
 //! Reine Dateiarbeit in dem Ordner, den der Aufrufer nennt: kein Fenster, kein Prozess,
 //! darum ohne das Schutzgitter aus [`crate::guard`].
@@ -13,7 +15,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 
-use windows::Win32::Foundation::{CloseHandle, GENERIC_WRITE};
+use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
@@ -23,6 +25,7 @@ use windows::core::PCWSTR;
 use crate::types::{Error, Result};
 
 const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
+const FSCTL_GET_REPARSE_POINT: u32 = 0x0009_00A8;
 const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
@@ -104,21 +107,77 @@ pub fn create(link: &Path, target: &Path) -> Result<()> {
     set
 }
 
-fn set_reparse(link: &Path, buf: &[u8]) -> Result<()> {
+/// Wohin die Junction `link` zeigt; `None`, wenn dort keine Junction liegt.
+pub fn target(link: &Path) -> Option<std::path::PathBuf> {
+    if entry(link) != Entry::DirLink {
+        return None;
+    }
+    let mut buf = vec![0u8; MAX_REPARSE];
+    let mut got = 0u32;
+    let handle = open_link(link, GENERIC_READ.0).ok()?;
+    // SAFETY: Handle offen, Puffer lebt über den Aufruf und ist so groß wie angegeben.
+    let read = unsafe {
+        let done = DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, None, 0, Some(buf.as_mut_ptr().cast()), buf.len() as u32, Some(&mut got), None);
+        let _ = CloseHandle(handle);
+        done
+    };
+    read.ok()?;
+    parse_mount_point(&buf[..got as usize])
+}
+
+fn parse_mount_point(buf: &[u8]) -> Option<std::path::PathBuf> {
+    let u16_at = |i: usize| buf.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let tag = u32::from_le_bytes(buf.get(0..4)?.try_into().ok()?);
+    if tag != IO_REPARSE_TAG_MOUNT_POINT {
+        return None;
+    }
+    let text = |offset: usize, len: usize| {
+        let start = HEADER + PATH_FIELDS + offset;
+        let units: Vec<u16> = buf.get(start..start + len)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        Some(String::from_utf16_lossy(&units))
+    };
+    let print = text(u16_at(HEADER + 4)?, u16_at(HEADER + 6)?).filter(|p| !p.is_empty());
+    let shown = match print {
+        Some(p) => p,
+        None => text(u16_at(HEADER)?, u16_at(HEADER + 2)?)?.trim_start_matches(r"\??\").to_string(),
+    };
+    Some(std::path::PathBuf::from(shown))
+}
+
+/// Die vorhandene Junction `link` auf den Ordner `new_target` umhängen. Der Reparse Point
+/// wird an Ort und Stelle überschrieben: die Junction fehlt dabei keinen Augenblick, ein
+/// laufender Prozess sieht vorher das alte und danach das neue Ziel.
+pub fn retarget(link: &Path, new_target: &Path) -> Result<()> {
+    if entry(link) != Entry::DirLink || target(link).is_none() {
+        return Err(Error::Rejected(format!("keine Junction: {}", link.display())));
+    }
+    if !new_target.is_dir() {
+        return Err(Error::Rejected(format!("Ziel ist kein Ordner: {}", new_target.display())));
+    }
+    set_reparse(link, &reparse_buffer(new_target)?)
+}
+
+fn open_link(link: &Path, access: u32) -> Result<HANDLE> {
     let name: Vec<u16> = link.as_os_str().encode_wide().chain(Some(0)).collect();
-    // SAFETY: `name` ist nullterminiert und lebt über den Aufruf; das Handle wird in jedem
-    // Fall hier wieder geschlossen; `buf` wird nur gelesen.
+    // SAFETY: `name` ist nullterminiert und lebt über den Aufruf.
     unsafe {
-        let handle = CreateFileW(
+        CreateFileW(
             PCWSTR(name.as_ptr()),
-            GENERIC_WRITE.0,
+            access,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             None,
             OPEN_EXISTING,
             FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
             None,
         )
-        .map_err(|e| Error::win("CreateFileW", e))?;
+        .map_err(|e| Error::win("CreateFileW", e))
+    }
+}
+
+fn set_reparse(link: &Path, buf: &[u8]) -> Result<()> {
+    let handle = open_link(link, GENERIC_WRITE.0)?;
+    // SAFETY: Handle offen und wird hier geschlossen; `buf` wird nur gelesen.
+    unsafe {
         let done = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, Some(buf.as_ptr().cast()), buf.len() as u32, None, 0, None, None);
         let _ = CloseHandle(handle);
         done.map_err(|e| Error::win("FSCTL_SET_REPARSE_POINT", e))
@@ -161,5 +220,40 @@ mod tests {
         assert_eq!(entry(&tmp.path().join("fehlt")), Entry::Missing);
         fs::write(tmp.path().join("datei"), "x").unwrap();
         assert_eq!(entry(&tmp.path().join("datei")), Entry::File);
+    }
+
+    #[test]
+    fn a_retargeted_junction_shows_the_new_folder_and_both_folders_stay_intact() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (one, two) = (tmp.path().join("eins ä"), tmp.path().join("zwei"));
+        fs::create_dir_all(&one).unwrap();
+        fs::create_dir_all(&two).unwrap();
+        fs::write(one.join("a.txt"), "1").unwrap();
+        fs::write(two.join("b.txt"), "2").unwrap();
+        let link = tmp.path().join("slot");
+        create(&link, &one).unwrap();
+        assert_eq!(target(&link).as_deref(), Some(one.as_path()));
+
+        retarget(&link, &two).unwrap();
+        assert_eq!(target(&link).as_deref(), Some(two.as_path()));
+        assert_eq!(fs::read_to_string(link.join("b.txt")).unwrap(), "2");
+        assert!(!link.join("a.txt").exists());
+
+        fs::remove_dir(&link).unwrap();
+        assert!(one.join("a.txt").is_file() && two.join("b.txt").is_file());
+    }
+
+    #[test]
+    fn only_a_junction_onto_an_existing_folder_can_be_retargeted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plain = tmp.path().join("ordner");
+        fs::create_dir(&plain).unwrap();
+        assert_eq!(target(&plain), None);
+        assert!(retarget(&plain, tmp.path()).is_err(), "ein echter Ordner wird nie umgehängt");
+        assert_eq!(target(&tmp.path().join("fehlt")), None);
+        let link = tmp.path().join("slot");
+        create(&link, &plain).unwrap();
+        assert!(retarget(&link, &tmp.path().join("fehlt")).is_err());
+        assert_eq!(target(&link).as_deref(), Some(plain.as_path()), "nach dem Fehlschlag gilt das alte Ziel");
     }
 }

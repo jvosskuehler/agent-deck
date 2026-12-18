@@ -19,6 +19,7 @@ fn env_in(dir: &Path, slot: Option<&str>) -> HookEnv {
         now: 1000.0,
         wsl: None,
         account: None,
+        account_id: None,
     }
 }
 

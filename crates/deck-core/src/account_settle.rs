@@ -10,6 +10,9 @@ use std::collections::HashMap;
 
 /// So lange (s) muss das Ziel gleich bleiben.
 pub const SETTLE_S: f64 = 2.0;
+/// So lange (s) wartet ein Umzug von einem fälligen Konto höchstens auf das Ende der
+/// laufenden Antwort; danach scheitern dort bald die Anfragen, die Antwort wird unterbrochen.
+pub const DUE_REPLY_WAIT_S: f64 = 60.0;
 
 #[derive(Debug, Default)]
 pub struct TargetSettle {
@@ -20,8 +23,13 @@ pub struct TargetSettle {
 impl TargetSettle {
     /// Ist `target` für `slot` lang genug das Ziel? Ein neues Ziel beginnt die Frist von vorn.
     pub fn settled(&mut self, slot: &str, target: &str, now: f64) -> bool {
+        self.held_for(slot, target, now, SETTLE_S)
+    }
+
+    /// Wie [`TargetSettle::settled`], mit eigener Frist `secs`.
+    pub fn held_for(&mut self, slot: &str, target: &str, now: f64, secs: f64) -> bool {
         match self.seen.get(slot) {
-            Some((t, since)) if t == target => now - since >= SETTLE_S,
+            Some((t, since)) if t == target => now - since >= secs,
             _ => {
                 self.seen.insert(slot.to_string(), (target.to_string(), now));
                 false
@@ -60,6 +68,14 @@ mod tests {
         assert!(!s.settled("B1", "a2", 12.0));
         assert!(!s.settled("B1", "a2", 13.0));
         assert!(s.settled("B1", "a2", 12.0 + SETTLE_S));
+    }
+
+    #[test]
+    fn a_reply_on_a_due_account_is_waited_for_at_most_a_minute() {
+        let mut s = TargetSettle::default();
+        assert!(!s.held_for("B1", "a2", 10.0, DUE_REPLY_WAIT_S));
+        assert!(!s.held_for("B1", "a2", 10.0 + DUE_REPLY_WAIT_S - 1.0, DUE_REPLY_WAIT_S));
+        assert!(s.held_for("B1", "a2", 10.0 + DUE_REPLY_WAIT_S, DUE_REPLY_WAIT_S));
     }
 
     #[test]

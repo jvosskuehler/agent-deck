@@ -30,7 +30,7 @@ $Release = Join-Path $Repo 'target\release'
 $LinuxTarget = 'x86_64-unknown-linux-musl'
 $LinuxRelease = Join-Path $Repo "target\$LinuxTarget\release"
 $LinuxHooks = @('deck-report', 'deck-statusline')
-$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe')
+$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe', 'deck-worker.exe')
 
 function Fail($text) { Write-Host "FEHLER: $text" -ForegroundColor Red; exit 1 }
 

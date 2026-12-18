@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use deck_core::account_limit::{AutoMemo, Candidate, Load, suggestion};
+use deck_core::account_limit::AutoMemo;
+use deck_core::claude::usage_live::{Live, Window};
 use deck_core::account_rules::{after_move, agent_account, fresh, resumable_session, turn_over, with_pin, without_pin_to};
 use deck_core::accounts::{self, Account, MAIN, SlotAccount};
 use deck_core::accounts_view::{AccountInfo, AccountsInput};
@@ -197,27 +198,35 @@ fn the_slot_entry_disappears_when_it_says_nothing_beyond_the_default() {
     assert_eq!(serde_json::from_value::<SlotAccount>(json!({"account": "a2"})).unwrap(), entry("a2", false, None));
 }
 
-#[test]
-fn an_account_is_full_at_one_hundred_percent_and_a_limit_behind_its_reset_is_no_number() {
-    assert!(Load::of(&snap(Some(100), Some(40), None), NOW).full());
-    assert!(Load::of(&snap(Some(12), Some(103), None), NOW).full());
-    assert!(!Load::of(&snap(Some(99), Some(99), None), NOW).full());
-    assert!(!Load::of(&snap(None, None, None), NOW).full(), "unbekannt ist nicht voll");
-    let expired = Load::of(&snap(Some(100), Some(40), Some("2020-01-01T00:00:00Z")), NOW);
-    assert_eq!(expired, Load { session: None, week: Some(40) });
-    assert!(!expired.full(), "hinter dem Reset zählt die alte Zahl nicht");
+fn live(session: i64) -> Live {
+    Live { ts: NOW - 5.0, session: Some(Window { percent: session, resets_at: None }), week: None }
 }
 
 #[test]
-fn the_suggestion_is_the_signed_in_account_with_the_lowest_worse_value() {
-    let c = |id: &'static str, signed_in: bool, s: Option<i64>, w: Option<i64>| Candidate { id, signed_in, load: Load { session: s, week: w } };
-    let cands = [c("main", true, Some(100), Some(60)), c("a2", true, Some(10), Some(80)), c("a3", true, Some(50), Some(55)), c("a4", false, Some(0), Some(0))];
-    assert_eq!(suggestion(&cands, "main"), Some("a3"), "55 schlägt 80, nicht angemeldet zählt nicht");
-    let all_full = [c("main", true, Some(100), None), c("a2", true, Some(5), Some(100))];
-    assert_eq!(suggestion(&all_full, "main"), None);
-    let unknown = [c("main", true, Some(100), None), c("a2", true, None, None), c("a3", true, Some(90), None)];
-    assert_eq!(suggestion(&unknown, "main"), Some("a3"), "ein Konto ohne Zahl kommt zuletzt");
-    assert_eq!(suggestion(&unknown[..2], "main"), Some("a2"), "aber es ist besser als keines");
+fn an_account_is_due_shortly_before_full_and_shows_full_only_at_one_hundred() {
+    let mut v = View::new("a2");
+    v.info.get_mut("a2").unwrap().usage = Some(snap(Some(98), Some(30), None));
+    assert_eq!(v.input().due_ids(NOW), ["main", "a2"]);
+    assert!(!v.input().full("a2", NOW), "98 % ist fällig, aber noch nicht voll");
+    v.info.get_mut("a2").unwrap().usage = Some(snap(Some(98), Some(30), Some("2020-01-01T00:00:00Z")));
+    assert_eq!(v.input().due_ids(NOW), ["main"], "hinter dem Reset zählt die alte Zahl nicht");
+}
+
+#[test]
+fn the_figure_from_the_last_answer_beats_an_older_poll() {
+    let mut v = View::new("a2");
+    v.info.get_mut("a2").unwrap().live = Some(live(99));
+    assert!(v.input().due_ids(NOW).contains(&"a2"), "der Poller sagt 12 %, die letzte Antwort 99 %");
+    v.info.get_mut(MAIN).unwrap().live = Some(live(40));
+    assert!(!v.input().due_ids(NOW).contains(&"main"));
+}
+
+#[test]
+fn the_target_needs_room_and_no_account_with_room_means_no_switch() {
+    let mut v = View::new(MAIN);
+    assert_eq!(v.input().target(NOW), Some("a2"), "a3 ist nicht angemeldet");
+    v.info.get_mut("a2").unwrap().usage = Some(snap(Some(80), Some(30), None));
+    assert_eq!(v.input().target(NOW), None, "80 % im 5-Stunden-Fenster ist zu wenig Luft");
 }
 
 #[test]
@@ -290,7 +299,7 @@ struct View {
 
 impl View {
     fn new(default: &str) -> View {
-        let info = |mail: &str, usage: UsageSnapshot| AccountInfo { signed_in: true, mail: Some(mail.into()), usage: Some(usage) };
+        let info = |mail: &str, usage: UsageSnapshot| AccountInfo { signed_in: true, mail: Some(mail.into()), usage: Some(usage), live: None };
         let mut m = HashMap::new();
         m.insert(MAIN.to_string(), info("a@example.org", snap(Some(100), Some(61), None)));
         m.insert("a2".to_string(), info("b@example.org", snap(Some(12), Some(30), None)));
@@ -352,7 +361,7 @@ fn a_full_default_account_gives_a_notice_with_the_way_out() {
     let n = v.input().notice(NOW, Lang::German).unwrap();
     assert_eq!(n.text, "Limit von Konto 1 erreicht.");
     assert_eq!((n.target_id.as_deref(), n.target_label.as_deref()), (Some("a2"), Some("Privat")), "a3 ist nicht angemeldet");
-    assert_eq!(v.input().full_ids(NOW), ["main"]);
+    assert_eq!(v.input().due_ids(NOW), ["main"]);
 
     let ok = View::new("a2");
     assert_eq!(ok.input().notice(NOW, Lang::German), None, "der Standard hat Luft");

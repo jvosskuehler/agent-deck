@@ -1,6 +1,6 @@
 //! Mehrere Claude-Konten aus Sicht des Decks: Bestand, Anmeldestand, Standard, und was die
 //! Befehle der Oberfläche auslösen. Die Regeln stehen in `deck_core::accounts`,
-//! `account_rules` und `account_limit`, die Ordner legt `deck_services::account_dirs` an,
+//! `account_rules`, `account_choice` und `account_limit`, die Ordner legt `deck_services::account_dirs` an,
 //! den Umzug eines Agenten macht `account_moves.rs`, das Menü der Kachel `account_menu.rs`.
 //!
 //! Bei Agenten in WSL gibt es nur das Hauptkonto: die Ordner der weiteren Konten leben von
@@ -43,7 +43,7 @@ pub struct AccountsState {
     /// Slot → zuletzt fortgesetzte Session. Nach einem Fortsetzen meldet kein Hook die
     /// Session neu; ohne das Gedächtnis startete ein zweiter Umzug frisch.
     pub sessions: HashMap<String, String>,
-    /// Welche vollen Konten das Deck schon von selbst verlassen hat.
+    /// Welche fälligen Konten das Deck schon von selbst verlassen hat.
     pub auto: AutoMemo,
     /// Umzüge, die gerade nicht gehen (Ziel nicht angemeldet, Start abgelehnt): je Slot
     /// einmal protokolliert.
@@ -54,6 +54,8 @@ pub struct AccountsState {
     pub settle: deck_core::account_settle::TargetSettle,
     /// Seit wann nur noch ein Unteragent arbeitet (eine neue Frage steht erst kurz danach im Transcript).
     pub helpers: deck_core::account_settle::TargetSettle,
+    /// Seit wann die Hauptantwort auf einem fälligen Konto läuft (`DUE_REPLY_WAIT_S`).
+    pub reply: deck_core::account_settle::TargetSettle,
     /// Eben gelandete Umzüge, deren claude noch geprüft wird (`Deck::check_landed`).
     pub landed: Vec<Landed>,
     /// Wie oft das Fortsetzen nach einem Umzug in diesem Lauf scheiterte.
@@ -82,6 +84,7 @@ impl Default for AccountsState {
             waits: Default::default(),
             settle: Default::default(),
             helpers: Default::default(),
+            reply: Default::default(),
             landed: Vec::new(),
             failed_resumes: 0,
             retry_after: HashMap::new(),
@@ -124,11 +127,17 @@ impl Deck {
     }
 
     /// Was die Ansicht über jedes Konto braucht: Anmeldung, E-Mail, Nutzung.
-    pub fn account_info(&self, list: &[Account]) -> HashMap<String, AccountInfo> {
+    pub fn account_info(&self, list: &[Account], now: f64) -> HashMap<String, AccountInfo> {
         list.iter()
             .map(|a| {
                 let st = self.acc.status.get(&a.id).cloned().unwrap_or_default();
-                (a.id.clone(), AccountInfo { signed_in: st.signed_in, mail: st.mail, usage: self.services.account_snapshot(&a.id) })
+                let live = deck_core::claude::usage_live::read(&self.paths.state_dir, &a.id);
+                let polled = self.services.account_snapshot(&a.id);
+                let usage = match (&polled, &live) {
+                    (Some(p), Some(l)) => Some(deck_core::claude::usage_live::freshen(p, l, now)),
+                    _ => polled,
+                };
+                (a.id.clone(), AccountInfo { signed_in: st.signed_in, mail: st.mail, usage, live })
             })
             .collect()
     }
@@ -144,7 +153,7 @@ impl Deck {
             return Vec::new();
         }
         let list = self.account_list();
-        let (default, info, in_flight) = (self.default_account(&list), self.account_info(&list), self.moves_in_flight());
+        let (default, info, in_flight) = (self.default_account(&list), self.account_info(&list, crate::now()), self.moves_in_flight());
         let input = AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
         input.views(&self.shown_slots, crate::now(), self.lang)
     }
@@ -198,7 +207,7 @@ impl Deck {
     }
 
     /// Je Takt: Verknüpfungen einmal nachpflegen, Anmeldestand lesen (gedrosselt), die
-    /// Usage-Poller dem Bestand anpassen, bei vollem Standardkonto von selbst wechseln.
+    /// Usage-Poller dem Bestand anpassen, kurz vor vollem Standardkonto von selbst wechseln.
     pub fn refresh_accounts(&mut self, now: f64) {
         if !self.accounts_enabled() {
             return;
@@ -218,7 +227,7 @@ impl Deck {
             list.iter().filter(|a| a.id != MAIN && self.signed_in(&a.id)).map(|a| (a.id.clone(), a.dir.clone())).collect();
         self.services.sync_account_usage(self.lang, &want);
         if accounts::several(&list) {
-            self.switch_when_full(&list, now);
+            self.switch_when_due(&list, now);
         }
     }
 
@@ -237,19 +246,6 @@ impl Deck {
             status.insert(a.id.clone(), st);
         }
         self.acc.status = status;
-    }
-
-    /// Ist das Standardkonto voll und ein anderes frei, den
-    /// Standard dorthin setzen, einmal je vollem Konto (`AutoMemo`).
-    fn switch_when_full(&mut self, list: &[Account], now: f64) {
-        let (default, info, in_flight) = (self.default_account(list), self.account_info(list), HashMap::new());
-        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
-        let full = input.full_ids(now);
-        let Some(to) = self.acc.auto.switch(&default, &full, input.suggestion(now)).map(String::from) else { return };
-        let label = |id: &str| accounts::resolve(list, id).label.clone();
-        note(format!("Konto: Limit von {} ({default}) erreicht, Standard von selbst auf {} ({to}) gesetzt", label(&default), label(&to)));
-        accounts::set_default(&mut self.store.settings, &to);
-        self.store.save_settings();
     }
 
     pub(crate) fn only_windows(&self) -> Result<(), String> {

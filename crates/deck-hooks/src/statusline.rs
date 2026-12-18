@@ -1,7 +1,8 @@
 //! `deck-statusline`: liefert Claude Code die Statuszeile UND schreibt die Live-Werte
 //! (Modell, Effort, Kontext-% und -Tokens, Nachricht-Tokens, Kosten, Sessiontitel, Ablauf
 //! des Prompt-Caches, PR, aktueller Ordner) für das Deck nach `state\<slot>.live.json`.
-//! Kosten stehen nur in der Datei, nicht mehr in der Zeile.
+//! Kosten stehen nur in der Datei, nicht mehr in der Zeile. Die Auslastung des Kontos
+//! (`rate_limits`) geht nach jeder Antwort je Konto nach `state\usage-live\<konto>.json`.
 //!
 //! Claude Code ruft sie bei jeder Antwort und zusätzlich alle
 //! `hook_setup::STATUSLINE_REFRESH_S` Sekunden auf: so läuft der Cache-Countdown auch im
@@ -18,6 +19,7 @@
 
 use deck_core::claude::hook_setup::STATUSLINE_REFRESH_S;
 use deck_core::claude::summary_cache::{read_cache, summary_dir};
+use deck_core::claude::usage_live::{self, Live};
 use deck_core::i18n::Lang;
 use deck_core::paths::{live_path, load_json, save_json, state_path};
 use deck_core::field::{number, raw_number, text};
@@ -220,6 +222,19 @@ fn deck_title(env: &HookEnv, data: &Map<String, Value>) -> Option<String> {
     Some(text(cache.get("title"))?.trim().to_string()).filter(|t| !t.is_empty())
 }
 
+/// Hat die Sitzung seit dem letzten Lauf eine Antwort bekommen? Ohne früheren Stand: nein.
+fn answered_since(before: Option<&Value>, rec: &Map<String, Value>) -> bool {
+    before.is_some_and(|b| ["ctx_tokens", "msg_tokens", "cost_usd"].iter().any(|k| b.get(*k).unwrap_or(&Value::Null) != rec.get(*k).unwrap_or(&Value::Null)))
+}
+
+/// Die Auslastung aus `rate_limits` je Konto mitschreiben (`usage_live`).
+pub fn note_rate_limits(env: &HookEnv, data: &Map<String, Value>) {
+    let Some(account) = env.account_id() else { return };
+    let Some(live) = data.get("rate_limits").and_then(|r| Live::from_statusline(r, env.now)) else { return };
+    // Wie live.json: ein Fehler hier kostet nur Frische, der Poller bleibt.
+    let _ = usage_live::write(&env.state_dir, account, live);
+}
+
 /// Ein Lauf: Live-Datei schreiben (wenn ein Slot feststeht) und die Zeile liefern.
 pub fn run(env: &HookEnv, stdin: Option<&[u8]>) -> String {
     let data = env.input(stdin);
@@ -233,9 +248,15 @@ pub fn run(env: &HookEnv, stdin: Option<&[u8]>) -> String {
     {
         rec.insert("session_name".into(), Value::String(t));
     }
+    // `rate_limits` sind die Zahlen der letzten Antwort DIESER Sitzung. Eine ruhende Sitzung
+    // meldet alle 15 s ihren alten Stand und überschriebe sonst den einer arbeitenden.
+    let answered = slot.as_ref().is_some_and(|s| answered_since(load_json(&live_path(&env.state_dir, s)).as_ref(), &rec));
     if let Some(slot) = slot
         && save_json(&live_path(&env.state_dir, &slot), &Value::Object(rec.clone())).is_ok()
     {
+        if answered {
+            note_rate_limits(env, &data);
+        }
         refs = tile_refs(&slot, env);
         shown_slot = slot.clone();
         // Arbeitet der Agent, kein Timer (`prompt_cache::working`). Nur die Anzeige:

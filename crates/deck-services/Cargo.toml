@@ -12,6 +12,12 @@ authors.workspace = true
 name = "deck-wsl"
 path = "src/bin/deck-wsl.rs"
 
+# Arbeiter ohne Fenster: `claude -p` mit Kontowechsel über eine Slot-Junction
+# (src/bin/deck-worker.rs, src/worker, deck_core::worker).
+[[bin]]
+name = "deck-worker"
+path = "src/bin/deck-worker.rs"
+
 [dependencies]
 deck-core = { version = "0.6.0", path = "../deck-core" }
 deck-win = { version = "0.6.0", path = "../deck-win" }
