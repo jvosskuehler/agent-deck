@@ -103,7 +103,9 @@ pub fn tile(desktop: &dyn Desktop, slots: &[String], room: usize) -> usize {
     let plan = tile_plan(desktop, slots, room);
     let hwnds: Vec<Hwnd> = plan.iter().map(|(h, _)| *h).collect();
     flatten(desktop, &hwnds);
-    plan.iter().filter(|(h, r)| desktop.place(*h, *r).is_ok()).count()
+    // Wer schon liegt, wird nicht angefasst: jedes Legen wartet auf das Terminal, und so
+    // lange warten Ränder und Schein der umziehenden Fenster mit.
+    plan.iter().filter(|(h, r)| !needs_moving(desktop, &[(*h, *r)]) || desktop.place(*h, *r).is_ok()).count()
 }
 
 /// Wohin [`tile`] die (nicht minimierten) Fenster dieser Agenten legen würde.

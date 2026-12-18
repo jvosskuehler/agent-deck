@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
+use std::time::{Duration, Instant};
 
 use deck_core::arrange::Area;
 use deck_core::group_shadow::{Look, RingPaint, bounds, groups, line_px, line_rgb, neighbours, ring_px, ring_rgb, shifted};
@@ -93,7 +94,15 @@ pub struct ShadowWatch {
     pub rings: Vec<Ring>,
     /// Ein Schein je Agent mit bekanntem Zustand.
     pub glows: Vec<Glow>,
+    /// Die Agentenfenster des letzten Blicks mit ihrem Slot.
+    slots: Vec<(Hwnd, String)>,
+    /// Fertige Agenten, die eben nach vorn kamen ([`ShadowWatch::saw`]), seit wann.
+    seen: HashMap<String, Instant>,
 }
+
+/// So lange gilt ein fertiger Agent nach dem Klick als gesehen, auch wenn der Takt des Decks
+/// noch „fertig“ meldet. Der Takt holt es in dieser Zeit nach (`Deck::mark_seen_read`).
+const SEEN_HOLD: Duration = Duration::from_secs(3);
 
 impl ShadowWatch {
     pub fn new(desktop: Arc<dyn Desktop>, hosts: HostMap, statuses: StatusMap) -> ShadowWatch {
@@ -106,7 +115,28 @@ impl ShadowWatch {
             plans: Vec::new(),
             rings: Vec::new(),
             glows: Vec::new(),
+            slots: Vec::new(),
+            seen: HashMap::new(),
         }
+    }
+
+    /// `fg` kam eben nach vorn. War es ein fertiger Agent, zeigt der Schein ihn ab sofort
+    /// als gesehen, wie es das Deck mit seinem nächsten Takt tut: sonst bliebe er bis zu
+    /// einem halben Takt grün und blendete erst dann aus. `true`, wenn sich dadurch etwas ändert.
+    pub fn saw(&mut self, fg: Option<Hwnd>) -> bool {
+        let Some(slot) = fg.and_then(|h| self.slots.iter().find(|(w, _)| *w == h)).map(|(_, s)| s.clone()) else {
+            return false;
+        };
+        let done = self.statuses.read().is_ok_and(|m| m.get(&slot) == Some(&Status::Done));
+        if done {
+            self.seen.insert(slot, Instant::now());
+        }
+        done
+    }
+
+    /// Der Zustand, den der Schein zeigt: ein eben gesehener fertiger Agent ruht schon.
+    fn shown(&self, slot: &str, status: Status) -> Status {
+        if status == Status::Done && self.seen.get(slot).is_some_and(|at| at.elapsed() < SEEN_HOLD) { Status::Idle } else { status }
     }
 
     /// Einmal hinschauen. `true`, wenn sich Schatten, Ringe oder Schein geändert haben.
@@ -148,6 +178,8 @@ impl ShadowWatch {
         let depth = |h: Hwnd| z.iter().position(|x| *x == h).unwrap_or(usize::MAX);
         let light = self.desktop.light_theme() != Some(false);
         let status = self.statuses.read().map(|m| m.clone()).unwrap_or_default();
+        // Hat das Deck es übernommen (oder ist die Frist um), braucht es den Vorgriff nicht mehr.
+        self.seen.retain(|slot, at| at.elapsed() < SEEN_HOLD && status.get(slot) == Some(&Status::Done));
         let (paper, line) = (paper_for(Some(light)), line_rgb(light));
         let plans: Vec<Plan> = parts
             .iter()
@@ -170,11 +202,12 @@ impl ShadowWatch {
         let rings: Vec<Ring> =
             wins.iter().enumerate().map(|(i, (hwnd, rect))| Ring { hwnd: *hwnd, rect: *rect, width: ring_px(scale(*hwnd)), paint: paint(i) }).collect();
         let glow = |((hwnd, _, slot), ring): (&(Hwnd, Area, String), &Ring)| {
-            let state = status.get(slot).copied().filter(|s| *s != Status::None)?;
+            let state = status.get(slot).copied().filter(|s| *s != Status::None).map(|s| self.shown(slot, s))?;
             let rect = glow_area(ring.rect, ring.width, ring.paint);
             Some(Glow { hwnd: *hwnd, rect, rgb: ring_rgb(state, light), strength: strength(state), blur: glow_px(scale(*hwnd)), scale: scale(*hwnd) })
         };
         let glows: Vec<Glow> = found.iter().zip(&rings).filter_map(glow).collect();
+        self.slots = found.iter().map(|(h, _, s)| (*h, s.clone())).collect();
         let changed = plans != self.plans || rings != self.rings || glows != self.glows;
         self.plans = plans;
         self.rings = rings;

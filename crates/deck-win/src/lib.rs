@@ -25,6 +25,7 @@ pub mod dpi;
 pub mod effects;
 pub mod focus;
 pub mod folder_pick;
+pub mod foreground_watch;
 pub mod frame_window;
 pub mod glide;
 pub mod hidden;

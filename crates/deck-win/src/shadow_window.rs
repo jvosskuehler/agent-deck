@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
+    DestroyWindow, GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WINDOW_EX_STYLE,
     WS_EX_TOPMOST,
 };
@@ -82,6 +82,33 @@ impl ShadowWindow {
     /// Wie [`ShadowWindow::show`], aber zugeschnitten, als läge es schon auf `rest` (gleich
     /// groß): für ein Bild, das danach nur noch dorthin gleitet ([`crate::glide`]).
     pub fn show_resting(&mut self, area: Rect, rest: Rect, bgra: &[u8], below: Hwnd) -> Result<()> {
+        self.show_with(area, rest, bgra, below, 255)
+    }
+
+    /// Wie [`ShadowWindow::show`], das ganze Bild aber nur mit Deckung `alpha` (0 bis 255):
+    /// der Anfang einer Blende, die [`ShadowWindow::set_alpha`] weiterführt.
+    pub fn show_faded(&mut self, area: Rect, bgra: &[u8], below: Hwnd, alpha: u8) -> Result<()> {
+        self.show_with(area, area, bgra, below, alpha)
+    }
+
+    /// Die Deckung des ganzen gezeigten Bildes ändern, ohne es neu hochzuladen.
+    pub fn set_alpha(&mut self, alpha: u8) -> Result<()> {
+        guard::check("shadow_window")?;
+        if !self.shown {
+            return Ok(());
+        }
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: alpha,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        // SAFETY: eigenes Fenster; ohne Quell-DC behält Windows Bild, Lage und Größe.
+        unsafe { UpdateLayeredWindow(self.hwnd, None, None, None, None, None, COLORREF(0), Some(&blend), ULW_ALPHA) }
+            .map_err(|e| Error::win("UpdateLayeredWindow", e))
+    }
+
+    fn show_with(&mut self, area: Rect, rest: Rect, bgra: &[u8], below: Hwnd, alpha: u8) -> Result<()> {
         guard::check("shadow_window")?;
         let (w, h) = (area.width(), area.height());
         if w <= 0 || h <= 0 || bgra.len() != (w as usize) * (h as usize) * 4 {
@@ -113,7 +140,7 @@ impl ShadowWindow {
                     let blend = BLENDFUNCTION {
                         BlendOp: AC_SRC_OVER as u8,
                         BlendFlags: 0,
-                        SourceConstantAlpha: 255,
+                        SourceConstantAlpha: alpha,
                         AlphaFormat: AC_SRC_ALPHA as u8,
                     };
                     let done = UpdateLayeredWindow(
@@ -180,6 +207,18 @@ impl ShadowWindow {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
         // SAFETY: eigenes Fenster; ein ungültiges `below` lässt den Aufruf scheitern.
         unsafe { SetWindowPos(self.hwnd, Some(below.h()), 0, 0, 0, 0, flags) }.map_err(|e| Error::win("SetWindowPos", e))
+    }
+
+    /// Über alle Fenster heben (`true`) oder zurück an die Spitze der gewöhnlichen.
+    pub fn set_topmost(&mut self, on: bool) -> Result<()> {
+        guard::check("shadow_window")?;
+        if !self.shown {
+            return Ok(());
+        }
+        let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+        // SAFETY: eigenes Fenster.
+        unsafe { SetWindowPos(self.hwnd, Some(after), 0, 0, 0, 0, flags) }.map_err(|e| Error::win("SetWindowPos", e))
     }
 
     pub fn hide(&mut self) {

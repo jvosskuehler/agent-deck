@@ -80,6 +80,11 @@ impl State {
     }
 
     fn button(&mut self, button: Button, at: (i32, i32)) -> bool {
+        if matches!(button, Button::OtherDown | Button::MiddleDown)
+            && let Some(hwnd) = mouse_hook::window_at(at)
+        {
+            crate::status_glow::lift_before(hwnd);
+        }
         if let Button::Wheel(delta) = button {
             return crate::peek_scroll::on_wheel(delta, at);
         }

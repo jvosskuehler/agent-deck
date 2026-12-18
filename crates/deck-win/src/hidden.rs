@@ -2,6 +2,9 @@
 //! sieht nur sichtbare Fenster ([`crate::arrange::class_windows`]); ein verstecktes
 //! Agentenfenster zählt darum nirgends mit, bis das Deck es zeigt.
 
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible, SW_HIDE, SW_SHOWNA, ShowWindow};
 use windows::core::HSTRING;
 
@@ -24,8 +27,28 @@ pub fn set_visible(hwnd: Hwnd, visible: bool) -> Result<bool> {
     unsafe {
         let was = IsWindowVisible(hwnd.h()).as_bool();
         if was != visible {
+            if !visible {
+                remember_hidden(hwnd);
+            }
             let _ = ShowWindow(hwnd.h(), if visible { SW_SHOWNA } else { SW_HIDE });
         }
         Ok(was != visible)
     }
+}
+
+/// So lange gilt ein Fenster als vom Deck versteckt ([`hidden_by_us`]).
+const REMEMBER: Duration = Duration::from_secs(10);
+static HIDDEN_BY_US: Mutex<Vec<(isize, Instant)>> = Mutex::new(Vec::new());
+
+fn remember_hidden(hwnd: Hwnd) {
+    if let Ok(mut list) = HIDDEN_BY_US.lock() {
+        list.retain(|(h, at)| *h != hwnd.0 && at.elapsed() < REMEMBER);
+        list.push((hwnd.0, Instant::now()));
+    }
+}
+
+/// Hat das Deck dieses Fenster eben selbst versteckt ([`set_visible`])? Dann ist es nicht
+/// zugegangen, auch wenn es nicht mehr zu sehen ist.
+pub fn hidden_by_us(hwnd: Hwnd) -> bool {
+    HIDDEN_BY_US.lock().is_ok_and(|list| list.iter().any(|(h, at)| *h == hwnd.0 && at.elapsed() < REMEMBER))
 }

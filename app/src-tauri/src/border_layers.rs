@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use deck_core::arrange::Area;
-use deck_core::group_shadow::{bounds, render, render_ring};
+use deck_core::group_shadow::{bounds, mostly_overlaps, render, render_ring};
 use deck_win::effects::Desktop;
+use deck_win::foreground_watch::ForegroundWatch;
 use deck_win::shadow_window::ShadowWindow;
 use deck_win::{Hwnd, Rect};
 
@@ -33,6 +34,9 @@ const FOLLOW: Duration = Duration::from_millis(1500);
 /// wartet niemand auf sie.
 static PASSES: AtomicU64 = AtomicU64::new(0);
 static FOLLOWING: AtomicBool = AtomicBool::new(false);
+/// Gesetzt, solange das Standbild beim Holen und Verstecken liegt ([`catch_up`]): der
+/// Schein wechselt dann im selben Bild. Blendete er, liefe er dem Block hinterher.
+static SUDDEN: AtomicBool = AtomicBool::new(false);
 
 /// Aus dem Rahmen-Thread: es gibt Ringe und Schatten, die nachziehen.
 fn mark_following() {
@@ -48,15 +52,16 @@ fn mark_pass() {
 /// warten, bis Ringe und Schatten der neuen Lage gefolgt sind, höchstens [`CATCH_UP_MAX`].
 /// Zwei Durchgänge: der erste kann noch vor der Freigabe begonnen haben.
 pub fn catch_up(hold: &AtomicBool, wait: &dyn Fn(Duration)) {
+    SUDDEN.store(true, Ordering::SeqCst);
     let seen = PASSES.load(Ordering::SeqCst);
     hold.store(false, Ordering::SeqCst);
-    if !FOLLOWING.load(Ordering::SeqCst) {
-        return;
+    if FOLLOWING.load(Ordering::SeqCst) {
+        let until = Instant::now() + CATCH_UP_MAX;
+        while PASSES.load(Ordering::SeqCst) < seen + 2 && Instant::now() < until {
+            wait(Duration::from_millis(4));
+        }
     }
-    let until = Instant::now() + CATCH_UP_MAX;
-    while PASSES.load(Ordering::SeqCst) < seen + 2 && Instant::now() < until {
-        wait(Duration::from_millis(4));
-    }
+    SUDDEN.store(false, Ordering::SeqCst);
 }
 
 /// So lange hält das Nachziehen den Schleier höchstens auf: frisch gemalte Ringe und
@@ -76,21 +81,41 @@ pub fn start(desktop: Arc<dyn Desktop>, hosts: HostMap, hold: FrameHold) {
         let mut follow_until = Instant::now();
         let mut was_held = false;
         let mut seen_fg = None;
+        // Weckt die Schleife, sobald ein Klick ein Terminal über seinen Schein holt: so liegt
+        // der Schein wieder davor, bevor die DWM das nächste Bild zeigt.
+        let woken = ForegroundWatch::new(deck_core::wt::WINDOW_CLASS).map_err(|e| note(format!("Vordergrund-Haken fehlt, Schein folgt im Takt: {e}"))).ok();
+        if let Some(w) = &woken {
+            crate::status_glow::set_waker(w.waker());
+            deck_win::focus::before_focus(crate::status_glow::lift_before);
+        }
+        let mut raised = false;
+        let mut moved = false;
         mark_following();
         loop {
             deck_win::frame_window::pump_messages();
             let fg = desktop.foreground().map(|w| w.hwnd);
-            // Ein Klick holt das Terminal über seinen Schein: gleich wieder davor, nicht erst
-            // beim nächsten Blick.
-            if fg != seen_fg {
+            let mut now_seen = false;
+            if std::mem::take(&mut raised) || fg != seen_fg {
                 seen_fg = fg;
-                glows.keep_in_front();
+                glows.keep_in_front(fg);
+                // Ein fertiger Agent kam nach vorn: sein Schein blendet sofort aus, und der
+                // Takt des Decks zieht gleich nach, statt bis zu 400 ms später.
+                now_seen = watch.saw(fg);
+                if now_seen {
+                    crate::poll::wake();
+                }
+                // Ringe und Schatten liegen hinter ihrem Fenster, das eben gestiegen sein kann.
+                let z = desktop.z_order();
+                rings.keep_behind(&z);
+                shadows.keep_behind(&z);
             }
             // Solange das Deck Fenster umlegt, wird gewartet; danach sofort nachgezogen.
             let held = hold.load(Ordering::SeqCst);
             let released = std::mem::replace(&mut was_held, held) && !held;
-            if !held && (released || Instant::now() < follow_until || seen_at.elapsed() >= WATCH) {
+            let moved_now = std::mem::take(&mut moved);
+            if !held && (released || now_seen || moved_now || Instant::now() < follow_until || seen_at.elapsed() >= WATCH) {
                 seen_at = Instant::now();
+                let sudden = SUDDEN.load(Ordering::SeqCst);
                 if watch.step() {
                     // Erst alles weg, was neu gemalt werden muss, dann malen: der alte Rand
                     // bleibt nicht stehen, während die neuen entstehen.
@@ -99,18 +124,36 @@ pub fn start(desktop: Arc<dyn Desktop>, hosts: HostMap, hold: FrameHold) {
                     glows.hide_stale(&watch.glows);
                     // Der Schein zuerst: er fällt am meisten auf, wenn er fehlt, und der
                     // Schatten der Gruppe braucht am längsten.
-                    glows.apply(&watch.glows);
+                    glows.apply(&watch.glows, sudden);
                     rings.apply(&watch.rings);
                     shadows.apply(&watch.plans);
                     follow_until = Instant::now() + FOLLOW;
+                } else if sudden {
+                    glows.apply(&watch.glows, true);
                 }
                 let z = desktop.z_order();
                 rings.keep_behind(&z);
                 shadows.keep_behind(&z);
-                glows.keep_in_front();
+                glows.keep_in_front(fg);
                 mark_pass();
             }
-            std::thread::sleep(FRAME);
+            if glows.any_lifted() {
+                glows.keep_in_front(fg);
+            }
+            let fading = glows.animate();
+            match &woken {
+                // Während einer Blende im Takt des Bildschirms: ein Schlaf von 16 ms wird
+                // unter Windows zu 31 ms, die Blende liefe dann in halben Schritten.
+                Some(w) => {
+                    if fading {
+                        deck_win::region::wait_frame();
+                    }
+                    let got = w.wait(if fading { Duration::ZERO } else { FRAME });
+                    (raised, moved) = (got.foreground, got.moved);
+                    glows.take_lift();
+                }
+                None => std::thread::sleep(FRAME),
+            }
         }
     };
     std::thread::Builder::new().name("agent-border".into()).spawn(run).ok();
@@ -245,13 +288,14 @@ impl RingLayer {
         }
     }
 
-    /// Vor dem Neumalen: jeden Ring, dessen Fenster anders liegt und der nicht einfach
+    /// Vor dem Neumalen: jeden Ring, dessen Fenster woanders liegt und der nicht einfach
     /// mitziehen kann (neue Größe, andere Skalierung), sofort wegnehmen, wie
-    /// [`ShadowLayer::hide_stale`].
+    /// [`ShadowLayer::hide_stale`]. Liegt er größtenteils noch richtig, übermalt ihn das
+    /// neue Bild im selben Fenster.
     pub fn hide_stale(&mut self, rings: &[Ring]) {
         for ring in rings {
             let Some((window, shown)) = self.windows.get_mut(&ring.hwnd) else { continue };
-            if shown.as_ref().is_some_and(|old| old.rect != ring.rect && !old.moves_to(ring)) {
+            if shown.as_ref().is_some_and(|old| old.rect != ring.rect && !old.moves_to(ring) && !mostly_overlaps(old.rect, ring.rect)) {
                 window.hide();
                 // Ohne Bild kann er nicht mehr nur verschoben werden.
                 *shown = None;

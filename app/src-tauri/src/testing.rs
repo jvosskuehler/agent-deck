@@ -70,6 +70,13 @@ impl FakeDesktop {
         d.z.retain(|h| *h != hwnd);
         d.z.insert(0, hwnd);
     }
+    /// Ein Fenster des Decks selbst wird aktiv.
+    pub fn set_foreground_own(&self, hwnd: Hwnd, title: &str) {
+        self.set_foreground(hwnd, title, "Tauri Window");
+        if let Some(fg) = self.0.lock().unwrap().fg.as_mut() {
+            fg.pid = std::process::id();
+        }
+    }
     /// Sekunden seit der letzten Eingabe (ohne Aufruf 0: gerade getippt).
     pub fn set_input_idle(&self, secs: f64) {
         self.0.lock().unwrap().idle_s = secs;
@@ -277,6 +284,9 @@ impl Desktop for FakeDesktop {
     fn find_window(&self, _: &str, title: &str) -> Option<Hwnd> {
         let d = self.0.lock().unwrap();
         d.wt.iter().chain(d.hidden.iter()).find(|(w, _)| w.title == title).map(|(w, _)| w.hwnd)
+    }
+    fn hidden_by_deck(&self, hwnd: Hwnd) -> bool {
+        self.0.lock().unwrap().visibility.contains(&(hwnd, false))
     }
     fn set_visible(&self, hwnd: Hwnd, visible: bool) -> Result<bool> {
         let mut g = self.0.lock().unwrap();

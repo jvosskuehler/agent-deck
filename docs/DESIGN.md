@@ -114,6 +114,15 @@ Die Fenster stehen Kante an Kante, dazwischen liegt eine feine Naht (hell `#CECA
 `#4A4744`), außen herum ein weicher Schatten der ganzen Gruppe. Jeder Agent leuchtet vom
 Rand her nach innen in der Farbe seines Zustands, dieselbe wie auf seiner Karte; wer ruht,
 schwächer und grau. Das aktive Fenster hebt sich nicht eigens hervor, und nichts bewegt sich.
+Nur der Schein blendet über (200 ms, schnell beginnend, weich auslaufend), wenn er kommt,
+geht oder die Farbe wechselt, etwa von Grün auf Grau nach dem Klick in einen fertigen
+Agenten; ein harter Wechsel wirkte wie ein Ruckeln. Die Blende beginnt mit dem Klick, nicht
+erst mit dem nächsten Takt des Decks, und läuft im Takt des Bildschirms. Der stärkere Schein
+liegt dabei immer oben, sonst dunkelte der Rand mitten in der Blende ein.
+
+Unter dem Standbild (alle verstecken, alle holen) blendet nichts: dort stehen Rand und Schein
+schon fertig, wenn das Bild geht. Verschiebt sich eine Kachel nur um ein paar Pixel, wird im
+selben Fenster übermalt, ohne dass der Rand dazwischen einmal fehlt.
 
 Gerechnet in `deck_core::group_shadow` (Naht, Schatten) und `deck_core::status_glow`
 (Schein), gezeigt von `border_layers.rs`. Das Kostenfenster in der freien Kachel gehört mit
@@ -388,7 +397,7 @@ gleitet in Rust mit denselben Werten (`deck_core::panel_skin`, `panel_motion`).
 
 Pille (34 px hoch, Kartengrund, Rand 1 px hl-high) unten in der Mitte des Agenten, über
 seinem Eingabefeld (`#/dictation`, `styles/dictation.css`). Beim Zuhören fünf Balken in der
-Farbe von „Getrennt“, die dem Pegel folgen, mit Umschalt dazu „mit Glätten“; danach ein
+Farbe von „Getrennt“, die dem Pegel folgen, mit Umschalt dazu „ohne Glätten“; danach ein
 blinkender Punkt, bis der Text da ist. Meldungen stehen 3,5 s. Klicks gehen durch.
 
 ## Einstellungen

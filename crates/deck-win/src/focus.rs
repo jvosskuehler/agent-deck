@@ -75,6 +75,14 @@ pub fn windows_of_pid(pid: u32) -> Vec<Hwnd> {
     out
 }
 
+static BEFORE_FOCUS: std::sync::OnceLock<fn(Hwnd)> = std::sync::OnceLock::new();
+
+/// `before` läuft in [`focus_window`], bevor das Fenster nach vorn kommt (der Schein hebt
+/// sich dann schon vorher darüber). Nur der erste Aufruf zählt.
+pub fn before_focus(before: fn(Hwnd)) {
+    let _ = BEFORE_FOCUS.set(before);
+}
+
 /// Holt `hwnd` zuverlässig nach vorn. `Ok(true)`, wenn es danach das aktive Fenster ist.
 ///
 /// Windows verhindert normalerweise, dass ein Hintergrundprozess den Vordergrund an
@@ -88,6 +96,9 @@ pub fn focus_window(hwnd: Hwnd) -> Result<bool> {
     guard::check("focus_window")?;
     if hwnd.is_null() {
         return Ok(false);
+    }
+    if let Some(before) = BEFORE_FOCUS.get() {
+        before(hwnd);
     }
     let target = hwnd.h();
     // SAFETY: Alle Aufrufe nehmen Handles/Thread-Ids als Werte; ein ungültiges Handle

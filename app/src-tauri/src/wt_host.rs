@@ -175,6 +175,8 @@ impl Holding {
 impl Drop for Holding {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
+        // Ränder und Schein ziehen sofort nach, nicht erst im nächsten Takt.
+        crate::status_glow::wake();
     }
 }
 

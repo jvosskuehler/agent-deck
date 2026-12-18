@@ -128,6 +128,11 @@ pub trait Desktop: Send + Sync {
     fn set_visible(&self, _hwnd: Hwnd, _visible: bool) -> Result<bool> {
         Ok(false)
     }
+    /// Hat das Deck dieses Fenster in den letzten Sekunden selbst versteckt
+    /// ([`crate::hidden::hidden_by_us`])? Ohne eigene Fassung nein.
+    fn hidden_by_deck(&self, _hwnd: Hwnd) -> bool {
+        false
+    }
 }
 
 /// Das Standbild aus [`Desktop::curtain`]. Gehört dem Thread, der es anlegt.
@@ -234,6 +239,9 @@ impl Desktop for Win32Desktop {
     }
     fn set_visible(&self, hwnd: Hwnd, visible: bool) -> Result<bool> {
         crate::hidden::set_visible(hwnd, visible)
+    }
+    fn hidden_by_deck(&self, hwnd: Hwnd) -> bool {
+        crate::hidden::hidden_by_us(hwnd)
     }
     fn set_border(&self, hwnd: Hwnd, rgb: u32) -> Result<bool> {
         focus::set_border_color(hwnd, rgb)

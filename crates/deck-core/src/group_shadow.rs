@@ -176,6 +176,16 @@ pub fn shifted(old: &[Area], new: &[Area]) -> Option<(i64, i64)> {
     old.iter().zip(new).all(|(o, n)| (o.0 + dx, o.1 + dy, o.2 + dx, o.3 + dy) == *n).then_some((dx, dy))
 }
 
+/// Liegt `new` noch größtenteils dort, wo `old` lag (mindestens die Hälfte der kleineren
+/// Fläche gemeinsam)? Dann wird ein Rand im selben Bild übermalt, statt erst weggenommen:
+/// ändert sich nur die Naht um ein paar Pixel, blinzelte er sonst ein Bild lang.
+pub fn mostly_overlaps(old: Area, new: Area) -> bool {
+    let size = |a: Area| (a.2 - a.0).max(0) * (a.3 - a.1).max(0);
+    let common = (old.0.max(new.0), old.1.max(new.1), old.2.min(new.2), old.3.min(new.3));
+    let smaller = size(old).min(size(new));
+    smaller > 0 && 2 * size(common) >= smaller
+}
+
 /// Die Fläche, die das Schattenbild der Gruppe braucht: ihre Hülle plus Schatten.
 pub fn bounds(rects: &[Area], look: &Look) -> Option<Area> {
     let first = rects.first()?;
@@ -290,6 +300,15 @@ pub fn render_ring(w: i64, h: i64, ring: i64, paint: RingPaint) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seam_that_shifts_by_a_few_pixels_is_painted_over_a_window_that_moves_away_is_not() {
+        let tile = (0, 760, 960, 1140);
+        assert!(mostly_overlaps(tile, (0, 760, 958, 1140)), "die Naht der gefüllten Kachel");
+        assert!(mostly_overlaps(tile, (0, 760, 1920, 1140)), "doppelt so breit: die kleinere liegt ganz darin");
+        assert!(!mostly_overlaps(tile, (1920, 760, 2880, 1140)), "auf einen anderen Platz");
+        assert!(!mostly_overlaps(tile, (0, 760, 0, 1140)), "ohne Fläche");
+    }
 
     #[test]
     fn a_seam_is_a_fine_line_at_the_right_and_lower_edge_of_a_ring_in_paper() {

@@ -21,9 +21,9 @@ const WATCHING: Duration = Duration::from_millis(16);
 const IDLE: Duration = Duration::from_millis(100);
 /// So oft wird der Erbe neu bestimmt, solange derselbe Agent vorn ist.
 const REFRESH: Duration = Duration::from_millis(250);
-/// Kürzer vorn war nur ein Fenster, das das Deck gleich wieder versteckt (Reserve, Umzug in
-/// der Ablage): dort gibt das Deck den Fokus selbst zurück.
-const SETTLED: Duration = Duration::from_millis(600);
+/// So lange nach dem Schließen darf erst ein Fenster des Decks vorn sein (das Info-Fenster
+/// in der freien Kachel, das gleich mit ihr geht), bevor das fremde kommt.
+const OWN_FIRST: Duration = Duration::from_secs(1);
 
 /// Die anderen Agenten, die kein fremdes Fenster verdeckt, von vorn nach hinten; der erste erbt.
 fn heirs(desktop: &dyn Desktop, leaving: Hwnd, is_agent: impl Fn(&str) -> bool) -> Vec<Hwnd> {
@@ -53,7 +53,6 @@ pub fn hand_over(desktop: &dyn Desktop, leaving: Hwnd) {
 struct Front {
     hwnd: Hwnd,
     heirs: Vec<Hwnd>,
-    since: Instant,
     looked: Instant,
 }
 
@@ -90,12 +89,19 @@ impl HeirWatch {
             return;
         };
         if w.class == WINDOW_CLASS && WtHost::slot_of_title(&self.hosts, &w.title).is_some() {
-            self.enter(fg, now, now);
+            self.enter(fg, now);
             return;
         }
         let Some(f) = left else { return };
-        let closed = !self.desktop.is_alive(f.hwnd) && now.duration_since(f.since) >= SETTLED;
-        if !closed || w.pid == std::process::id() {
+        let gone = !self.desktop.is_alive(f.hwnd);
+        if w.pid == std::process::id() {
+            if gone && now.duration_since(f.looked) < OWN_FIRST {
+                self.front = Some(f);
+            }
+            return;
+        }
+        // Was das Deck selbst versteckt (Reserve, Ablage), gibt den Fokus selbst zurück.
+        if !gone || self.desktop.hidden_by_deck(f.hwnd) || now.duration_since(f.looked) > OWN_FIRST {
             return;
         }
         let open: Vec<Hwnd> = f.heirs.into_iter().filter(|h| self.desktop.is_alive(*h) && !self.desktop.is_minimized(*h)).collect();
@@ -108,12 +114,12 @@ impl HeirWatch {
         note(format!("Agent vorn geschlossen: {} Agenten wieder vor {} geholt{}", open.len(), w.class, if ok { "" } else { ", Fokus ging nicht" }));
         // Wer geerbt hat, ist kein flüchtiges Fenster: ein zweites Strg+Shift+W gleich
         // danach vererbt wieder.
-        self.enter(*next, now, f.since);
+        self.enter(*next, now);
     }
 
-    fn enter(&mut self, hwnd: Hwnd, now: Instant, since: Instant) {
+    fn enter(&mut self, hwnd: Hwnd, now: Instant) {
         let heirs = heirs(self.desktop.as_ref(), hwnd, |t| WtHost::slot_of_title(&self.hosts, t).is_some());
-        self.front = Some(Front { hwnd, heirs, since, looked: now });
+        self.front = Some(Front { hwnd, heirs, looked: now });
     }
 }
 
@@ -138,6 +144,7 @@ mod tests {
     use std::sync::RwLock;
 
     const BROWSER: Hwnd = Hwnd(90);
+    const LATER: Duration = Duration::from_millis(600);
 
     /// A1 bis A3 nebeneinander über einem bildschirmfüllenden Browser, A1 vorn.
     fn desk() -> Arc<FakeDesktop> {
@@ -172,7 +179,7 @@ mod tests {
         let t = Instant::now();
         w.look(Some(Hwnd(11)), t);
         close(&d, 11);
-        w.look(Some(BROWSER), t + SETTLED);
+        w.look(Some(BROWSER), t + LATER);
         assert_eq!(d.focused(), [Hwnd(12)]);
         assert_eq!(d.raised(), [Hwnd(13)], "auch A3 kommt wieder vor den Browser");
     }
@@ -184,7 +191,7 @@ mod tests {
         let t = Instant::now();
         w.look(Some(Hwnd(11)), t);
         close(&d, 11);
-        let t = t + SETTLED;
+        let t = t + LATER;
         w.look(Some(BROWSER), t);
         // Windows hat A2 aktiviert, A3 liegt seit dem Heben vor dem Browser.
         d.set_foreground(Hwnd(12), "A2", WINDOW_CLASS);
@@ -201,9 +208,9 @@ mod tests {
         let t = Instant::now();
         w.look(Some(Hwnd(11)), t);
         browser(&d);
-        w.look(Some(BROWSER), t + SETTLED);
+        w.look(Some(BROWSER), t + LATER);
         close(&d, 11);
-        w.look(Some(BROWSER), t + SETTLED * 2);
+        w.look(Some(BROWSER), t + LATER * 2);
         assert!(d.focused().is_empty());
     }
 
@@ -216,18 +223,62 @@ mod tests {
         let t = Instant::now();
         w.look(Some(Hwnd(11)), t);
         close(&d, 11);
-        w.look(Some(BROWSER), t + SETTLED);
+        w.look(Some(BROWSER), t + LATER);
         assert!(d.focused().is_empty());
     }
 
     #[test]
-    fn a_window_the_deck_shows_and_hides_at_once_has_no_heir() {
+    fn a_window_the_deck_hides_itself_has_no_heir() {
+        let d = desk();
+        let mut w = watch(&d);
+        let t = Instant::now();
+        w.look(Some(BROWSER), t);
+        w.look(Some(Hwnd(11)), t + REFRESH);
+        d.set_visible(Hwnd(11), false).unwrap();
+        browser(&d);
+        w.look(Some(BROWSER), t + REFRESH + Duration::from_millis(100));
+        assert!(d.focused().is_empty());
+    }
+
+    #[test]
+    fn closing_an_agent_right_after_clicking_into_it_still_hands_over() {
+        let d = desk();
+        let mut w = watch(&d);
+        let t = Instant::now();
+        w.look(Some(BROWSER), t);
+        d.set_foreground(Hwnd(11), "A1", WINDOW_CLASS);
+        w.look(Some(Hwnd(11)), t + LATER);
+        close(&d, 11);
+        w.look(Some(BROWSER), t + LATER + Duration::from_millis(250));
+        assert_eq!(d.focused(), [Hwnd(12)]);
+    }
+
+    #[test]
+    fn a_deck_window_that_comes_first_after_the_close_does_not_lose_the_heirs() {
         let d = desk();
         let mut w = watch(&d);
         let t = Instant::now();
         w.look(Some(Hwnd(11)), t);
-        close(&d, 11);
-        w.look(Some(BROWSER), t + Duration::from_millis(100));
+        d.remove_wt(Hwnd(11));
+        d.set_foreground_own(Hwnd(70), "Info");
+        let t = t + LATER;
+        w.look(Some(Hwnd(70)), t);
+        browser(&d);
+        w.look(Some(BROWSER), t + Duration::from_millis(50));
+        assert_eq!(d.focused(), [Hwnd(12)]);
+    }
+
+    #[test]
+    fn going_from_a_deck_window_to_the_browser_later_is_left_alone() {
+        let d = desk();
+        let mut w = watch(&d);
+        let t = Instant::now();
+        w.look(Some(Hwnd(11)), t);
+        d.remove_wt(Hwnd(11));
+        d.set_foreground_own(Hwnd(70), "Deck");
+        w.look(Some(Hwnd(70)), t + LATER);
+        browser(&d);
+        w.look(Some(BROWSER), t + LATER + OWN_FIRST * 2);
         assert!(d.focused().is_empty());
     }
 

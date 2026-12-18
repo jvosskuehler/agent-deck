@@ -19,6 +19,28 @@ const WIDE_ALPHA: f64 = 0.42;
 /// So viel schwächer leuchtet ein ruhender Agent: er soll da sein, aber nicht rufen.
 const QUIET: f64 = 0.6;
 
+/// So lange blendet ein Schein über, wenn er erscheint, verschwindet oder die Farbe
+/// wechselt. Ein harter Wechsel sah nach dem Klick in ein fertiges Fenster wie ein Ruckeln aus.
+pub const FADE_MS: f64 = 200.0;
+
+/// Deckung des ganzen Scheinfensters `elapsed_ms` nach Beginn einer Blende von `from` nach
+/// `to` (0 bis 255). Schnell am Anfang, weich am Ende: schon das erste Bild nach dem Klick
+/// soll zeigen, dass etwas geschieht.
+pub fn fade_alpha(elapsed_ms: f64, from: u8, to: u8) -> u8 {
+    let t = (elapsed_ms / FADE_MS).clamp(0.0, 1.0);
+    let t = if t.is_nan() { 1.0 } else { t };
+    let eased = 1.0 - (1.0 - t).powi(3);
+    (f64::from(from) + (f64::from(to) - f64::from(from)) * eased).round() as u8
+}
+
+/// Wechselt der Schein, kommt der neue über den alten und blendet ein, solange er
+/// mindestens so kräftig ist; der alte geht erst, wenn er verdeckt ist. Ein schwächerer
+/// liegt dagegen sofort voll unter dem alten, der darüber ausblendet. Zwei halb
+/// durchsichtige Bilder übereinander ließen den Rand mitten in der Blende einknicken.
+pub fn fades_in_over(old_strength: f64, new_strength: f64) -> bool {
+    new_strength >= old_strength
+}
+
 /// Wie kräftig der Schein eines Agenten im Zustand `status` ist (1 = voll).
 pub fn strength(status: Status) -> f64 {
     if status == Status::Idle { QUIET } else { 1.0 }
@@ -140,6 +162,26 @@ mod tests {
         assert_eq!(glow_area(window, 2, seam(false, false)), (100, 100, 900, 600), "über den ganzen Ring");
         assert_eq!(glow_area(window, 2, seam(true, true)), (100, 100, 899, 599), "die eigene Linie bleibt frei");
         assert_eq!(glow_area(window, 2, RingPaint::Solid(0)), window, "die Linie rundum bleibt frei");
+    }
+
+    #[test]
+    fn a_fade_answers_at_once_ends_exactly_on_target_and_stays_there() {
+        assert_eq!(fade_alpha(0.0, 0, 255), 0);
+        assert_eq!(fade_alpha(FADE_MS, 0, 255), 255);
+        assert_eq!(fade_alpha(FADE_MS * 5.0, 255, 0), 0, "danach bleibt es");
+        assert!(fade_alpha(1000.0 / 60.0, 255, 0) < 200, "nach einem Bild schon deutlich: {}", fade_alpha(1000.0 / 60.0, 255, 0));
+        assert!(fade_alpha(FADE_MS * 0.9, 255, 0) <= 2, "weich am Ende");
+        let steps: Vec<u8> = (0..=20).map(|i| fade_alpha(FADE_MS * f64::from(i) / 20.0, 255, 0)).collect();
+        assert!(steps.windows(2).all(|p| p[0] >= p[1]), "nie zurück: {steps:?}");
+        assert_eq!(fade_alpha(-5.0, 40, 200), 40, "eine Uhr, die zurückspringt, beginnt von vorn");
+    }
+
+    #[test]
+    fn a_weaker_glow_lies_under_the_old_one_a_stronger_or_equal_one_over_it() {
+        let (done, idle) = (strength(Status::Done), strength(Status::Idle));
+        assert!(!fades_in_over(done, idle), "Klick in einen fertigen Agenten: Grau liegt unter dem Grün");
+        assert!(fades_in_over(idle, done));
+        assert!(fades_in_over(done, strength(Status::Waiting)), "gleich kräftig: Farbwechsel von oben");
     }
 
     #[test]

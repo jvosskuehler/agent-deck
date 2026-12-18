@@ -403,6 +403,10 @@ Z-Ordnung. „Alle nach vorn“ aktiviert keinen Agenten: danach kam beim Schlie
 bildschirmfüllendes fremdes Fenster vor alle übrigen. `focus_heir` gibt die Tastatur darum dem
 nächsten frei liegenden Agenten, beim Schließen über die Kachel vor dem Verstecken, sonst
 (Strg+Shift+W, Fensterkreuz) gleich danach (in der VM meist 20 bis 30 ms). Log: „Agent vorn geschlossen: …“.
+Das gilt auch, wenn der Agent erst Sekundenbruchteile vorn war (Klick hinein, gleich Alt+F4),
+und wenn Windows zuerst kurz ein Fenster des Decks aktiviert (Fenster der freien Kachel). Nichts
+erbt ein Fenster, das das Deck selbst versteckt hat (Reserve, Ablage, Umzug):
+`deck_win::hidden::hidden_by_us`, dort gibt das Deck den Fokus selbst zurück.
 
 ## Reserve-Agent
 

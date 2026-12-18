@@ -144,3 +144,23 @@ fn another_window_becoming_the_lowest_changes_the_plan() {
     assert!(w.step());
     assert_eq!(w.plans[0].below, Hwnd(11));
 }
+
+#[test]
+fn a_done_agent_brought_to_the_front_glows_as_seen_until_the_deck_takes_over() {
+    let d = Arc::new(FakeDesktop::default());
+    let mut w = grid(&d);
+    w.statuses.write().unwrap().insert("A2".into(), Status::Done);
+    w.statuses.write().unwrap().insert("A3".into(), Status::Waiting);
+    w.step();
+    assert_eq!(w.glows[0].strength, strength(Status::Done));
+    assert!(!w.saw(Some(Hwnd(13))), "nur ein fertiger Agent gilt als gesehen");
+    assert!(!w.saw(Some(Hwnd(99))), "fremde Fenster zählen nicht");
+    assert!(w.saw(Some(Hwnd(12))));
+    assert!(w.step(), "ohne auf den Takt des Decks zu warten");
+    assert_eq!((w.glows[0].rgb, w.glows[0].strength), (ring_rgb(Status::Idle, true), strength(Status::Idle)));
+    w.statuses.write().unwrap().insert("A2".into(), Status::Idle);
+    assert!(!w.step(), "das Deck bestätigt: nichts ändert sich");
+    w.statuses.write().unwrap().insert("A2".into(), Status::Done);
+    assert!(w.step(), "wieder fertig, nachdem das Deck es übernommen hat: wieder grün");
+    assert_eq!(w.glows[0].strength, strength(Status::Done));
+}
