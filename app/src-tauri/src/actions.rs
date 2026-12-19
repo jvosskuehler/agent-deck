@@ -187,6 +187,8 @@ impl Deck {
         self.slot_mode.remove(slot);
         self.mode_ts.remove(slot);
         self.store.set_slot_account(slot, None);
+        self.store.set_slot_model(slot, None);
+        self.acc.model.drop_slot(slot);
         self.forget_account_traces(slot);
         self.restore.started_in.remove(slot);
         clear_state(&self.paths.state_dir, slot);

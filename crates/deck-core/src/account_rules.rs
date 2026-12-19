@@ -159,3 +159,31 @@ pub fn after_cut_prompt(lang: Lang) -> &'static str {
         ),
     )
 }
+
+/// Anstoß nach einem Neustart am selben Konto mit anderem Modell (`model_limit`): die
+/// Texte oben sprächen von einem anderen Konto. `at_limit` = die Antwort endete am Limit
+/// des Modells, sonst unterbrach der Neustart Antwort oder Unteragenten.
+pub fn model_restart_prompt(at_limit: bool, lang: Lang) -> &'static str {
+    match at_limit {
+        true => lang.l(
+            concat!(
+                "Dein Modell war an seinem Wochenlimit, das Agent Deck hat die Sitzung auf demselben Konto mit einem anderen Modell fortgesetzt. Mach dort weiter, wo du aufgehört hast. Unteragenten, die am Limit mit Fehler endeten, gelten als unterbrochen. ",
+                resume_helpers_de!()
+            ),
+            concat!(
+                "Your model hit its weekly limit, Agent Deck resumed the session on the same account with another model. Carry on where you left off. Subagents that ended with an error at the limit count as interrupted. ",
+                resume_helpers_en!()
+            ),
+        ),
+        false => lang.l(
+            concat!(
+                "Das Agent Deck hat die Sitzung auf demselben Konto mit einem anderen Modell fortgesetzt, deine laufende Antwort oder deine Unteragenten wurden dabei unterbrochen. Mach dort weiter, wo du aufgehört hast. ",
+                resume_helpers_de!()
+            ),
+            concat!(
+                "Agent Deck resumed the session on the same account with another model, your running reply or subagents were interrupted. Carry on where you left off. ",
+                resume_helpers_en!()
+            ),
+        ),
+    }
+}

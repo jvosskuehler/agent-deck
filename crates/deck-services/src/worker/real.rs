@@ -10,6 +10,7 @@ use std::time::Duration;
 use deck_core::account_choice::Standing;
 use deck_core::accounts::{self, MAIN};
 use deck_core::claude::usage::{self, UsageSnapshot};
+use deck_core::worker::rules::{week_limit, with_week_limit};
 use deck_core::claude::usage_live::{self, Live};
 use deck_core::i18n::Lang;
 use deck_core::isotime::parse_iso;
@@ -178,7 +179,8 @@ impl Ledger for DiskLedger {
                 let live = usage_live::read(&self.state_dir(), &a.id);
                 let mut resets: Vec<f64> = snap.iter().flat_map(|s| &s.limits).filter_map(|l| l.resets_at.as_deref().and_then(parse_iso)).collect();
                 resets.extend(live.iter().flat_map(|l| [l.session, l.week]).flatten().filter_map(|w| w.resets_at));
-                AccountInfo { standing: Standing::of(snap.as_ref(), live.as_ref(), now), id: a.id, dir: a.dir, signed_in, resets }
+                let standing = with_week_limit(Standing::of(snap.as_ref(), live.as_ref(), now), week_limit(&settings, &a.id));
+                AccountInfo { standing, models: deck_core::model_limit::ModelLimits::of(snap.as_ref(), &[], now), id: a.id, dir: a.dir, signed_in, resets }
             })
             .collect()
     }

@@ -22,6 +22,8 @@ pub struct Progress {
     /// Eine Runde läuft: Nachricht geschickt oder eine Aufgabe meldete sich fertig.
     pub turn_open: bool,
     pub last: Option<Outcome>,
+    /// Ein `rate_limit_event` dieses Prozesses zeigte ein volles Fenster.
+    pub limit_hit: bool,
 }
 
 /// Was ein Prozessende bedeutet.
@@ -45,6 +47,7 @@ impl Progress {
         self.background = 0;
         self.turn_open = false;
         self.last = None;
+        self.limit_hit = false;
     }
 
     pub fn apply(&mut self, event: &Event) {
@@ -54,6 +57,7 @@ impl Progress {
                 self.turn_open = false;
                 self.last = Some(Outcome { is_error: *is_error, subtype: subtype.clone(), text: text.clone() });
             }
+            Event::RateLimit(live) => self.limit_hit |= [live.session, live.week].iter().flatten().any(|w| w.percent >= 100),
             Event::Background { running } => self.background = *running,
             Event::TaskDone => self.turn_open = true,
             _ => {}
@@ -67,8 +71,16 @@ impl Progress {
 
     /// Was das Ende des Prozesses heißt.
     pub fn ending(&self) -> Ending {
+        self.ending_on(false)
+    }
+
+    /// Wie [`Progress::ending`]; `account_due` = das Konto ist laut Auslastung fällig.
+    /// Sterben am Limit Hintergrund-Unteragenten, meldet claude danach ein leeres `success`:
+    /// das ist kein fertiger Auftrag, sondern ein Limit.
+    pub fn ending_on(&self, account_due: bool) -> Ending {
+        let empty_at_limit = |o: &Outcome| o.text.trim().is_empty() && (self.limit_hit || account_due);
         match &self.last {
-            Some(o) if !o.is_error && self.finished() => Ending::Done,
+            Some(o) if !o.is_error && self.finished() && !empty_at_limit(o) => Ending::Done,
             Some(o) if o.is_error && o.subtype.starts_with("error_max") => Ending::Failed,
             _ => Ending::Retry,
         }

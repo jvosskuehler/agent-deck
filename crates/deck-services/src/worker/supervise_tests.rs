@@ -125,6 +125,7 @@ fn account(id: &str, session: i64, week_end_h: i64) -> AccountInfo {
         signed_in: true,
         standing: Standing { session: Some(session), week: Some(10), week_resets_at: Some(T0 as i64 + week_end_h * 3600) },
         resets: vec![T0 + 600.0],
+        models: Default::default(),
     }
 }
 
@@ -271,3 +272,51 @@ fn a_manual_switch_request_is_carried_out_between_lines() {
     assert!(r.links.calls.borrow().contains(&"retarget C:\\konten\\uke".to_string()));
     assert!(!r.places.switch_request("w1").exists());
 }
+
+#[test]
+fn a_worker_with_a_model_starts_on_an_account_with_room_for_that_model() {
+    let full_model = |mut a: AccountInfo| {
+        a.models = deck_core::model_limit::ModelLimits { limits: vec![("Fable".into(), Some(99))], hits: Vec::new() };
+        a
+    };
+    let r = rig(vec![vec![INIT, OK]], vec![account("main", 10, 50), full_model(account("a2", 10, 20))]);
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &r.clock };
+    let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), model: Some("fable".into()), ..Spec::default() };
+    assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
+    assert_eq!(read_record(&r.places, "w1").unwrap().account, "main", "a2 hätte die frühere Woche, aber kein Fable mehr");
+}
+
+const BG1: &str = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a"}]}"#;
+const BG0: &str = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#;
+const EMPTY: &str = r#"{"type":"result","subtype":"success","is_error":false,"result":""}"#;
+
+#[test]
+fn an_empty_success_after_the_subagents_died_at_the_limit_resumes_the_same_session() {
+    let full = &*Box::leak(rate(1.03).into_boxed_str());
+    let tasks = r#"{"type":"system","subtype":"task_notification","task_id":"a","status":"failed"}"#;
+    let r = rig(vec![vec![INIT, BG1, full, tasks, BG0, EMPTY], vec![INIT, OK]], vec![account("main", 10, 50)]);
+    let clock = WakeClock { inner: &r.clock, accounts: &r.ledger.accounts };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock };
+    let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
+    assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
+    assert_eq!(r.clock.slept.borrow().len(), 1, "am vollen Konto auf den Reset gewartet");
+    let args = r.launcher.args.borrow();
+    assert_eq!(args.len(), 2, "nicht nach dem leeren Ergebnis aufhören");
+    assert!(args[1].windows(2).any(|w| w == ["--resume", "s1"]));
+}
+
+#[test]
+fn a_due_worker_without_a_target_starts_no_new_turn_and_waits_for_the_reset() {
+    let busy = &*Box::leak(rate(0.92).into_boxed_str());
+    let r = rig(vec![vec![INIT, BG1, busy, OK], vec![INIT, OK]], vec![account("main", 10, 50)]);
+    let clock = WakeClock { inner: &r.clock, accounts: &r.ledger.accounts };
+    let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock };
+    assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
+    let closes = r.launcher.sent.borrow().iter().filter(|s| *s == "<close>").count();
+    assert_eq!(closes, 2, "nach der laufenden Antwort stdin zu, obwohl ein Unteragent noch lief");
+    assert_eq!(r.clock.slept.borrow().len(), 1, "auf den Reset gewartet");
+    assert!(r.launcher.args.borrow()[1].windows(2).any(|w| w == ["--resume", "s1"]));
+    assert!(std::fs::read_to_string(r.places.events("w1")).unwrap().contains("\"hold\""));
+}
+

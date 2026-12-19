@@ -19,6 +19,7 @@ pub mod accounts;
 pub mod accounts_view;
 pub mod agent_flags;
 pub mod api_stop;
+pub mod model_limit;
 pub mod appearance;
 pub mod arrange;
 pub mod attention;

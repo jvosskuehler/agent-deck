@@ -192,6 +192,7 @@ impl Deck {
         self.sync_restore(&view, now);
         // Wer auf ein anderes Konto soll und gerade nichts tut, zieht jetzt um.
         self.drive_moves(&view, now);
+        self.drive_model_fallback(&view, now);
         for e in self.ext.clone().iter() {
             e.on_tick(self, &view, now);
         }

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use deck_core::account_choice::Standing;
+use deck_core::model_limit::ModelLimits;
 use deck_core::claude::usage_live::Live;
 use deck_core::worker::record::Proc;
 
@@ -47,6 +48,8 @@ pub struct AccountInfo {
     pub dir: PathBuf,
     pub signed_in: bool,
     pub standing: Standing,
+    /// Wochenlimits einzelner Modelle (`deck_core::model_limit`).
+    pub models: ModelLimits,
     /// Alle bekannten Resets (5 Stunden und Woche), Unix-Sekunden.
     pub resets: Vec<f64>,
 }

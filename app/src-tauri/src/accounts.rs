@@ -64,6 +64,8 @@ pub struct AccountsState {
     pub retry_after: HashMap<String, f64>,
     /// Slots, die rechts in der Ablage liegen: sie ziehen erst um, wenn sie zurück sind.
     pub resting: HashSet<String>,
+    /// Ausweichen auf ein anderes Modell (`model_fallback.rs`).
+    pub model: crate::model_fallback::ModelWatch,
     /// Die Verknüpfungen der Konto-Ordner wurden in diesem Lauf schon nachgepflegt.
     repaired: bool,
     /// Die Kontenliste, wie das Einstellungsfenster sie zuletzt bekam.
@@ -89,6 +91,7 @@ impl Default for AccountsState {
             failed_resumes: 0,
             retry_after: HashMap::new(),
             resting: HashSet::new(),
+            model: Default::default(),
             repaired: false,
             shown: Vec::new(),
         }
@@ -115,8 +118,7 @@ impl Deck {
         accounts::default_id(&self.store.settings, list)
     }
 
-    /// Anmeldung und `.claude.json` eines Kontos. Die `.claude.json` des Hauptkontos liegt
-    /// neben seinem Ordner, die jedes weiteren darin.
+    /// Anmeldung und `.claude.json` (Hauptkonto: neben seinem Ordner, sonst darin).
     pub(crate) fn account_files(&self, a: &Account) -> (PathBuf, PathBuf) {
         let json = if a.id == MAIN { self.paths.claude_json.clone() } else { a.dir.join(CLAUDE_JSON) };
         (a.dir.join(CREDENTIALS), json)
@@ -137,14 +139,15 @@ impl Deck {
                     (Some(p), Some(l)) => Some(deck_core::claude::usage_live::freshen(p, l, now)),
                     _ => polled,
                 };
-                (a.id.clone(), AccountInfo { signed_in: st.signed_in, mail: st.mail, usage, live })
+                let model_hits = self.acc.model.hits_on(&a.id, usage.as_ref());
+                (a.id.clone(), AccountInfo { signed_in: st.signed_in, mail: st.mail, usage, live, model_hits })
             })
             .collect()
     }
 
     /// Slots im Umzug mit ihrem Zielkonto, für die Ansicht.
     pub fn moves_in_flight(&self) -> HashMap<String, String> {
-        self.acc.moves.iter().map(|m| (m.slot.clone(), m.to.clone())).collect()
+        self.acc.moves.iter().map(|m| (m.slot.clone(), m.in_flight())).collect()
     }
 
     /// Die Kontenliste für das Einstellungsfenster (auch mit nur einem Konto; in WSL leer).
@@ -158,9 +161,8 @@ impl Deck {
         input.views(&self.shown_slots, crate::now(), self.lang)
     }
 
-    /// Hat sich die Kontenliste seit der letzten Frage geändert (Anmeldung durch, neue
-    /// Zahlen, ein Agent umgezogen)? Dann schickt der Takt dem Einstellungsfenster einen
-    /// neuen Stand; es hört sonst nur auf Antworten seiner eigenen Befehle.
+    /// Neuer Stand der Kontenliste (Anmeldung, Zahlen, Umzug)? Das Einstellungsfenster hört
+    /// sonst nur auf Antworten seiner eigenen Befehle.
     pub fn accounts_changed(&mut self) -> bool {
         let views = self.account_views();
         if views == self.acc.shown {
@@ -186,8 +188,7 @@ impl Deck {
         Some(account)
     }
 
-    /// Wie [`Deck::launch_account`], ohne die Platte anzufassen: für das Rezept der Reserve,
-    /// das alle zwei Sekunden verglichen wird.
+    /// Wie [`Deck::launch_account`], ohne die Platte (Rezept der Reserve, alle 2 s verglichen).
     pub fn account_spec(&self, id: &str, list: &[Account]) -> Option<LaunchAccount> {
         if !accounts::several(list) {
             return None;
@@ -206,8 +207,7 @@ impl Deck {
         }
     }
 
-    /// Je Takt: Verknüpfungen einmal nachpflegen, Anmeldestand lesen (gedrosselt), die
-    /// Usage-Poller dem Bestand anpassen, kurz vor vollem Standardkonto von selbst wechseln.
+    /// Je Takt: Verknüpfungen nachpflegen, Anmeldestand lesen, Poller anpassen, wechseln.
     pub fn refresh_accounts(&mut self, now: f64) {
         if !self.accounts_enabled() {
             return;

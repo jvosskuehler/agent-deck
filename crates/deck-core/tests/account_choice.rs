@@ -1,6 +1,6 @@
 //! Wann gewechselt wird, welches Konto drankommt, und dass der frischere Wert zählt.
 
-use deck_core::account_choice::{Choice, Standing, target};
+use deck_core::account_choice::{Choice, Standing, target, target_with_models};
 use deck_core::claude::usage::{Limit, UsageSnapshot};
 use deck_core::claude::usage::usage_view;
 use deck_core::claude::usage_live::{self, Live, Window, freshen};
@@ -182,4 +182,19 @@ fn an_older_answer_or_a_window_behind_its_reset_leaves_the_poll_as_it_is() {
     let older_poll = snap(NOW - 900.0, Some(40), Some(50), "2026-12-25T00:00:00+00:00");
     let expired = Live { ts: NOW - 60.0, session: Some(Window { percent: 99, resets_at: Some(NOW - 1.0) }), week: None };
     assert_eq!(freshen(&older_poll, &expired, NOW), older_poll);
+}
+
+#[test]
+fn a_target_with_room_for_the_wanted_models_is_preferred_over_an_earlier_week_end() {
+    let c = [choice("main", standing(Some(99), None, None)), choice("a2", standing(Some(10), Some(10), Some(5))), choice("a3", standing(Some(10), Some(10), Some(50)))];
+    let room = |id: &str| id != "a2";
+    assert_eq!(target(&c, Some("main")), Some("a2"));
+    assert_eq!(target_with_models(&c, Some("main"), room, true), Some("a3"));
+}
+
+#[test]
+fn without_model_room_anywhere_only_the_plain_switch_still_goes() {
+    let c = [choice("main", standing(Some(99), None, None)), choice("a2", standing(Some(10), Some(10), Some(5)))];
+    assert_eq!(target_with_models(&c, Some("main"), |_| false, false), Some("a2"), "normales Limit geht vor");
+    assert_eq!(target_with_models(&c, Some("main"), |_| false, true), None, "nur wegen des Modells: kein Ziel ohne Luft dafür");
 }

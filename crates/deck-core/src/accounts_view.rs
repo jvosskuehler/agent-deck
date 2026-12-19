@@ -4,14 +4,18 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::account_choice::{Choice, Standing, target};
+use crate::account_choice::{Choice, Standing, target, target_with_models};
 use crate::account_rules::{AgentAccount, agent_account, turn_over};
 use crate::accounts::{Account, MAIN, SlotAccount, index_of, resolve};
 use crate::claude::usage::{UsageSnapshot, usage_view};
 use crate::claude::usage_live::Live;
 use crate::i18n::Lang;
+use crate::model_limit::ModelLimits;
 use crate::view::Status;
 use crate::view_accounts::{AccountNotice, AccountView, TileAccount};
+
+/// Vor einem Wert in `in_flight`: der Agent startet am selben Konto mit diesem Modell neu.
+pub const MODEL_RESTART: &str = "model:";
 
 /// Was die App über ein Konto weiß.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -23,6 +27,8 @@ pub struct AccountInfo {
     pub usage: Option<UsageSnapshot>,
     /// Auslastung aus der letzten Antwort (`state\usage-live`); der frischere Stand zählt.
     pub live: Option<Live>,
+    /// Modelle, an deren Limit ein Chat unter diesem Konto gerade steht (`api_stop::model_limit_hit`).
+    pub model_hits: Vec<String>,
 }
 
 /// Alles, woraus die Konten-Ansicht entsteht.
@@ -34,7 +40,8 @@ pub struct AccountsInput<'a> {
     /// `slot_account.json`.
     pub slots: &'a BTreeMap<String, SlotAccount>,
     pub info: &'a HashMap<String, AccountInfo>,
-    /// Slots, deren Fenster gerade unter einem anderen Konto neu aufgeht: Slot → Ziel.
+    /// Slots, deren Fenster gerade unter einem anderen Konto neu aufgeht: Slot → Ziel, bei
+    /// einem Neustart wegen des Modells [`MODEL_RESTART`] und der Name des Modells.
     pub in_flight: &'a HashMap<String, String>,
 }
 
@@ -97,12 +104,44 @@ impl AccountsInput<'_> {
         target(&choices, Some(self.default))
     }
 
+    /// Die Modell-Limits eines Kontos (`model_limit`).
+    pub fn model_limits(&self, id: &str, now: f64) -> ModelLimits {
+        let info = self.info.get(id);
+        ModelLimits::of(info.and_then(|i| i.usage.as_ref()), info.map_or(&[][..], |i| &i.model_hits), now)
+    }
+
+    /// Die Konten, die für eines der Modelle `models` (Anzeigenamen der Chats) fällig sind.
+    pub fn model_due_ids(&self, models: &[String], now: f64) -> Vec<&str> {
+        let due = |id: &str| {
+            let l = self.model_limits(id, now);
+            models.iter().any(|m| l.due_for(m).is_some_and(|lim| !crate::model_limit::is_opus(lim)))
+        };
+        self.accounts.iter().map(|a| a.id.as_str()).filter(|id| due(id)).collect()
+    }
+
+    /// Wie [`AccountsInput::target`], mit Luft für die Modelle `models` (`strict`: nur dann).
+    pub fn target_for(&self, models: &[String], strict: bool, now: f64) -> Option<&str> {
+        let choices: Vec<Choice> = self
+            .accounts
+            .iter()
+            .map(|a| Choice { id: &a.id, signed_in: self.signed_in(&a.id), standing: self.standing(&a.id, now) })
+            .collect();
+        let room = |id: &str| {
+            let l = self.model_limits(id, now);
+            models.iter().all(|m| l.room_for(m))
+        };
+        target_with_models(&choices, Some(self.default), room, strict)
+    }
+
     /// Pille der Kachel und, wenn der Agent umzieht, der Statustext dazu („wechselt zu
     /// Privat“, vor dem Ende der Antwort „nach Antwort → Privat“). `status` ist der
     /// gezeigte Status der Kachel.
     pub fn tile(&self, slot: &str, status: Status, now: f64, lang: Lang) -> (TileAccount, Option<String>) {
         let a = self.agent(slot);
-        let run = resolve(self.accounts, &a.running);
+        if let Some(model) = self.in_flight.get(slot).and_then(|to| to.strip_prefix(MODEL_RESTART)) {
+            let text = format!("{} {model}", lang.l("wechselt zu", "switching to"));
+            return (self.tile_account(&a, None, false, now), Some(text));
+        }
         let (moving_to, after_answer) = match self.in_flight.get(slot) {
             Some(to) => (Some(self.label(to)), false),
             None if a.moving() => (Some(self.label(&a.target)), !turn_over(status)),
@@ -115,7 +154,12 @@ impl AccountsInput<'_> {
                 format!("{} {to}", lang.l("wechselt zu", "switching to"))
             }
         });
-        let tile = TileAccount {
+        (self.tile_account(&a, moving_to, after_answer, now), text)
+    }
+
+    fn tile_account(&self, a: &AgentAccount, moving_to: Option<String>, after_answer: bool, now: f64) -> TileAccount {
+        let run = resolve(self.accounts, &a.running);
+        TileAccount {
             id: run.id.clone(),
             label: run.label.clone(),
             index: index_of(self.accounts, &run.id) as u32,
@@ -123,8 +167,7 @@ impl AccountsInput<'_> {
             moving_to,
             after_answer,
             full: self.full(&run.id, now),
-        };
-        (tile, text)
+        }
     }
 
     /// Die Kontenliste. `alive` sind die Slots der offenen Agenten: nur sie zählen in

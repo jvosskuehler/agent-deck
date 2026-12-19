@@ -4,13 +4,13 @@
 
 use std::time::Duration;
 
-use deck_core::account_choice::{Choice, target};
+use deck_core::account_choice::{Choice, target_with_models};
 use deck_core::worker::args::{Spec, claude_args, user_line};
 use deck_core::worker::event::{Event, parse};
 use deck_core::worker::progress::{Ending, Progress};
 use deck_core::worker::record::{Phase, Proc, WorkerRecord};
 use deck_core::claude::usage_live::Live;
-use deck_core::worker::rules::{RESUME_PROMPT, Restarts, from_left_account, switch_to, wait_seconds};
+use deck_core::worker::rules::{RESUME_PROMPT, Restarts, due, from_left_account, hold, switch_to_with, wait_seconds};
 use serde_json::json;
 
 use super::files::{log_event, remove_run_files, take_inbox, take_switch_request, write_record, write_result};
@@ -46,7 +46,7 @@ pub fn supervise(world: &World, spec: &Spec, me: Proc) -> Phase {
         result_file: world.places.result(&spec.name).to_string_lossy().into_owned(),
         ..WorkerRecord::default()
     };
-    let mut sv = Supervisor { world, spec, rec, progress: Progress::default(), restarts: Restarts::default(), checked_at: now, last_live: None, left: None };
+    let mut sv = Supervisor { world, spec, rec, progress: Progress::default(), restarts: Restarts::default(), checked_at: now, last_live: None, left: None, hold: false };
     sv.save();
     let phase = sv.run();
     sv.finish(phase)
@@ -63,6 +63,8 @@ struct Supervisor<'a> {
     last_live: Option<Live>,
     /// Letzter Stand des verlassenen Kontos und wann es verlassen wurde.
     left: Option<(Live, f64)>,
+    /// Fällig ohne Ziel: keine neue Runde, nach der Antwort auf den Reset warten.
+    hold: bool,
 }
 
 impl Supervisor<'_> {
@@ -114,7 +116,8 @@ impl Supervisor<'_> {
             self.rec.claude = None;
             self.rec.exit_code = code;
             self.log("exit", json!({"code": code}));
-            match self.progress.ending() {
+            self.hold = false;
+            match self.progress.ending_on(self.account_due()) {
                 Ending::Done => return Phase::Done,
                 Ending::Failed => return self.fail("claude meldet einen Fehler, den ein Neustart nicht behebt"),
                 Ending::Retry => {
@@ -141,7 +144,8 @@ impl Supervisor<'_> {
                 return infos.into_iter().find(|a| a.id == id && a.signed_in).ok_or(format!("Konto {id} unbekannt oder nicht angemeldet"));
             }
             let choices: Vec<Choice> = infos.iter().map(|a| Choice { id: &a.id, signed_in: a.signed_in, standing: a.standing }).collect();
-            if let Some(id) = target(&choices, None) {
+            let room = |id: &str| model_room(&infos, id, self.spec.model.as_deref());
+            if let Some(id) = target_with_models(&choices, None, room, false) {
                 let id = id.to_string();
                 self.rec.wait_until = None;
                 return Ok(infos.into_iter().find(|a| a.id == id).expect("Ziel stammt aus der Liste"));
@@ -186,7 +190,8 @@ impl Supervisor<'_> {
                     }
                 }
             }
-            if !closed && self.progress.finished() {
+            let held = self.hold && self.progress.last.is_some() && !self.progress.turn_open;
+            if !closed && (self.progress.finished() || held) {
                 proc.close_stdin();
                 closed = true;
                 self.log("close_stdin", json!({}));
@@ -233,6 +238,7 @@ impl Supervisor<'_> {
             self.switch(Some(to));
         }
         if !closed
+            && !self.hold
             && let Some(text) = take_inbox(self.world.places, &self.spec.name)
             && proc.send(&user_line(&text)).is_ok()
         {
@@ -251,11 +257,18 @@ impl Supervisor<'_> {
         self.checked_at = now;
         let infos = self.world.ledger.accounts(now);
         let choices: Vec<Choice> = infos.iter().map(|a| Choice { id: &a.id, signed_in: a.signed_in, standing: a.standing }).collect();
+        let model = self.spec.model.clone();
+        let room = |id: &str| model_room(&infos, id, model.as_deref());
         let to = match &manual {
-            None => switch_to(&self.rec.account, &choices, self.rec.last_switch_at, now),
-            Some(None) => target(&choices, Some(&self.rec.account)),
+            None => switch_to_with(&self.rec.account, &choices, self.rec.last_switch_at, now, room),
+            Some(None) => target_with_models(&choices, Some(&self.rec.account), room, false),
             Some(Some(id)) => infos.iter().find(|a| &a.id == id && a.signed_in).map(|a| a.id.as_str()),
         };
+        let held = manual.is_none() && hold(&self.rec.account, &choices, room);
+        if held != self.hold {
+            self.hold = held;
+            self.log("hold", json!({"account": self.rec.account, "on": held}));
+        }
         let Some(info) = to.filter(|t| *t != self.rec.account).and_then(|t| infos.iter().find(|a| a.id == t)) else {
             if manual.is_some() {
                 self.log("switch_skipped", json!({"account": self.rec.account}));
@@ -276,6 +289,11 @@ impl Supervisor<'_> {
         }
     }
 
+    /// Ist das jetzige Konto laut Auslastung fällig?
+    fn account_due(&self) -> bool {
+        self.world.ledger.accounts(self.now()).iter().any(|a| a.id == self.rec.account && due(&a.standing))
+    }
+
     fn finish(mut self, phase: Phase) -> Phase {
         let slot = self.world.places.slot(&self.spec.name);
         let removed = self.world.links.remove(&slot);
@@ -288,4 +306,10 @@ impl Supervisor<'_> {
         self.save();
         phase
     }
+}
+
+/// Hat das Konto `id` Luft für das Modell des Arbeiters? Ohne `--model` immer.
+fn model_room(infos: &[AccountInfo], id: &str, model: Option<&str>) -> bool {
+    let Some(model) = model else { return true };
+    infos.iter().find(|a| a.id == id).is_none_or(|a| a.models.room_by(|l| deck_core::model_limit::matches_either(model, l)))
 }

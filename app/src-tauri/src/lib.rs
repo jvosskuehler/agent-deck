@@ -43,6 +43,7 @@ pub mod hotkey;
 pub mod instance_guard;
 pub mod launcher;
 pub mod menu;
+pub mod model_fallback;
 pub mod native;
 pub mod orphans;
 pub mod updater;
@@ -103,6 +104,8 @@ mod tests_account_settle;
 mod tests_account_stalled;
 #[cfg(test)]
 mod tests_accounts;
+#[cfg(test)]
+mod tests_model_limit;
 #[cfg(test)]
 mod tests_appearance;
 #[cfg(test)]

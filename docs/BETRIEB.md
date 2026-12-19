@@ -256,6 +256,26 @@ der Woche; dessen Woche zuerst endet, `deck_core::account_choice`), einmal je f�
 Konto: wer danach von Hand zurückstellt, bleibt dort. Hat kein Konto Luft, wechselt nichts.
 Voll (100 %) zeigt die Kachel, und das Panel bringt einen Hinweis mit dem Konto mit Luft.
 
+**Modell-Limit.** Jedes Konto hat je Modell ein eigenes Wochenlimit; es zählt nur für Chats,
+die dieses Modell fahren (`deck_core::model_limit`). Ist es beim Standardkonto fällig
+(98 %, oder ein Chat stand mit „You've hit your <Modell> limit“), setzt das Deck den
+Standard auf ein Konto mit Luft dafür (unter 90 %). Gibt es keins, oder verlässt das Deck
+das Konto nicht (schon einmal gewechselt, Chat festgelegt), startet jeder betroffene Chat
+am selben Konto mit `--model opus` neu (großes Fenster: `opus[1m]`), mit denselben
+Warteregeln wie auf einem fälligen Konto; die Kachel zeigt „wechselt zu Opus“. Hat ein
+Konto wieder Luft, kehrt er zurück: beim Umzug gleich mit seinem Modell, am selben Konto
+erst nach dem Ende der Antwort. Merker: `slot_model.json` (`docs/DATEIEN.md`). Log:
+„Agent B3: Modell-Limit von <Modell> auf Arbeit erreicht, kein Konto mit Luft dafür, weiter
+mit opus“, „Agent B3: startet unter Arbeit (main) neu, …“, „Agent B3: Arbeit hat wieder
+Luft für …, zurück auf …“, „Konto: … Modell-Limit von … kurz vor voll, Standard von selbst
+auf … gesetzt“. Arbeiter (`deck-worker`) wählen nur ihr Konto danach, sie weichen nicht aus.
+Ein auf ein Konto festgelegter Chat weicht an diesem Konto auf Opus aus, auch wenn ein
+anderes Konto Luft für sein Modell hätte: die Festlegung gilt vor dem Modell.
+Bremse: höchstens ein Neustart je Slot und 10 Minuten wegen des Modells; nach zwei in 30
+Minuten gibt das Deck für diesen Slot auf, bis Konto oder Zahlen sich ändern („Agent B3:
+Modellwechsel ausgesetzt, schon zwei Neustarts in 30 Minuten …“). Das fängt einen Chat ab,
+der nach dem Ausweichen weiter das volle Modell meldet (etwa nach `/model` von Hand).
+
 **Abgemeldet.** Verliert das Standardkonto seine Anmeldung (`.credentials.json` weg),
 zeigt das Panel denselben Hinweis („Privat ist nicht angemeldet.“, Knopf auf das freie
 Konto der kleinsten Auslastung). Neue Agenten starten dann unter dem Hauptkonto statt in
@@ -322,6 +342,18 @@ Herkunftsmarke und geerbte Claude-Variablen. Endet claude ohne sauberes Ergebnis
 Limit, Fehler der API), setzt er mit `--resume <sitzung>` fort, höchstens dreimal in 10
 Minuten. Hat kein Konto Luft, steht er auf `waiting` und schläft bis zum nächsten Reset
 (höchstens 30 Minuten am Stück).
+
+Am Limit läuft ein Arbeiter nicht bis 100 %: ist sein Konto ab 90 % fällig und hat kein
+anderes Luft, lässt er die laufende Antwort zu Ende laufen, schickt aber nichts Neues
+(Ereignis `hold`), beendet claude danach und wartet auf den Reset; dann setzt er dieselbe
+Sitzung fort. Ein leeres `success`-Ergebnis zählt nicht als fertig, wenn der Prozess
+vorher ein volles Fenster meldete (`rate_limit` mit 100 % oder mehr) oder das Konto fällig
+ist: so endet claude, wenn am Limit seine Hintergrund-Unteragenten sterben.
+
+Wochengrenze je Konto: `worker_week_limit` in `deck_settings.json`, Konto-Id → Prozent,
+etwa `{"main": 70}`. Ab diesem Wochenstand startet kein Arbeiter auf dem Konto und wechselt
+keiner dorthin; wer dort läuft, wechselt weg oder wartet. Ohne Eintrag gilt 90 %. Das Deck
+selbst und Chats mit Fenster beachten die Einstellung nicht.
 
 Beobachten: `workers\<name>.json` und `workers\<name>.events.jsonl` (`docs/DATEIEN.md`).
 

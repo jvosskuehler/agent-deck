@@ -299,7 +299,7 @@ struct View {
 
 impl View {
     fn new(default: &str) -> View {
-        let info = |mail: &str, usage: UsageSnapshot| AccountInfo { signed_in: true, mail: Some(mail.into()), usage: Some(usage), live: None };
+        let info = |mail: &str, usage: UsageSnapshot| AccountInfo { signed_in: true, mail: Some(mail.into()), usage: Some(usage), live: None, model_hits: Vec::new() };
         let mut m = HashMap::new();
         m.insert(MAIN.to_string(), info("a@example.org", snap(Some(100), Some(61), None)));
         m.insert("a2".to_string(), info("b@example.org", snap(Some(12), Some(30), None)));

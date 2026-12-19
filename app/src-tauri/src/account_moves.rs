@@ -25,7 +25,7 @@
 
 use std::collections::HashMap;
 
-use deck_core::account_rules::{after_cut_prompt, after_helpers_prompt, after_limit_prompt, after_move, agent_account, move_undone, resumable_session};
+use deck_core::account_rules::{after_cut_prompt, after_helpers_prompt, after_limit_prompt, after_move, agent_account, model_restart_prompt, move_undone, resumable_session};
 use deck_core::account_settle::DUE_REPLY_WAIT_S;
 use deck_core::account_wait::{MoveWait, waited_text};
 use deck_core::accounts::{self, Account, SlotAccount};
@@ -35,6 +35,7 @@ use deck_core::api_stop::{TAIL_BYTES, ended_at_limit, main_turn_over, read_tail}
 use deck_core::claude::summary_cache::transcript_path;
 use deck_core::crash_resume::{LAUNCH_WAIT_S, MAX_TRIES};
 use deck_core::field::text;
+use deck_core::model_limit::{ModelStep, SlotModel};
 use deck_core::prompt_cache::WORKING;
 use deck_core::view::DeckView;
 
@@ -62,6 +63,9 @@ pub struct Move {
     /// Lage der Fenster des Blocks beim Start: so bleibt die Kachel an ihrem Platz, bis
     /// das neue Fenster da ist.
     pub screen: (Vec<Vec<String>>, u32),
+    /// Wechselt dabei das Modell (`model_fallback.rs`): sein Name für die Kachel und der
+    /// Merker vor dem Start, der bei einem Scheitern wieder gilt.
+    pub model: Option<(String, Option<SlotModel>)>,
 }
 
 /// Ein Umzug, dessen neue Shell lebt: gleich wird nachgesehen, ob claude darin läuft.
@@ -134,7 +138,7 @@ impl Deck {
             let why = resting.then_some(MoveWait::Resting).or_else(|| signed_out.then_some(MoveWait::SignedOut)).or_else(|| MoveWait::of(tile.status));
             // Auf einem fälligen Konto halten Unteragenten und Meldungen den Chat nicht fest,
             // die Hauptantwort höchstens `DUE_REPLY_WAIT_S`.
-            let on_due = why == Some(MoveWait::Working) && due.contains(&a.running);
+            let on_due = why == Some(MoveWait::Working) && (due.contains(&a.running) || self.model_due_here(slot, &a.running, &list, now));
             let stuck = on_due && self.held_on_due_account(slot);
             if !stuck {
                 self.acc.helpers.forget(slot);
@@ -168,20 +172,20 @@ impl Deck {
     }
 
     /// Das Ende des Transcripts, das der Agent gemeldet hat.
-    fn transcript_tail(&self, slot: &str) -> Option<String> {
+    pub(crate) fn transcript_tail(&self, slot: &str) -> Option<String> {
         let path = text(self.states.get(slot)?.get("transcript"))?;
         read_tail(std::path::Path::new(path), TAIL_BYTES)
     }
 
     /// Meldet der Agent nur noch Arbeit, weil ein Unteragent läuft?
-    fn only_helpers(&self, slot: &str) -> bool {
+    pub(crate) fn only_helpers(&self, slot: &str) -> bool {
         let working = self.states.get(slot).and_then(|s| text(s.get("status"))).is_some_and(|s| WORKING.contains(&s));
         working && self.transcript_tail(slot).is_some_and(|t| main_turn_over(&t))
     }
 
     /// Meldet der Agent Arbeit, obwohl die Hauptantwort zu Ende ist (nur noch Unteragenten)
     /// oder am Limit stand und danach nur Meldungen von Hintergrundaufträgen kamen?
-    fn held_on_due_account(&self, slot: &str) -> bool {
+    pub(crate) fn held_on_due_account(&self, slot: &str) -> bool {
         let working = self.states.get(slot).and_then(|s| text(s.get("status"))).is_some_and(|s| WORKING.contains(&s));
         working && self.transcript_tail(slot).is_some_and(|t| main_turn_over(&t) || ended_at_limit(&t))
     }
@@ -196,6 +200,14 @@ impl Deck {
     /// Den Umzug beginnen. `cut` = er unterbricht eine laufende Antwort auf einem fälligen
     /// Konto, der Agent bekommt einen Anstoß. `false` = nicht gestartet (steht einmal im Protokoll).
     pub(crate) fn start_move(&mut self, slot: &str, from: &str, to: &str, list: &[Account], now: f64, cut: bool) -> bool {
+        let step = self.model_on_move(slot, to, list, now);
+        self.start_move_as(slot, from, to, list, now, cut, step)
+    }
+
+    /// Wie [`Deck::start_move`], mit dem Modell, mit dem er fortsetzt (`model_fallback.rs`);
+    /// `from == to` = Neustart am selben Konto, nur wegen des Modells.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn start_move_as(&mut self, slot: &str, from: &str, to: &str, list: &[Account], now: f64, cut: bool, step: ModelStep) -> bool {
         let st = self.states.get(slot);
         let has_content = |path: &str| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
         let session = resumable_session(st, has_content).or_else(|| self.acc.sessions.get(slot).cloned());
@@ -207,6 +219,7 @@ impl Deck {
         let helpers = session.is_some() && !at_limit && self.only_helpers(slot);
         let cut = session.is_some() && cut && !at_limit && !helpers;
         let prompt = match (at_limit, helpers, cut) {
+            (true, _, _) | (_, true, _) | (_, _, true) if from == to => Some(model_restart_prompt(at_limit, self.lang)),
             (true, _, _) => Some(after_limit_prompt(self.lang)),
             (_, true, _) => Some(after_helpers_prompt(self.lang)),
             (_, _, true) => Some(after_cut_prompt(self.lang)),
@@ -214,11 +227,12 @@ impl Deck {
         };
         let shell = self.wt.shell_of(slot).map(|(pid, created)| deck_core::restore::Shell { pid, created });
         let cwd = self.start_dir_of(slot, shell);
-        let copy = session.as_deref().and_then(|sid| self.copy_for_target(slot, sid, field("transcript").as_deref(), cwd.as_deref(), to, list));
+        let copy = session.as_deref().filter(|_| from != to).and_then(|sid| self.copy_for_target(slot, sid, field("transcript").as_deref(), cwd.as_deref(), to, list));
         let session = copy.clone().or(session);
-        let args = match &session {
-            Some(sid) => self.resume_flags(sid, model.as_deref(), effort.as_deref(), mode.as_deref()),
-            None => flags(None, self.chosen_model().as_deref(), self.chosen_effort(), None),
+        let args = match (&session, self.step_model(&step)) {
+            (Some(sid), Some(m)) => self.resume_flags_with(sid, &m, effort.as_deref(), mode.as_deref()),
+            (Some(sid), None) => self.resume_flags(sid, model.as_deref(), effort.as_deref(), mode.as_deref()),
+            (None, m) => flags(None, m.or_else(|| self.chosen_model()).as_deref(), self.chosen_effort(), None),
         };
         let account = self.launch_account(to, list);
         let win = Deck::letter(slot);
@@ -231,6 +245,7 @@ impl Deck {
         self.note_started_in(slot, cwd.as_deref(), &win);
         let before = self.store.slot_accounts.get(slot).cloned();
         self.store.set_slot_account(slot, after_move(before.as_ref(), to));
+        let model = self.apply_model_step(slot, &step);
         let how = match &session {
             Some(sid) => {
                 self.acc.carry.insert(slot.to_string());
@@ -252,8 +267,13 @@ impl Deck {
         };
         let label = |id: &str| accounts::resolve(list, id).label.clone();
         let waited = waited_text(self.acc.waits.clear(slot, now));
-        note(format!("Agent {slot}: zieht von {} ({from}) auf {} ({to}) um, {how}{waited}", label(from), label(to)));
-        self.acc.moves.push(Move { slot: slot.into(), from: from.into(), to: to.into(), since: now, tries: 1, cwd, args, prompt, before, screen });
+        let with = model.as_ref().map(|(m, _)| format!(", weiter mit {m}")).unwrap_or_default();
+        if from == to {
+            note(format!("Agent {slot}: startet unter {} ({to}) neu, {how}{with}{waited}", label(to)));
+        } else {
+            note(format!("Agent {slot}: zieht von {} ({from}) auf {} ({to}) um, {how}{with}{waited}", label(from), label(to)));
+        }
+        self.acc.moves.push(Move { slot: slot.into(), from: from.into(), to: to.into(), since: now, tries: 1, cwd, args, prompt, before, screen, model });
         true
     }
 
@@ -299,6 +319,9 @@ impl Deck {
                     self.wt.finish_restart(&m.slot);
                     self.acc.carry.remove(&m.slot);
                     self.store.set_slot_account(&m.slot, m.before.clone());
+                    if let Some((_, memo)) = m.model.take() {
+                        self.store.set_slot_model(&m.slot, memo);
+                    }
                     self.acc.retry_after.insert(m.slot.clone(), now + RETRY_FAILED_S);
                     let line = format!("Agent {}: Umzug auf Konto {} gescheitert, er ließ sich nicht beenden und läuft weiter unter {}", m.slot, m.to, m.from);
                     self.block_once(&m.slot, line);

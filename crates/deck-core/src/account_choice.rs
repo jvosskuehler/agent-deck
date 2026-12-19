@@ -81,3 +81,11 @@ pub fn target<'a>(choices: &[Choice<'a>], from: Option<&str>) -> Option<&'a str>
         .min_by_key(|c| (c.standing.week_resets_at.is_none(), c.standing.week_resets_at.unwrap_or(0), c.standing.worst()))
         .map(|c| c.id)
 }
+
+/// Wie [`target`], aber nur unter Konten mit Luft für die verlangten Modelle (`model_room`,
+/// `model_limit`). `strict = false`: gibt es keins, zählt die normale Luft allein, denn
+/// ein volles 5-Stunden-Fenster oder eine volle Woche wiegt schwerer als ein Modell.
+pub fn target_with_models<'a>(choices: &[Choice<'a>], from: Option<&str>, model_room: impl Fn(&str) -> bool, strict: bool) -> Option<&'a str> {
+    let roomy: Vec<Choice<'a>> = choices.iter().filter(|c| model_room(c.id)).cloned().collect();
+    target(&roomy, from).or_else(|| if strict { None } else { target(choices, from) })
+}

@@ -4,8 +4,9 @@
 //! Ein Arbeiter wechselt früher als eine Sitzung mit Fenster ([`SWITCH_AT`] statt
 //! `account_choice::SWITCH_AT`): er hängt nur seine Junction um, das kostet nichts.
 
-use crate::account_choice::{Choice, Standing, target};
+use crate::account_choice::{Choice, Standing, target_with_models};
 use crate::claude::usage_live::{Live, Window};
+use serde_json::{Map, Value};
 
 /// Ab hier wechselt ein Arbeiter das Konto.
 pub const SWITCH_AT: i64 = 90;
@@ -45,11 +46,16 @@ pub fn due(s: &Standing) -> bool {
 
 /// Wohin ein Arbeiter von `current` aus wechselt; `None` = bleiben.
 pub fn switch_to<'a>(current: &str, choices: &[Choice<'a>], last_switch: Option<f64>, now: f64) -> Option<&'a str> {
+    switch_to_with(current, choices, last_switch, now, |_| true)
+}
+
+/// Wie [`switch_to`]; bevorzugt Konten mit Luft für das Modell des Arbeiters (`model_room`).
+pub fn switch_to_with<'a>(current: &str, choices: &[Choice<'a>], last_switch: Option<f64>, now: f64, model_room: impl Fn(&str) -> bool) -> Option<&'a str> {
     let mine = choices.iter().find(|c| c.id == current)?;
     if !due(&mine.standing) || last_switch.is_some_and(|at| now - at < SWITCH_GAP_S) {
         return None;
     }
-    target(choices, Some(current))
+    target_with_models(choices, Some(current), model_room, false)
 }
 
 /// Die Neustarts der letzten Zeit.
@@ -78,4 +84,24 @@ pub fn wait_seconds(resets: &[f64], now: f64) -> f64 {
         return MAX_WAIT_S;
     }
     (next - now + AFTER_RESET_S).clamp(MIN_WAIT_S, MAX_WAIT_S)
+}
+
+/// Wochengrenze je Konto für Arbeiter in den Deck-Einstellungen: Konto-Id → Prozent.
+pub const WEEK_LIMIT_KEY: &str = "worker_week_limit";
+
+/// Die Wochengrenze eines Kontos; ohne gültigen Eintrag [`SWITCH_AT`].
+pub fn week_limit(settings: &Map<String, Value>, account: &str) -> i64 {
+    settings.get(WEEK_LIMIT_KEY).and_then(|m| m.get(account)).and_then(Value::as_i64).filter(|p| (1..=100).contains(p)).unwrap_or(SWITCH_AT)
+}
+
+/// Die Woche so umrechnen, dass `limit` auf [`SWITCH_AT`] fällt: ab dort ist das Konto
+/// fällig und kein Ziel mehr (`WEEK_ROOM` liegt ebenfalls bei 90), darunter wie bisher.
+pub fn with_week_limit(s: Standing, limit: i64) -> Standing {
+    Standing { week: s.week.map(|p| p * SWITCH_AT / limit.max(1)), ..s }
+}
+
+/// Fällig und kein Konto mit Luft: keine neue Runde mehr, nach der laufenden Antwort auf
+/// den Reset warten, statt das Konto bis 100 % zu leeren.
+pub fn hold(current: &str, choices: &[Choice], model_room: impl Fn(&str) -> bool) -> bool {
+    choices.iter().find(|c| c.id == current).is_some_and(|c| due(&c.standing)) && target_with_models(choices, Some(current), model_room, false).is_none()
 }

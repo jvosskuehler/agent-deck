@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 
-use deck_core::api_stop::{ApiStop, ApiStopWatch, STOP_ERROR, TAIL_BYTES, ended_at_limit, last_stop, main_turn_over, read_tail, turn_ended};
+use deck_core::api_stop::{ApiStop, ApiStopWatch, STOP_ERROR, TAIL_BYTES, ended_at_limit, last_stop, main_turn_over, model_limit_hit, read_tail, turn_ended};
 use deck_core::isotime::parse_iso;
 use deck_core::slot_state::SlotState;
 use serde_json::{Value, json};
@@ -240,4 +240,25 @@ fn the_main_turn_goes_on_while_a_tool_runs_a_question_is_open_or_the_end_is_unkn
     assert!(!main_turn_over(&[reply("14:10:30", json!("end_turn"), false), prompt("14:11:00")].join("\n")));
     assert!(!main_turn_over(&[prompt("14:10:00"), reply("14:10:30", json!(null), false)].join("\n")));
     assert!(!main_turn_over(""));
+}
+
+fn limit_error(msg: &str) -> String {
+    json!({"type": "assistant", "isSidechain": false, "timestamp": at("14:10:10"), "isApiErrorMessage": true, "error": "rate_limit",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": msg}]}})
+    .to_string()
+}
+
+#[test]
+fn a_reply_ending_at_a_model_limit_names_that_model() {
+    let chat = [prompt("14:10:00"), limit_error("You've hit your Fable limit · resets 3am")];
+    assert_eq!(model_limit_hit(&chat.join("\n")).as_deref(), Some("Fable"));
+}
+
+#[test]
+fn the_five_hour_or_weekly_limit_or_a_later_prompt_is_no_model_limit() {
+    for msg in ["You've hit your 5-hour limit · resets 3am", "You've hit your weekly limit · resets Mon"] {
+        assert_eq!(model_limit_hit(&[prompt("14:10:00"), limit_error(msg)].join("\n")), None, "{msg}");
+    }
+    let answered = [limit_error("You've hit your Fable limit"), prompt("14:11:00")];
+    assert_eq!(model_limit_hit(&answered.join("\n")), None);
 }

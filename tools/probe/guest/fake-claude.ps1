@@ -38,6 +38,8 @@ if ($args.Count -ge 2 -and $args[0] -eq 'auth' -and $args[1] -eq 'login') {
 $slot = $env:AGENT_SLOT
 if (-not $slot) { $slot = 'X0' }
 Write-Launch $slot
+# C:\probe\slow\<slot>.txt mit Sekunden: so lange erst nach dem Start loslegen (Umzug bleibt sichtbar "unterwegs").
+if (Test-Path "C:\probe\slow\$slot.txt") { Start-Sleep ([int](Get-Content "C:\probe\slow\$slot.txt" -Raw).Trim()) }
 $resume = [Array]::IndexOf($args, '--resume')
 if ($resume -ge 0 -and (Test-Path "C:\probe\fail\$slot.txt")) {
     "No conversation found with session ID: $($args[$resume + 1]) (Attrappe)"

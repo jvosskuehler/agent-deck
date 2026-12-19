@@ -110,6 +110,45 @@ pub fn ended_at_limit(chunk: &str) -> bool {
     false
 }
 
+/// Endete der Hauptverlauf am Limit eines einzelnen Modells („You've hit your <Modell> limit“)?
+/// Dann der Modellname aus dem Text; 5 Stunden und Woche zählen nicht, die sind keine Modelle.
+pub fn model_limit_hit(chunk: &str) -> Option<String> {
+    for rec in chunk.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        if rec.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        match rec.get("type").and_then(Value::as_str) {
+            Some("assistant") => {
+                if rec.get("isApiErrorMessage").and_then(Value::as_bool) != Some(true) || text(rec.get("error")) != Some(RATE_LIMIT) {
+                    return None;
+                }
+                return message_text(&rec).and_then(|t| limit_name(&t));
+            }
+            Some("user") if !local_command(&rec) && !task_notification(&rec) => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn message_text(rec: &Value) -> Option<String> {
+    let content = rec.get("message")?.get("content")?;
+    if let Some(t) = content.as_str() {
+        return Some(t.to_string());
+    }
+    Some(content.as_array()?.iter().filter_map(|c| text(c.get("text"))).collect::<Vec<_>>().join(" "))
+}
+
+fn limit_name(t: &str) -> Option<String> {
+    const HEAD: &str = "hit your ";
+    let lower = t.to_lowercase();
+    let start = lower.find(HEAD)? + HEAD.len();
+    let len = lower[start..].find(" limit")?;
+    let name = t.get(start..start + len)?.trim();
+    let general = ["5-hour", "weekly", "session", "usage", ""].contains(&name.to_lowercase().as_str());
+    (!general && name.len() <= 40).then(|| name.to_string())
+}
+
 /// Ist die Antwort im Hauptverlauf zu Ende? Meldet der Agent trotzdem Arbeit, kommt sie von
 /// einem Unteragenten: dessen Hooks schreiben in dieselbe Zustandsdatei.
 pub fn main_turn_over(chunk: &str) -> bool {

@@ -129,6 +129,9 @@ impl Deck {
                 let entry = self.store.slot_accounts.get(&plan.slot).cloned();
                 self.store.set_slot_account(&plan.slot, None);
                 self.store.set_slot_account(n, entry);
+                let memo = self.store.slot_models.get(&plan.slot).cloned();
+                self.store.set_slot_model(&plan.slot, None);
+                self.store.set_slot_model(n, memo);
             }
             // Nach dem Fortsetzen meldet kein Hook die Session neu.
             self.acc.sessions.insert(n.clone(), plan.session_id.clone());

@@ -265,6 +265,16 @@ Kein Eintrag = `main`, nicht festgelegt. Der Eintrag entsteht beim Anlegen des A
 übersteht Absturz-Fortsetzen und Umzug und verschwindet beim Schließen. In der
 Zustandsdatei des Hooks kann das nicht stehen: der Hook baut sie bei jeder Meldung neu.
 
+`slot_model.json` (App-Ordner, nur die App schreibt, atomar, tolerant gelesen):
+`{"<slot>": {"model_id": "<--model-Wert>", "name": "<Anzeigename>", "at": <unix>}}`, solange
+ein Chat wegen des Wochenlimits seines Modells auf Opus ausweicht (`deck_core::model_limit`,
+`model_fallback.rs`). `model_id` ist das Modell, mit dem er zurückkehrt (fehlt es, die
+Vorgabe neuer Agenten), `name` dient dem Abgleich mit dem Limit, `at` ist der Zeitpunkt des
+Ausweichens: erst eine jüngere Meldung der Statuszeile mit einem anderen Modell als Opus
+löscht den Merker (der Chat fährt inzwischen etwas anderes). Der Eintrag verschwindet bei
+der Rückkehr und beim Schließen des Slots und zieht bei einem neuen Slot-Namen (Fortsetzen,
+Wiederherstellen) mit.
+
 `state\<slot>.restart` (nur die App, atomar): `{"launched": false|true, "old_pid": <pid>,
 "old_account": "<id>"}`, solange ein Umzug läuft (`WtHost::restart_agent`); `launched`
 wird wahr, sobald das neue Fenster gestartet ist. Weg, sobald die neue Shell lebt, der
@@ -303,6 +313,18 @@ je Konto der frischere Stand aus Poller und dieser Datei (`account_choice::Stand
 `usage_live::freshen`): ab 98 % ist ein Konto
 fällig, Ziel ist eines mit Luft (unter 80 % in 5 Stunden, unter 90 % in der Woche), dessen
 Woche zuerst endet. Ohne Konto mit Luft wechselt nichts.
+
+Dazu das Wochenlimit eines einzelnen Modells (`weekly_scoped` mit `scope.model`, nur aus
+dem Poller; die Statuszeile kennt es nicht). Es zählt nur für Chats, deren Anzeigename
+(`model` in `<slot>.live.json`) den Modellnamen enthält, bei Arbeitern für den
+`--model`-Wert (in beide Richtungen enthalten). Fällig ab 98 %, Luft unter 90 % oder ohne
+solches Limit. Endet der Hauptverlauf eines Chats mit `rate_limit` und dem Text „hit your
+<Modell> limit“, gilt sein Konto für dieses Modell als voll, bis der Poller einen jüngeren
+Stand hat (`api_stop::model_limit_hit`). Ist der Standard fällig für ein Modell, das ein
+ihm folgender Chat haben will, wechselt der Standard nur auf ein Konto mit Luft dafür; ein
+normaler Wechsel bevorzugt solche Konten. Ohne Konto mit Luft startet der Chat am selben
+Konto mit `--model opus` (`opus[1m]`, wenn `model_id` `[1m]` trägt oder `ctx_tokens` über
+200 000 liegt) neu und merkt sich sein Modell in `slot_model.json`.
 
 Umzug eines Agenten mit Fenster (`account_moves.rs`): er wartet auf das Ende der Antwort,
 auf einem fälligen Konto aber nicht auf Unteragenten und auf die Hauptantwort höchstens
