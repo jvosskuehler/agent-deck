@@ -1,7 +1,7 @@
 //! Schnelles Hin und Her am Standard: nur der Stand, der eine Weile hält, zieht einen
 //! Agenten um (`deck_core::account_settle`).
 
-use deck_core::account_settle::SETTLE_S;
+use deck_core::account_settle::{REPORT_GAP_S, SETTLE_S};
 use deck_core::accounts::MAIN;
 
 use crate::tests_accounts::{agent, killed, launches, three_accounts};
@@ -35,4 +35,30 @@ fn a_default_that_comes_back_within_the_settle_time_restarts_nothing() {
     r.deck.tick(T0 + 0.8);
     r.deck.tick(T0 + 10.0);
     assert!(killed(&r).is_empty() && launches(&r).is_empty());
+}
+
+#[test]
+fn a_working_agent_whose_state_file_is_missing_for_a_moment_is_not_restarted() {
+    let mut r = three_accounts();
+    agent(&r, "B4", 40, "running");
+    let file = deck_core::paths::state_path(&r.deck.paths.state_dir, "B4");
+    let saved = std::fs::read(&file).unwrap();
+    r.deck.tick(T0);
+    r.deck.set_default_account("a2").unwrap();
+    r.deck.tick(T0 + 1.0);
+    r.deck.tick(T0 + 1.0 + SETTLE_S);
+
+    std::fs::remove_file(&file).unwrap();
+    r.deck.tick(T0 + 10.0);
+    std::fs::write(&file, "{halb").unwrap();
+    r.deck.tick(T0 + 11.0);
+    std::fs::write(&file, &saved).unwrap();
+    r.deck.tick(T0 + 12.0);
+    std::fs::remove_file(&file).unwrap();
+    r.deck.tick(T0 + 13.5);
+    assert!(killed(&r).is_empty() && launches(&r).is_empty(), "jede Lücke zählt für sich");
+
+    // Bleibt die Datei weg, hält den Agenten nichts mehr.
+    r.deck.tick(T0 + 13.5 + REPORT_GAP_S);
+    assert_eq!(killed(&r), vec![40]);
 }

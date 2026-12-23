@@ -170,16 +170,20 @@ Einstellungen steht; bestimmt wird das beim Start des Decks.
   auf, wo sie lief. Ein laufender Chat lässt sich nicht verschieben: Transcript, Pfade
   darin und Gedächtnis gehören zu Claudes Ordner der einen Seite.
 - Ordner, die eine Umgebung nicht öffnen kann, stehen grau da (unter Windows alles in
-  `\\wsl.localhost`, in WSL Netzfreigaben und andere Distros).
+  `\\wsl.localhost`, in WSL Netzfreigaben und andere Distros); der Ordner-Dialog fragt nach
+  so einem noch einmal. Ist Windows eingestellt, startet es dort wie beim ＋ in jedem.
 - Titel und Zusammenfassung schreibt das `claude` der Umgebung, die Kosten zählen beide.
-  Usage bleibt die der eingestellten. Ein Reserve-Agent wartet nur dort.
+  Usage bleibt die der eingestellten: Agenten in WSL melden ihre Auslastung getrennt
+  (`state\usage-live\main-wsl.json`). Ein Reserve-Agent wartet nur dort.
 - Hooks und Infozeile trägt der Installer auf beiden Seiten ein (`Install-OtherEnv`), ohne
   Vorgaben für Modus und Effort. Kam `claude` erst nach dem Deck auf den Rechner, zeigt die
   Kachel nichts, bis der Installer noch einmal lief.
 - Eine Distro als zweite Umgebung liest das Deck im Hintergrund nur, solange sie läuft
-  (`wsl.exe -l --running`): jeder Zugriff auf `\\wsl.localhost` startete sie sonst.
+  (`wsl.exe -l --running`, vor jedem Lesen gefragt): jeder Zugriff auf `\\wsl.localhost`
+  startete sie sonst. Schon gezählte Kosten bleiben stehen, wenn sie endet.
 - Grenze: ob „Bypass“ beim Durchschalten des Modus vorkommt, liest das Deck nur aus den
-  Claude-Einstellungen der eingestellten Umgebung.
+  Claude-Einstellungen der eingestellten Umgebung. Der Startmodus eines einzelnen WSL-Agenten
+  bleibt bis zu seiner ersten Nachricht leer.
 
 **Gemessen (24.11.2026, Test-VM, Server 2025, WSL 3.0.5, Ubuntu 24.04, je 20 Läufe):**
 
@@ -422,7 +426,9 @@ Ein Deck, das lebt, aber nichts zeigt, blockiert jeden Neustart: die
 Einzelinstanz-Sperre reicht das Signal an die tote Instanz weiter. Der Herzschlag merkt
 das nicht, ihn schreibt der Poll-Thread. Darum `ui_watch` (Hauptthread und Seite des
 sichtbaren Fensters, `ui-alive.json`, Selbst-Neustart nach 60 s) und `instance_guard`
-(ein neuer Start beendet eine hängende Instanz).
+(ein neuer Start beendet eine hängende Instanz). Ein offenes Menü hält den Hauptthread
+ebenfalls an, zählt aber als lebend, solange es auf Windows antwortet
+(`deck_win::window::menu_answers`).
 
 ### Store-Update beendet alle Agenten (15.11.2026, 04:28)
 

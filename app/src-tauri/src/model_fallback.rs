@@ -120,6 +120,10 @@ impl Deck {
         let mut hits = std::mem::take(&mut self.acc.model.hits);
         hits.retain(|(a, _, at)| polled(self, a) <= *at);
         for slot in self.wt.alive_slots().into_keys() {
+            // Er läuft unter der Anmeldung der anderen Umgebung, sein Limit sagt hier nichts.
+            if self.runs_elsewhere(&slot) {
+                continue;
+            }
             if self.states.get(&slot).and_then(|s| text(s.get(STOP_ERROR))) != Some(RATE_LIMIT) {
                 continue;
             }
@@ -200,7 +204,7 @@ impl Deck {
             let a = agent_account(self.store.slot_accounts.get(slot), &default, &list);
             let busy = self.acc.moves.iter().any(|m| m.slot == slot) || held.iter().any(|h| h == slot);
             let paused = self.acc.retry_after.get(slot).is_some_and(|t| now < *t);
-            if self.wt.is_closing(slot) || a.moving() || busy || paused {
+            if self.wt.is_closing(slot) || a.moving() || busy || paused || self.runs_elsewhere(slot) {
                 self.acc.model.forget(slot);
                 continue;
             }
@@ -236,6 +240,9 @@ impl Deck {
                     continue;
                 }
                 Brake::Wait | Brake::Held => continue,
+            }
+            if self.acc.gaps.open(slot) {
+                continue;
             }
             let urgent = matches!(step, ModelStep::Fallback { .. });
             let why = if self.acc.resting.contains(slot) { Some(MoveWait::Resting) } else { MoveWait::of(tile.status) };

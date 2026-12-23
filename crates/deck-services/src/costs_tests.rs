@@ -64,7 +64,7 @@ fn a_missing_account_folder_is_no_error_but_no_folder_at_all_is() {
 fn a_new_view_has_a_new_number_and_a_new_prefix_reads_everything_again() {
     let d = tempfile::tempdir().unwrap();
     fs::write(d.path().join("s1.jsonl"), format!("{}\n", line("a", r"C:\\R\\wt\\4258-api"))).unwrap();
-    let svc = CostService::new(quiet());
+    let svc = CostService::new(quiet(), Arc::new(|_| true));
     assert_eq!(svc.view_since(0), None, "vor dem ersten Lauf nichts Neues");
     svc.set_input(vec![d.path().to_path_buf()], "");
     assert!(svc.scan_now(NOW));
@@ -76,4 +76,27 @@ fn a_new_view_has_a_new_number_and_a_new_prefix_reads_everything_again() {
     assert!(svc.scan_now(NOW));
     let (_, v) = svc.view_since(n).unwrap();
     assert_eq!(ticket(v.as_ref().unwrap()), "DEMO-4258");
+}
+
+#[test]
+fn a_closed_folder_keeps_what_was_counted_and_goes_on_where_it_stopped() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let main = tempfile::tempdir().unwrap();
+    let distro = tempfile::tempdir().unwrap();
+    fs::write(main.path().join("s1.jsonl"), format!("{}\n", line("a", "C:/x"))).unwrap();
+    fs::write(distro.path().join("s2.jsonl"), format!("{}\n", line("b", "C:/x"))).unwrap();
+    let runs = Arc::new(AtomicBool::new(true));
+    let (open, root) = (runs.clone(), distro.path().to_path_buf());
+    let mut s = CostScanner::new(vec![main.path().to_path_buf(), root.clone()]).with_gate(Arc::new(move |p| p != root || open.load(Ordering::Relaxed)));
+    s.scan(NOW, "").unwrap();
+    assert_eq!(s.ledger().len(), 2);
+
+    runs.store(false, Ordering::Relaxed);
+    fs::write(distro.path().join("s2.jsonl"), format!("{}\n{}\n", line("b", "C:/x"), line("c", "C:/x"))).unwrap();
+    let stats = s.scan(NOW, "").unwrap();
+    assert_eq!((stats.roots_read, stats.files_read, s.ledger().len()), (1, 0, 2));
+
+    runs.store(true, Ordering::Relaxed);
+    let stats = s.scan(NOW, "").unwrap();
+    assert_eq!((stats.files_read, s.ledger().len()), (1, 3), "nur das Neue, nicht alles von vorn");
 }

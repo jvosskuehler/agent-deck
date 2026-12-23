@@ -25,9 +25,9 @@ fn the_last_closed_comes_back_first() {
     let mut s = ClosedChats::default();
     s.remember(&chat("A1", 1), 10.0);
     s.remember(&chat("B2", 2), 20.0);
-    assert_eq!(s.take_latest(|_| false).map(|c| c.slot), Some("B2".into()));
-    assert_eq!(s.take_latest(|_| false).map(|c| c.slot), Some("A1".into()));
-    assert_eq!(s.take_latest(|_| false), None);
+    assert_eq!(s.take_latest(|_| false, |_| true).map(|c| c.slot), Some("B2".into()));
+    assert_eq!(s.take_latest(|_| false, |_| true).map(|c| c.slot), Some("A1".into()));
+    assert_eq!(s.take_latest(|_| false, |_| true), None);
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn a_session_open_again_is_skipped_and_dropped() {
     s.remember(&chat("A1", 1), 1.0);
     s.remember(&chat("A2", 2), 2.0);
     let open = sid(2);
-    assert_eq!(s.take_latest(|x| x == open).map(|c| c.slot), Some("A1".into()));
+    assert_eq!(s.take_latest(|x| x == open, |_| true).map(|c| c.slot), Some("A1".into()));
     assert!(s.chats.is_empty());
 }
 
@@ -86,4 +86,16 @@ fn the_file_round_trips_and_garbage_reads_as_empty() {
     assert!(ClosedChats::load(Some(json!({"version": 99, "chats": []}))).chats.is_empty());
     let mixed = json!({"version": 1, "chats": [{"slot": "A1", "block": "A", "session_id": sid(1)}, {"slot": 5}, {"slot": "A2", "block": "A"}]});
     assert_eq!(ClosedChats::load(Some(mixed)).chats.len(), 1);
+}
+
+#[test]
+fn a_chat_that_cannot_open_now_stays_and_does_not_block_the_older_ones() {
+    use crate::restore::Env;
+    let mut s = ClosedChats::default();
+    s.remember(&Chat { env: Env::Windows, ..chat("A1", 1) }, 1.0);
+    s.remember(&Chat { env: Env::Wsl, ..chat("A2", 2) }, 2.0);
+    let windows_only = |c: &Chat| c.env == Env::Windows;
+    assert_eq!(s.take_latest(|_| false, windows_only).map(|c| c.slot), Some("A1".into()));
+    assert_eq!(s.take_latest(|_| false, windows_only), None);
+    assert_eq!(s.take_latest(|_| false, |_| true).map(|c| c.slot), Some("A2".into()));
 }

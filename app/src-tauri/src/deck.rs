@@ -53,6 +53,9 @@ pub struct Deck {
     pub env: deck_core::wsl::AgentEnv,
     /// Die zweite Umgebung daneben, für einzelne Agenten (`second_env.rs`).
     pub other: Option<deck_core::wsl::AgentEnv>,
+    /// Claudes settings.json der zweiten Umgebung, wenn das Windows ist. Die einer Distro liest
+    /// der Takt nicht: `\\wsl.localhost` kann unter der Sperre Sekunden dauern.
+    pub other_settings: Option<std::path::PathBuf>,
     /// WSL-Distros zur Wahl im Einstellungsfenster, einmal je Lauf gefragt.
     pub wsl_distros: std::sync::OnceLock<Vec<String>>,
     pub store: BindStore,
@@ -125,6 +128,7 @@ impl Deck {
         Deck {
             env: deck_core::wsl::AgentEnv::from_settings(&store.settings),
             other: None,
+            other_settings: None,
             wsl_distros: std::sync::OnceLock::new(),
             paths,
             store,
@@ -241,6 +245,7 @@ impl Deck {
     fn read_files(&mut self, now: f64) {
         let files = self.state_folder.read(&self.paths.state_dir);
         self.states = files.states;
+        self.acc.gaps.note(self.states.keys(), now);
         self.live = files.live;
         self.found = files.tickets;
         // Agenten in WSL melden ihren worktree als Linux-Pfad.
@@ -406,13 +411,17 @@ impl Deck {
     }
 
     /// Den Modus meldet Claude erst mit der ersten Nachricht. Bis dahin gilt der, mit dem der
-    /// Agent startete: bei einem fortgesetzten sein gemerkter, sonst der aus den Einstellungen.
+    /// Agent startete: bei einem fortgesetzten sein gemerkter, sonst der aus den Einstellungen
+    /// seiner Umgebung. Sind die nicht zu lesen, bleibt er leer.
     fn fill_start_modes(&mut self, view: &mut DeckView) {
-        let default = self.mode_cache.get(&self.paths.claude_settings).as_ref().and_then(|v| v.as_str()).map(deck_mode);
+        let mut start_mode = |file: &std::path::Path| self.mode_cache.get(file).as_ref().and_then(|v| v.as_str()).map(deck_mode);
+        let default = start_mode(&self.paths.claude_settings);
+        let other = self.other_settings.as_deref().and_then(start_mode);
         let snap = self.restore.tracker.snapshot();
         for t in view.blocks.iter_mut().flat_map(|b| b.tiles.iter_mut()).filter(|t| t.mode.is_empty()) {
             let kept = snap.chat(&t.slot).and_then(|c| c.mode.clone());
-            t.mode = kept.or_else(|| default.clone()).unwrap_or_default();
+            let start = if self.wt.env_of(&t.slot) == self.wt.default_env() { &default } else { &other };
+            t.mode = kept.or_else(|| start.clone()).unwrap_or_default();
         }
     }
 

@@ -52,6 +52,8 @@ pub struct AccountsState {
     pub waits: deck_core::account_wait::MoveWaits,
     /// Ziel je Slot und seit wann: ein Umzug beginnt erst, wenn es eine Weile hielt.
     pub settle: deck_core::account_settle::TargetSettle,
+    /// Agenten, deren Zustandsdatei gerade kurz fehlt: sie ziehen nicht um.
+    pub gaps: deck_core::account_settle::ReportGaps,
     /// Seit wann nur noch ein Unteragent arbeitet (eine neue Frage steht erst kurz danach im Transcript).
     pub helpers: deck_core::account_settle::TargetSettle,
     /// Seit wann die Hauptantwort auf einem fälligen Konto läuft (`DUE_REPLY_WAIT_S`).
@@ -85,6 +87,7 @@ impl Default for AccountsState {
             blocked: HashSet::new(),
             waits: Default::default(),
             settle: Default::default(),
+            gaps: Default::default(),
             helpers: Default::default(),
             reply: Default::default(),
             landed: Vec::new(),
@@ -133,7 +136,7 @@ impl Deck {
         list.iter()
             .map(|a| {
                 let st = self.acc.status.get(&a.id).cloned().unwrap_or_default();
-                let live = deck_core::claude::usage_live::read(&self.paths.state_dir, &a.id);
+                let live = deck_core::claude::usage_live::read(&self.paths.state_dir, self.live_name(&a.id));
                 let polled = self.services.account_snapshot(&a.id);
                 let usage = match (&polled, &live) {
                     (Some(p), Some(l)) => Some(deck_core::claude::usage_live::freshen(p, l, now)),
@@ -143,6 +146,11 @@ impl Deck {
                 (a.id.clone(), AccountInfo { signed_in: st.signed_in, mail: st.mail, usage, live, model_hits })
             })
             .collect()
+    }
+
+    /// Unter welchem Namen die Agenten dieses Kontos ihre Auslastung melden.
+    fn live_name<'a>(&self, id: &'a str) -> &'a str {
+        if id == MAIN && self.env.wsl().is_some() { deck_core::claude::usage_live::WSL_LOGIN } else { id }
     }
 
     /// Slots im Umzug mit ihrem Zielkonto, für die Ansicht.
@@ -212,6 +220,7 @@ impl Deck {
         if !self.accounts_enabled() {
             return;
         }
+        self.pin_wsl_agents();
         let list = self.account_list();
         if !self.acc.repaired {
             self.acc.repaired = true;

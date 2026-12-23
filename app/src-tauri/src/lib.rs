@@ -242,6 +242,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     let mut services = services;
     services.start_updater(&paths, ext.self_update());
     let mut deck = Deck::new(paths.clone(), wt, desktop.clone(), services);
+    deck.other_settings = other.as_ref().filter(|e| e.wsl().is_none()).map(|_| deck_core::claude::settings::settings_path());
     deck.other = other;
     deck.ext = ext.clone();
     deck.mono = Some(standby::mono);
