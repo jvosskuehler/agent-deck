@@ -101,6 +101,7 @@ schreibt in Tests nur unter `HKCU\Software\AgentDeckTest`.
 | `install --bin <ordner> --wsl <distro>` | dasselbe in Claudes `settings.json` der WSL-Distro (`deck_services::install_wsl`), Programme über ihren Linux-Pfad, Sicherung einer fremden Infozeile in `statusline.before.wsl.json`, verzeichnet unter `wsl` in `installed.json` |
 | `wsl-distros`, `wsl-probe --wsl <distro>` | für den Installer: Distros als JSON; Home, Einhängepunkt und Pfad von `claude` einer Distro |
 | `install --bin <ordner> [--statusline replace\|keep]` | acht Hooks (`deck_core::claude::hook_setup::HOOKS`, mit `PermissionRequest` und `StopFailure`; ein Update trägt sie nach, `uninstall` nimmt sie mit heraus) und die Infozeile (`statusLine`) in Claudes `settings.json` (`CLAUDE_CONFIG_DIR`, sonst `~\.claude`). Eine fremde Infozeile kommt vorher nach `%LOCALAPPDATA%\claude-agent-deck\statusline.before.json`; `deck-statusline` ruft sie weiter auf und hängt ihre Ausgabe an (`deck_hooks::chain`: Git Bash wie Claude Code, sonst `cmd`, höchstens 1 s, Fehler fallen still weg). `keep` lässt sie allein stehen. Fehlen Modus oder Effort: Bypass und high, verzeichnet. Vor jeder Änderung `settings.json.bak-<zeit>` daneben. |
+| `install … --no-defaults` | wie oben, aber ohne Vorgaben für Modus und Effort: für die zweite Umgebung neben der eingestellten |
 | `check --bin <ordner>` | Befunde: fehlende Einträge, `cmd /c`, Pfade ins Leere |
 | `look --from <ordner> [--remove]` | Papier-Look (`deck_services::look`): IBM Plex Mono nach `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, angemeldet unter `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` und in der Sitzung geladen (`AddFontResource`, `WM_FONTCHANGE`); übersprungen, wenn es die Datei oder den Namen beim Benutzer oder im System schon gibt. `themes\papier.json` und `agent-deck-wt.settings.json` in Claudes Ordner, `wt-faint-hell.hlsl` im App-Ordner. Eine vorhandene Datei, die nicht vom Deck stammt oder geändert wurde, bleibt. |
 | `shortcut [--bin <ordner>] [--remove]` | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Agent Deck.lnk` auf `bin\agent-deck.exe`, Arbeitsordner `bin`, Symbol aus der Exe, `System.AppUserModel.ID` = `AgentDeck.Panel` |
@@ -155,6 +156,30 @@ Erweiterung git in den Repos eines WSL-Agenten aufruft, tut das in der Distro
 (`wsl_cli::WslCli`), nicht mit Windows-git über die Freigabe: dort ist git langsam, sieht
 andere Dateirechte und Zeilenenden, und ein worktree, den der Agent in Linux angelegt
 hat, nennt Linux-Pfade.
+
+### Einzelne Agenten in der anderen Umgebung
+
+Rechtsklick auf ＋ › „Neue Windows-Session“ (bzw. „Neue WSL-Session“, wenn Windows
+eingestellt ist). Anlass: Claude in Chrome geht unter Windows, aus WSL nicht. Den Eintrag
+gibt es, wenn unter Windows ein `claude` liegt bzw. die Distro samt Home in den
+Einstellungen steht; bestimmt wird das beim Start des Decks.
+
+- Ihre Kachel trägt ein kleines Zeichen hinter dem Status; Agenten der eingestellten
+  Umgebung haben keins.
+- Neustart, Absturz, Neustart von Windows, „Letzte Sessions“: jede Session geht dort wieder
+  auf, wo sie lief. Ein laufender Chat lässt sich nicht verschieben: Transcript, Pfade
+  darin und Gedächtnis gehören zu Claudes Ordner der einen Seite.
+- Ordner, die eine Umgebung nicht öffnen kann, stehen grau da (unter Windows alles in
+  `\\wsl.localhost`, in WSL Netzfreigaben und andere Distros).
+- Titel und Zusammenfassung schreibt das `claude` der Umgebung, die Kosten zählen beide.
+  Usage bleibt die der eingestellten. Ein Reserve-Agent wartet nur dort.
+- Hooks und Infozeile trägt der Installer auf beiden Seiten ein (`Install-OtherEnv`), ohne
+  Vorgaben für Modus und Effort. Kam `claude` erst nach dem Deck auf den Rechner, zeigt die
+  Kachel nichts, bis der Installer noch einmal lief.
+- Eine Distro als zweite Umgebung liest das Deck im Hintergrund nur, solange sie läuft
+  (`wsl.exe -l --running`): jeder Zugriff auf `\\wsl.localhost` startete sie sonst.
+- Grenze: ob „Bypass“ beim Durchschalten des Modus vorkommt, liest das Deck nur aus den
+  Claude-Einstellungen der eingestellten Umgebung.
 
 **Gemessen (24.11.2026, Test-VM, Server 2025, WSL 3.0.5, Ubuntu 24.04, je 20 Läufe):**
 
@@ -313,6 +338,8 @@ Fortsetzen ist gescheitert“. Dazu „Agent B3: Antwort endete mit einem API-Fe
 - Wird das Deck aus dem Fenster eines Agenten gestartet, erbt es dessen
   `CLAUDE_CONFIG_DIR`. Zeigt der in den Ordner eines weiteren Kontos, übernimmt das Deck
   ihn nicht (Zeile im Log), sonst hielte es dieses Konto für das Hauptkonto.
+- **Einzelne Agenten in WSL** bei Windows als Vorgabe sind auf das Hauptkonto festgelegt;
+  sie ziehen nie um, und ihr Kontomenü fehlt.
 - **Agenten in WSL:** nur das Hauptkonto. Junctions und das Setzen von
   `CLAUDE_CONFIG_DIR` im Startskript sind der Windows-Weg; mit `agent_env` = `wsl` lehnen
   die Konto-Befehle mit einem Satz ab, die Ansicht trägt keine Konten, und Einträge in
@@ -594,7 +621,8 @@ Auch nach Stromausfall oder Absturz von Windows (`deck_core::restore_plan`).
   Kachel sagt „Fortsetzen gescheitert“, bis wieder etwas kommt; kein zweiter Versuch.
 - **Nur das Deck neu gestartet:** lebende Fenster bleiben, wie sie sind; Chats, deren
   Shell in dieser Sitzung starb, bleiben zu.
-- **WSL:** ein Chat kommt nur in der Umgebung zurück, in der er lief (`agent_env`).
+- **WSL und Windows:** jeder Chat kommt in der Umgebung zurück, in der er lief. Gibt es
+  sie nicht mehr (Distro oder `claude` weg), bleibt er zu, Grund „Umgebung fehlt“.
 - **Ordner:** ein Chat geht in dem Ordner wieder auf, in dem seine Session startete, auch
   wenn Claude inzwischen woanders arbeitet (etwa in einem worktree): Projektregeln und
   Projekt-Gedächtnis hängen daran. Erkannt am Projektordner des Transcripts
@@ -622,6 +650,10 @@ Nur gegen Attrappen getestet:
   geht an der Maus auf und hält das Panel offen; „Letzte Sessions“ setzt in der vorhandenen
   Reihe fort (WSL und Windows); „Anderer Ordner …“ zeigt den Dialog vor dem Panel. Das Menü
   geht sofort auf (Transcripts liest ein Hintergrund-Thread alle 30 s).
+- Agenten in beiden Umgebungen (23.12.2026 nur gegen Attrappen): „Neue Windows-Session“ aus
+  einem Deck mit WSL-Agenten meldet Status, Titel und Modell; Claude in Chrome geht dort;
+  „Letzte Sessions“ rollt bei 50 Einträgen; Neustart des Decks und von Windows bringt beide
+  Sorten dorthin zurück, wo sie liefen.
 - Installation aus dem Paket auf einem frischen Rechner (Server 2025, nur PowerShell 5.1):
   Windows-Suche findet „Agent Deck“, das Terminal lädt das Fragment.
 - Papier-Look und Deinstallation auf einem frischen Rechner (17.11.2026 nur gegen

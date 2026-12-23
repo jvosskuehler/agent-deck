@@ -49,7 +49,7 @@ fn the_hooks_call_the_windows_programs_by_their_linux_path_and_never_veto() {
     let d = tempfile::tempdir().unwrap();
     let t = target(d.path());
     let mut m = Installed::default();
-    let r = install(&t, StatusLine::Replace, &mut m);
+    let r = install(&t, StatusLine::Replace, Defaults::Fill, &mut m);
     assert!(r.is_ok(), "{r:?}");
     let s = deck_core::claude::settings::load(&t.settings);
     let cmd = s["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
@@ -68,7 +68,7 @@ fn a_foreign_statusline_in_the_distro_is_saved_apart_and_comes_back_on_uninstall
     let before = json!({"statusLine": {"type": "command", "command": "~/.claude/line.sh"}});
     deck_core::claude::settings::save(before.as_object().unwrap(), &t.settings).unwrap();
     let mut m = Installed::default();
-    assert!(install(&t, StatusLine::Replace, &mut m).is_ok());
+    assert!(install(&t, StatusLine::Replace, Defaults::Fill, &mut m).is_ok());
     assert!(t.saved.is_file(), "eigene Sicherung für WSL");
     let r = uninstall(&t.saved, &Fake::ok(), &mut m);
     assert!(r.is_ok(), "{r:?}");
@@ -81,7 +81,7 @@ fn the_check_asks_the_windows_side_whether_the_programs_exist() {
     let d = tempfile::tempdir().unwrap();
     let t = target(d.path());
     let mut m = Installed::default();
-    install(&t, StatusLine::Replace, &mut m);
+    install(&t, StatusLine::Replace, Defaults::Fill, &mut m);
     // C:\Users\dev\… gibt es auf dem Testrechner nicht: jeder Hook zeigt ins Leere.
     let r = check(&t);
     assert!(r.fails() >= 6, "{r:?}");
@@ -105,7 +105,7 @@ fn with_linux_hooks_in_the_distro_they_run_first_and_the_exe_only_when_they_are_
     assert!(call.iter().any(|a| a.contains("install -m 755")), "ausführbar kopiert: {call:?}");
 
     let mut m = Installed::default();
-    assert!(install(&t, StatusLine::Replace, &mut m).is_ok());
+    assert!(install(&t, StatusLine::Replace, Defaults::Fill, &mut m).is_ok());
     let s = deck_core::claude::settings::load(&t.settings);
     let cmd = s["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
     assert_eq!(

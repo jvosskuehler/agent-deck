@@ -36,8 +36,9 @@ impl Deck {
         let prefix = self.ticket_prefix();
         // Pfade so, wie der Agent sie versteht: in WSL schreibt er den Marker über
         // `/mnt/c/…` und kennt die Repos unter ihrem Linux-Pfad.
-        let hub = self.hub_root(slot).map(|h| self.env.for_agent(&h));
-        let state = std::path::PathBuf::from(self.env.for_agent(&self.paths.state_dir.to_string_lossy()));
+        let env = self.env_of_slot(slot);
+        let hub = self.hub_root(slot).map(|h| env.for_agent(&h));
+        let state = std::path::PathBuf::from(env.for_agent(&self.paths.state_dir.to_string_lossy()));
         let text = ticket_prompt(&state, slot, ticket, "", &prefix, hub.as_deref());
         self.wt.send_text(slot, &text, true);
     }
@@ -68,7 +69,7 @@ impl Deck {
             e.on_slot_released(self, slot, ticket.as_deref());
         }
         if let Some(path) = self.worktrees.get(slot).filter(|p| !p.trim().is_empty()) {
-            let wsl = self.env.wsl().and_then(|w| Some((w.distro.clone(), w.to_linux(path)?)));
+            let wsl = self.env_of_slot(slot).wsl().and_then(|w| Some((w.distro.clone(), w.to_linux(path)?)));
             self.services.remember_worktree(path, wsl.as_ref().map(|(d, l)| (d.as_str(), l.as_str())), crate::now());
         }
         self.clear_worktree_marker(slot);

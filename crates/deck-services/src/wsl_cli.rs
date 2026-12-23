@@ -75,6 +75,15 @@ pub fn distros(cli: &dyn WslCli) -> Vec<(String, bool)> {
     }
 }
 
+/// Läuft die Distro gerade? Fragt nur ab, startet sie nicht. Vor Lesezugriffen, die niemand
+/// verlangt hat: jeder Zugriff auf `\\wsl.localhost` startet sie sonst.
+pub fn is_running(cli: &dyn WslCli, distro: &str) -> bool {
+    match cli.run(&args(&["-l", "--running", "-q"]), PROBE_TIMEOUT) {
+        Ok((0, out)) => decode_wsl_output(&out).lines().any(|l| l.trim().eq_ignore_ascii_case(distro)),
+        _ => false,
+    }
+}
+
 /// Home und Einhängepunkt der Distro. `None`: Distro startet nicht oder antwortet nicht.
 pub fn probe(cli: &dyn WslCli, distro: &str) -> Option<Wsl> {
     let script = r#"printf '%s\n' "$HOME"; wslpath -u 'C:\' 2>/dev/null"#;

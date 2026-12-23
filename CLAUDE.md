@@ -102,6 +102,11 @@ zurück, wo es dem Agenten oder `wsl.exe` einen Pfad gibt (`AgentEnv::for_agent`
 steht dort hinter `#[cfg(windows)]`, die Linux-Fassungen laufen in der Distro.
 Einzelheiten: `docs/BETRIEB.md` („Agenten in WSL“), `docs/DATEIEN.md`.
 
+`agent_env` ist nur die Vorgabe: ein einzelner Agent kann in der anderen Umgebung laufen
+(Menü der ＋-Karte, `second_env.rs`). Wer wissen will, wo ein Agent läuft, fragt
+`WtHost::env_of(slot)` bzw. `Deck::env_of_slot(slot)`, nie `Deck::env`: das ist die
+Umgebung neuer Agenten und die der Usage.
+
 ## Fallen, die schon einmal wehgetan haben
 
 - **Tests dürfen nie echte Eingriffe auslösen** (taskkill, Fenster schließen, Programme

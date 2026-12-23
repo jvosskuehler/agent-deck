@@ -13,6 +13,7 @@ impl WtHost {
     #[allow(clippy::too_many_arguments)]
     pub fn reopen_agent(
         &mut self,
+        env: Env,
         win: &str,
         prefer: &str,
         cwd: Option<&str>,
@@ -21,11 +22,14 @@ impl WtHost {
         account: Option<&LaunchAccount>,
         hidden: bool,
     ) -> Option<String> {
+        if !self.can_open(env, prefer) {
+            return None;
+        }
         let block = self.folder(win)?;
         let taken = self.taken_but(win, Some(prefer));
         let fits = wt::split_slot(prefer).is_some_and(|(w, _)| w == win) && !taken.iter().any(|t| t == prefer);
         let name = if fits { prefer.to_string() } else { wt::next_slot(win, &taken) };
-        let folder = self.reopen_folder(cwd).unwrap_or(block);
+        let folder = self.reopen_folder(env, cwd).unwrap_or(block);
         let mut argv = match wt::claude_argv(None, Some(args)) {
             Ok(a) => a,
             Err(e) => {
@@ -35,10 +39,10 @@ impl WtHost {
         };
         argv.extend(prompt.map(String::from));
         if !hidden || !fits {
-            self.open_agent(win, &name, &folder, &argv, account);
+            self.open_agent(env, win, &name, &folder, &argv, account);
             return Some(name);
         }
-        self.open_hidden(win, &name, &folder, &argv, account);
+        self.open_hidden(env, win, &name, &folder, &argv, account);
         Some(name)
     }
 
@@ -50,9 +54,9 @@ impl WtHost {
 
     /// Der Arbeitsordner für den Start: unter Windows nur, wenn es ihn gibt. In WSL zählt,
     /// dass er in der Distro liegt; nachsehen ginge erst, wenn die Distro läuft.
-    fn reopen_folder(&self, cwd: Option<&str>) -> Option<String> {
+    fn reopen_folder(&self, env: Env, cwd: Option<&str>) -> Option<String> {
         let cwd = cwd.filter(|c| !c.trim().is_empty())?;
-        match &self.setup.wsl {
+        match self.setup.wsl_for(env) {
             Some(l) => l.wsl.to_linux(cwd).map(|_| cwd.to_string()),
             None => std::path::Path::new(cwd).is_dir().then(|| cwd.to_string()),
         }
@@ -61,12 +65,13 @@ impl WtHost {
     /// Ein Agentenfenster öffnen und gleich verstecken, unter dem Vorhang über dem Monitor
     /// des Blocks: der Host kachelt es nicht (es steht in der Ablage), und den Fokus
     /// bekommt das Fenster zurück, das ihn vorher hatte.
-    fn open_hidden(&mut self, win: &str, name: &str, folder: &str, argv: &[String], account: Option<&LaunchAccount>) {
+    fn open_hidden(&mut self, env: Env, win: &str, name: &str, folder: &str, argv: &[String], account: Option<&LaunchAccount>) {
         note(format!("Agent {name}: wird versteckt geöffnet (Ablage)"));
         let (spot, _, _) = self.next_spot(win);
         let target = spot.as_ref().map(|(_, r)| *r);
         self.pending.insert(name.to_string(), (self.clock)());
-        let line = self.window_line(name, folder, argv, spot.as_ref().map(|(sp, _)| sp), account);
+        self.remember_env(name, env);
+        let line = self.window_line(env, name, folder, argv, spot.as_ref().map(|(sp, _)| sp), account);
         let (launcher, d, hold) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone());
         let name = name.to_string();
         self.worker.run(move || {

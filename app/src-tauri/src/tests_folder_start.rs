@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use deck_core::restore::Env;
 use deck_core::start_folders::pinned;
 
 use crate::tests::{Rig, rig};
@@ -30,7 +31,7 @@ fn a_session_in_another_folder_joins_the_existing_row_and_runs_in_its_folder() {
     let mut r = rig();
     r.wt_block("A", "Repos");
     let api = folder(&r, "api");
-    r.deck.start_in(&s(&api), 100.0);
+    r.deck.start_in(Env::Windows, &s(&api), 100.0);
     assert_eq!(r.deck.wt.blocks().len(), 1, "keine zweite Reihe");
     let argv = launched_in(&r);
     assert!(argv.contains(&"deck-A1".to_string()), "erster Slot der Reihe: {argv:?}");
@@ -42,18 +43,18 @@ fn a_session_in_another_folder_joins_the_existing_row_and_runs_in_its_folder() {
 fn without_any_row_the_first_session_opens_one_over_its_folder() {
     let mut r = rig();
     let api = folder(&r, "api");
-    r.deck.start_in(&s(&api), 100.0);
+    r.deck.start_in(Env::Windows, &s(&api), 100.0);
     assert_eq!(r.deck.wt.blocks(), [("A".to_string(), s(&api))]);
     assert_eq!(r.deck.store.bindings.get("A").map(String::as_str), Some("api"));
     let web = folder(&r, "web");
-    r.deck.start_in(&s(&web), 101.0);
+    r.deck.start_in(Env::Windows, &s(&web), 101.0);
     assert_eq!(r.deck.wt.blocks().len(), 1, "die zweite kommt in dieselbe Reihe");
 }
 
 #[test]
 fn a_missing_folder_starts_nothing_and_adds_no_row() {
     let mut r = rig();
-    r.deck.start_in(&s(&r.deck.paths.app_dir.join("weg")), 100.0);
+    r.deck.start_in(Env::Windows, &s(&r.deck.paths.app_dir.join("weg")), 100.0);
     assert!(r.deck.wt.blocks().is_empty());
     assert!(r.launcher.0.lock().unwrap().is_empty());
 }
@@ -63,7 +64,7 @@ fn resuming_a_session_opens_it_with_resume_and_no_model_or_effort_in_its_folder(
     let mut r = rig();
     r.wt_block("A", "Repos");
     let web = folder(&r, "web");
-    r.deck.resume_session(SID, &s(&web), 100.0);
+    r.deck.resume_session(Env::Windows, SID, &s(&web), 100.0);
     let argv = launched_in(&r);
     assert!(argv.contains(&s(&web)), "{argv:?}");
     assert_eq!(r.last_claude_args(), ["--resume", SID], "die Session behält Modell und Effort");
@@ -75,8 +76,8 @@ fn resuming_a_session_opens_it_with_resume_and_no_model_or_effort_in_its_folder(
 fn a_resume_with_a_bad_session_id_or_a_vanished_folder_starts_nothing() {
     let mut r = rig();
     let web = folder(&r, "web");
-    r.deck.resume_session("x\"; rm -rf /", &s(&web), 100.0);
-    r.deck.resume_session(SID, &s(&r.deck.paths.app_dir.join("weg")), 100.0);
+    r.deck.resume_session(Env::Windows, "x\"; rm -rf /", &s(&web), 100.0);
+    r.deck.resume_session(Env::Windows, SID, &s(&r.deck.paths.app_dir.join("weg")), 100.0);
     assert!(r.launcher.0.lock().unwrap().is_empty());
     assert!(r.deck.wt.blocks().is_empty());
 }
@@ -99,7 +100,7 @@ fn a_resumed_session_runs_under_the_default_account() {
     let mut r = three_accounts();
     r.deck.set_default_account("a2").unwrap();
     let web = folder(&r, "web");
-    r.deck.resume_session(SID, &s(&web), 100.0);
+    r.deck.resume_session(Env::Windows, SID, &s(&web), 100.0);
     let slot = r.deck.await_new.as_ref().and_then(|a| a.target.clone()).expect("kein Start");
     assert_eq!(r.deck.store.slot_accounts.get(&slot).map(|a| a.account.as_str()), Some("a2"));
 }

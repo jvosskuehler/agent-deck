@@ -151,7 +151,7 @@ impl WtHost {
             let r = d.frame_rect(h)?;
             Some(wt::spot((i64::from(r.left), i64::from(r.top), i64::from(r.width()), i64::from(r.height())), d.scale_of(h), self.cell))
         });
-        let line = self.window_line(slot, &folder, &argv, spot.as_ref(), account);
+        let line = self.window_line(self.env_of(slot), slot, &folder, &argv, spot.as_ref(), account);
         note(format!("Agent {slot}: wird neu geöffnet (pid {pid})"));
         let (failed, dropped) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let parked_now = Arc::new(AtomicBool::new(parked));

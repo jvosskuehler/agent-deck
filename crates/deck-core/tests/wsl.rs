@@ -1,7 +1,7 @@
 //! Agenten in WSL: Pfade, Start und die Antworten von `wsl.exe` (`deck_core::wsl`).
 
 use deck_core::wsl::{self, AgentEnv, Wsl};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn ubuntu() -> Wsl {
     Wsl::new("Ubuntu", "/home/dev", "/mnt/")
@@ -181,4 +181,26 @@ fn a_wsl_window_runs_the_launcher_instead_of_powershell() {
     let argv = deck_core::wt::wt_argv_cmd("wt.exe", "A1", r"C:\Users\x", &cmd, Some(deck_core::wt::PROFILE), None, None);
     assert_eq!(&argv[argv.len() - 4..], ["-d", r"C:\Users\x", r"C:\bin\deck-wsl.exe", "SPEC"]);
     assert!(!argv.iter().any(|a| a.contains("pwsh")));
+}
+
+#[test]
+fn the_second_environment_is_windows_with_its_own_claude_or_the_remembered_distro() {
+    let s = |v: Value| v.as_object().unwrap().clone();
+    let on = s(json!({"agent_env": "wsl", "wsl_distro": "Ubuntu", "wsl_home": "/home/dev"}));
+    let wsl = AgentEnv::from_settings(&on);
+    assert_eq!(wsl.second(&on, true), Some(AgentEnv::Windows));
+    assert_eq!(wsl.second(&on, false), None, "ohne claude unter Windows kein zweiter Weg");
+    let off = s(json!({"agent_env": "windows", "wsl_distro": "Ubuntu", "wsl_home": "/home/dev"}));
+    assert_eq!(AgentEnv::from_settings(&off).second(&off, true), Some(wsl));
+    let unknown = s(json!({"agent_env": "windows", "wsl_distro": "Ubuntu"}));
+    assert_eq!(AgentEnv::Windows.second(&unknown, true), None, "ohne Home wird die Distro nicht gestartet");
+}
+
+#[test]
+fn a_folder_opens_only_where_its_agent_can_work_in_it() {
+    let wsl = AgentEnv::Wsl(Wsl::new("Ubuntu", "/home/dev", "/mnt/"));
+    let (drive, share, other) = (r"C:\Repos\api", r"\\wsl.localhost\Ubuntu\home\dev\api", r"\\wsl$\Debian\srv");
+    assert!(wsl.opens(drive) && wsl.opens(share) && !wsl.opens(other));
+    assert!(AgentEnv::Windows.opens(drive) && !AgentEnv::Windows.opens(share) && !AgentEnv::Windows.opens(other));
+    assert!(AgentEnv::Windows.opens(r"\\server\share\api"), "eine Netzfreigabe ist Windows");
 }

@@ -120,7 +120,8 @@ impl Deck {
         let accounts = self.account_list();
         let running = self.running_account(&plan.slot, &accounts);
         let account = self.launch_account(&running, &accounts);
-        let name = self.wt.resume_agent(&win, &plan.slot, plan.cwd.as_deref(), &args, prompt, account.as_ref());
+        let env = self.wt.env_of(&plan.slot);
+        let name = self.wt.resume_agent(env, &win, &plan.slot, plan.cwd.as_deref(), &args, prompt, account.as_ref());
         if let Some(n) = &name {
             self.note_started_in(n, plan.cwd.as_deref(), &win);
             self.resume_memo.record(&plan.session_id, now);

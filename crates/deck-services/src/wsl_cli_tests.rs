@@ -39,3 +39,13 @@ fn claude_counts_as_installed_only_with_a_path_from_the_login_shell() {
     assert_eq!(cli.calls.lock().unwrap()[0], ["-d", "Ubuntu", "-e", "bash", "-lic", "command -v claude"]);
     assert_eq!(claude_path(&FakeWsl::new(vec![(1, "")]), "Ubuntu"), None);
 }
+
+#[test]
+fn a_distro_counts_as_running_only_when_wsl_lists_it() {
+    let cli = FakeWsl::new(vec![(0, "Debian\nUbuntu\n")]);
+    assert!(is_running(&cli, "Ubuntu"));
+    assert_eq!(cli.calls.lock().unwrap()[0], ["-l", "--running", "-q"], "kein Aufruf in die Distro");
+    assert!(!is_running(&FakeWsl::new(vec![(0, "Ubuntu-24.04\n")]), "Ubuntu"));
+    // Läuft keine, endet `wsl.exe` mit einem Fehler und einem Satz in der Sprache von Windows.
+    assert!(!is_running(&FakeWsl::new(vec![(1, "There are no running distributions.")]), "Ubuntu"));
+}

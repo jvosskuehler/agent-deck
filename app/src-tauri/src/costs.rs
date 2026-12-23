@@ -50,9 +50,10 @@ pub fn start(app: &AppHandle) {
     app.manage(Arc::new(CostsState { service, seen: Mutex::new(0), last: Mutex::new(None) }));
 }
 
-/// Die Ordner `projects` aller Konten, das Hauptkonto zuerst.
+/// Die Ordner `projects` aller Konten, das Hauptkonto zuerst, dann der der zweiten Umgebung.
 fn roots(deck: &Deck) -> Vec<PathBuf> {
-    deck.account_list().into_iter().map(|a| a.dir.join("projects")).collect()
+    let other = deck.other.as_ref().filter(|e| crate::second_env::readable(e)).and_then(crate::second_env::projects_of);
+    deck.account_list().into_iter().map(|a| a.dir.join("projects")).chain(other).collect()
 }
 
 /// Unter der Sperre des Decks: Ordner, Kürzel und die freie Kachel.

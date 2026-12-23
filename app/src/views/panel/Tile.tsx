@@ -22,8 +22,11 @@ import {
   type StatusStamp,
 } from "../../logic/status";
 import { useScheme } from "../useScheme";
+import { EnvIcon } from "../icons";
 import { AccountPill } from "./AccountPill";
 import { FolderPill } from "./FolderPill";
+
+const ENV_NAME = { windows: "Windows", wsl: "WSL" } as const;
 
 export interface TileHandlers {
   onPointerDown(slot: string, e: PointerEvent<HTMLElement>): void;
@@ -87,7 +90,7 @@ function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, pla
       style={style}
       role="button"
       tabIndex={0}
-      aria-label={`${tile.slot} ${tile.statusLabel}${tile.title ? `: ${tile.title}` : ""}`}
+      aria-label={`${tile.slot}${tile.otherEnv ? ` ${ENV_NAME[tile.otherEnv]}` : ""} ${tile.statusLabel}${tile.title ? `: ${tile.title}` : ""}`}
       onPointerDown={(e) => handlers.onPointerDown(tile.slot, e)}
       onPointerMove={handlers.onPointerMove}
       onPointerUp={handlers.onPointerUp}
@@ -132,6 +135,11 @@ function TileCard({ tile, lang, offset, lifted, landing, settling, handlers, pla
         <span className="tile-status" style={{ color: look.ink }}>
           {tile.statusLabel}
         </span>
+        {tile.otherEnv && (
+          <span className="tile-env">
+            <EnvIcon env={tile.otherEnv} />
+          </span>
+        )}
         <span className="tile-spacer" />
         {meta && <span className="tile-meta">{meta}</span>}
       </span>

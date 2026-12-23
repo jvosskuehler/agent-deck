@@ -16,6 +16,7 @@ use deck_core::config::{HOVER_SUMMARY, HOVER_SUMMARY_PREFETCH, TICKET_AUTODETECT
 use deck_core::git_head::{BranchCache, GitFs, NoGit};
 use deck_core::i18n::Lang;
 use deck_core::view::UsageView;
+use deck_core::wsl::AgentEnv;
 use deck_services::orphans::{OrphanWatch, Win32Source};
 use deck_services::worktree_cleanup::{RealGit, WorktreeCleanup};
 use deck_services::summary::{ChatInfo, InfoCallback, SummaryService};
@@ -23,6 +24,7 @@ use deck_services::updater::{PowerShellLauncher, Updater, UreqReleases};
 use deck_services::usage::UsageService;
 
 use crate::app_paths::Paths;
+use crate::second_env::projects_of;
 
 /// So oft (s) wird nach Chat-Infos offener Agenten geschaut (Python `PREFETCH_EVERY_S`).
 const PREFETCH_EVERY_S: f64 = 5.0;
@@ -40,6 +42,9 @@ pub struct Services {
     #[cfg(test)]
     pub test_usage: HashMap<String, deck_core::claude::usage::UsageSnapshot>,
     summary: Option<Arc<SummaryService>>,
+    /// Dasselbe für Sessions der zweiten Umgebung ([`Services::set_other_sessions`]).
+    other_summary: Option<Arc<SummaryService>>,
+    other_sessions: std::collections::HashSet<String>,
     refs: Arc<Mutex<HashMap<String, Refs>>>,
     wake: Wake,
     /// Zusammenfassungen vorab erzeugen (kostet `claude`-Läufe).
@@ -63,6 +68,8 @@ impl Services {
             #[cfg(test)]
             test_usage: HashMap::new(),
             summary: None,
+            other_summary: None,
+            other_sessions: Default::default(),
             refs: Arc::default(),
             wake: Arc::new(|| {}),
             prefetch_summaries: false,
@@ -76,19 +83,26 @@ impl Services {
 
     /// Alle Dienste, echt.
     /// Bei Agenten in WSL (`env`): Zusammenfassung mit dem `claude` der Distro, Usage mit
-    /// deren Anmeldung.
-    pub fn system(paths: &Paths, lang: Lang, wake: Wake, env: &deck_core::wsl::AgentEnv) -> Services {
+    /// deren Anmeldung. `other` = die zweite Umgebung: ihre Sessions fasst ihr eigenes
+    /// `claude` zusammen, Usage bleibt die der eingestellten.
+    pub fn system(paths: &Paths, lang: Lang, wake: Wake, env: &AgentEnv, other: Option<&AgentEnv>) -> Services {
         let wsl = env.wsl();
-        let summary = Arc::new(match wsl {
-            Some(w) => SummaryService::system_wsl(&paths.state_dir, paths.projects_dir.clone(), &w.distro),
-            None => SummaryService::system(&paths.state_dir),
-        });
+        let summarizer = |env: &AgentEnv| {
+            let s = Arc::new(match env.wsl() {
+                // Ohne Home der Distro kein Ordner: dann findet der Dienst nichts, bleibt aber in WSL.
+                Some(w) => SummaryService::system_wsl(&paths.state_dir, projects_of(env).unwrap_or_else(|| paths.projects_dir.clone()), &w.distro),
+                None => SummaryService::system(&paths.state_dir),
+            });
+            s.set_log(Arc::new(crate::applog::note));
+            s
+        };
+        let summary = summarizer(env);
         summary.prune(SUMMARY_KEEP_DAYS);
-        summary.set_log(Arc::new(crate::applog::note));
-        if wsl.is_none() {
+        let other_summary = other.map(summarizer);
+        if [Some(env), other].into_iter().flatten().any(|e| e.wsl().is_none()) {
             let titles = deck_services::resume_title::ResumeTitles::new(
                 deck_core::claude::summary_cache::summary_dir(&paths.state_dir),
-                paths.projects_dir.clone(),
+                deck_core::claude::summary_cache::projects_dir(),
                 deck_core::paths::claude_dir().join("sessions"),
             );
             deck_services::resume_title::start(titles, Arc::new(crate::applog::note));
@@ -109,6 +123,8 @@ impl Services {
             #[cfg(test)]
             test_usage: HashMap::new(),
             summary: Some(summary),
+            other_summary,
+            other_sessions: Default::default(),
             refs: Arc::default(),
             wake,
             prefetch_summaries: HOVER_SUMMARY && HOVER_SUMMARY_PREFETCH,
@@ -143,9 +159,19 @@ impl Services {
     /// Ab sofort mit diesem Projektkürzel im Chat suchen (`Deck::ticket_prefix`; leer =
     /// allgemein).
     pub fn set_ticket_prefix(&self, prefix: &str) {
-        if let Some(s) = &self.summary {
+        for s in self.summary.iter().chain(&self.other_summary) {
             s.set_project_key(Some(prefix));
         }
+    }
+
+    /// Vom Takt: Sessions, die in der zweiten Umgebung laufen.
+    pub fn set_other_sessions(&mut self, sessions: std::collections::HashSet<String>) {
+        self.other_sessions = sessions;
+    }
+
+    /// Der Dienst, der das Transcript dieser Session lesen kann.
+    fn summary_for(&self, session_id: &str) -> Option<&Arc<SummaryService>> {
+        self.other_summary.as_ref().filter(|_| self.other_sessions.contains(session_id)).or(self.summary.as_ref())
     }
 
     /// Unter welchem Konto das Lagebild `claude` fragt (`None` = Hauptkonto).
@@ -252,7 +278,7 @@ impl Services {
     /// Bezüge und (mit `summarize`) die Zusammenfassung im Hintergrund sicherstellen.
     /// Was ankommt, weckt den Takt (Karte und Tooltip ziehen nach).
     pub fn request_info(&self, session_id: &str, cwd: &str, lang: Lang, summarize: bool) {
-        let Some(s) = &self.summary else { return };
+        let Some(s) = self.summary_for(session_id) else { return };
         if !(TICKET_AUTODETECT || summarize) {
             return;
         }

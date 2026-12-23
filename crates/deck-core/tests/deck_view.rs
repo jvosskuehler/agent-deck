@@ -35,6 +35,7 @@ struct Fixture {
     home: Option<String>,
     active: Option<String>,
     started_in: std::collections::BTreeMap<String, String>,
+    other_env: std::collections::BTreeMap<String, deck_core::restore::Env>,
 }
 
 impl Fixture {
@@ -56,6 +57,7 @@ impl Fixture {
             home: Some("B".into()),
             active: None,
             started_in: Default::default(),
+            other_env: Default::default(),
         }
     }
 
@@ -87,6 +89,7 @@ impl Fixture {
             usage: None,
             accounts: None,
             started_in: &self.started_in,
+            other_env: &self.other_env,
         };
         f(&input)
     }

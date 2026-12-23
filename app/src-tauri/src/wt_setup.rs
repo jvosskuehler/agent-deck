@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use deck_core::paths::WT_HOSTS_FILE;
+use deck_core::restore::Env;
 use deck_core::wsl::{AgentEnv, Wsl};
 use deck_core::wt;
 use deck_win::effects::{ConsoleInput, Desktop, Processes};
@@ -39,6 +40,20 @@ pub struct WtSetup {
     pub profile: Option<String>,
     /// Agenten in WSL: statt PowerShell steht `deck-wsl.exe` im Fenster.
     pub wsl: Option<WslLaunch>,
+    /// WSL als zweite Umgebung, wenn die Agenten sonst unter Windows laufen.
+    pub other_wsl: Option<WslLaunch>,
+}
+
+impl WtSetup {
+    /// Wo neue Agenten starten.
+    pub fn default_env(&self) -> Env {
+        if self.wsl.is_some() { Env::Wsl } else { Env::Windows }
+    }
+
+    /// Der Start in WSL für `env`; `None` = PowerShell.
+    pub fn wsl_for(&self, env: Env) -> Option<&WslLaunch> {
+        self.wsl.as_ref().or(self.other_wsl.as_ref()).filter(|_| env == Env::Wsl)
+    }
 }
 
 /// Was ein Fenster für einen Agenten in WSL braucht.
@@ -61,7 +76,8 @@ fn which_or(name: &str, fallback: &str) -> String {
 
 /// Die echte Einrichtung: `wt.exe`, PowerShell 7 (sonst Windows PowerShell) und das
 /// Profil „Agent Deck“, wenn es in den Einstellungen von Windows Terminal steht.
-pub fn real_setup(app_dir: &Path, state_dir: &Path, script: PathBuf, env: &AgentEnv, wsl_files: (&Path, &Path)) -> WtSetup {
+/// `envs` = die eingestellte Umgebung und die zweite daneben.
+pub fn real_setup(app_dir: &Path, state_dir: &Path, script: PathBuf, envs: (&AgentEnv, Option<&AgentEnv>), wsl_files: (&Path, &Path)) -> WtSetup {
     let local = deck_core::paths::local_app_data();
     let wt_settings = local.join("Packages").join("Microsoft.WindowsTerminal_8wekyb3d8bbwe").join("LocalState").join("settings.json");
     // Das Profil steht entweder in der settings.json (Besitzer) oder kommt als Fragment vom
@@ -75,7 +91,8 @@ pub fn real_setup(app_dir: &Path, state_dir: &Path, script: PathBuf, env: &Agent
         wt_exe: which_or("wt.exe", "wt.exe"),
         shell: which_or("pwsh.exe", "powershell.exe"),
         profile,
-        wsl: wsl_launch(env, wsl_files.0, wsl_files.1),
+        wsl: wsl_launch(envs.0, wsl_files.0, wsl_files.1),
+        other_wsl: envs.1.and_then(|e| wsl_launch(e, wsl_files.0, wsl_files.1)),
     }
 }
 

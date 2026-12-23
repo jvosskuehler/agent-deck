@@ -110,6 +110,15 @@ fn bin(bin_dir: &Path) -> String {
     bin_dir.to_string_lossy().into_owned()
 }
 
+/// Fehlende Vorgaben (Modus, Effort) eintragen? In der zweiten Umgebung neben der
+/// eingestellten nicht: dort arbeitet jemand auch ohne das Deck mit Claude, und „nicht
+/// nachfragen“ hat er nur für die Agenten des Decks bestellt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Defaults {
+    Fill,
+    Leave,
+}
+
 /// Die Vorgaben, die `settings::fill_defaults` eintragen kann, als Punkt-Pfade.
 const DEFAULT_KEYS: [&str; 2] = ["permissions.defaultMode", "effortLevel"];
 
@@ -152,17 +161,20 @@ fn is_deck_statusline(m: &Map<String, Value>) -> bool {
 /// `statusline-chained` (eine fremde wurde gesichert und läuft dahinter weiter),
 /// `default <schlüssel>=<wert>` je neu eingetragener Vorgabe.
 pub fn install(settings_file: &Path, bin_dir: &Path, mode: StatusLine, saved_file: &Path, m: &mut Installed) -> Report {
-    install_with(settings_file, bin_dir, mode, saved_file, None, m)
+    install_with(settings_file, bin_dir, mode, saved_file, None, Defaults::Fill, m)
 }
 
 /// Wie [`install`]; `linux_bin` = Ordner der Linux-Programme in einer WSL-Distro, die vor
 /// den `.exe` laufen (`hook_setup::MergeOptions::linux_bin`).
-pub fn install_with(settings_file: &Path, bin_dir: &Path, mode: StatusLine, saved_file: &Path, linux_bin: Option<&str>, m: &mut Installed) -> Report {
+pub fn install_with(settings_file: &Path, bin_dir: &Path, mode: StatusLine, saved_file: &Path, linux_bin: Option<&str>, defaults: Defaults, m: &mut Installed) -> Report {
     let mut r = Report::default();
     let Some(before) = read(settings_file, &mut r) else { return r };
     let opts = MergeOptions { force_statusline: mode == StatusLine::Replace, linux_bin: linux_bin.map(String::from) };
     let (merged, notes) = hook_setup::merge(&before, &bin(bin_dir), opts);
-    let (after, _) = settings::fill_defaults(&merged);
+    let after = match defaults {
+        Defaults::Fill => settings::fill_defaults(&merged).0,
+        Defaults::Leave => merged.clone(),
+    };
     let mut chained = false;
     if let Some(old) = saved::replaced(&before, &after) {
         // Erst sichern, dann ersetzen: misslingt die Sicherung, bleibt alles, wie es ist.

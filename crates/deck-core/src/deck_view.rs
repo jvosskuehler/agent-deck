@@ -72,6 +72,8 @@ pub struct DeckInput<'a> {
     pub accounts: Option<AccountsInput<'a>>,
     /// Ordner, in dem jeder Agent startete (`restore.json`, `started_in`).
     pub started_in: &'a BTreeMap<String, String>,
+    /// Agenten, die nicht in der eingestellten Umgebung laufen, mit ihrer.
+    pub other_env: &'a BTreeMap<String, crate::restore::Env>,
 }
 
 /// Merkt sich je Slot den zuletzt gezeigten Status und seit wann, für
@@ -264,6 +266,7 @@ impl DeckInput<'_> {
             status_changed_at: memory.observe(slot, shown, self.now),
             account,
             folder: self.foreign_folder(slot, &letter),
+            other_env: self.other_env.get(slot).copied(),
         };
         (tile, key)
     }

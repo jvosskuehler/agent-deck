@@ -168,7 +168,7 @@ export function createMockBackend(): Backend {
       b.tiles.push({
         slot, status: "thinking", statusLabel: statusText("thinking", lang), model: "Opus 5.5", effort: "xhigh",
         mode: "auto", title: lang === "en" ? "New session" : "Neue Sitzung",
-        ticket: null, pr: null, cache: null, selected: false, statusChangedAt: now(), account: null, folder: null,
+        ticket: null, pr: null, cache: null, selected: false, statusChangedAt: now(), account: null, folder: null, otherEnv: null,
       });
       // Ein neuer Agent startet unter dem Standardkonto.
       accounts.forget(slot);

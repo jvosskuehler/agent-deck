@@ -33,6 +33,7 @@ pub mod costs;
 pub mod dictation;
 pub mod crash_resume;
 pub mod dock;
+pub mod env;
 pub mod field;
 pub mod deck_settings;
 pub mod deck_view;

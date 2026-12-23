@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use deck_core::crash_resume::Ended;
 use deck_core::paths::{load_json, save_json};
+use deck_core::restore::Env;
 use deck_core::wt::{self, Step};
 use deck_core::wt_spec::LaunchAccount;
 use deck_win::Rect;
@@ -44,6 +45,8 @@ pub use reserve::ReserveState;
 #[path = "wt_restart.rs"]
 mod restart;
 pub use restart::Restart;
+#[path = "wt_env.rs"]
+mod env;
 #[path = "wt_reopen.rs"]
 mod reopen;
 #[path = "wt_open.rs"]
@@ -241,6 +244,8 @@ pub struct WtHost {
     parked_now: ParkedNow,
     /// Namen, die gleich wiederkommen (Fortsetzen, Wiederherstellen): vom Deck je Takt gesetzt.
     held: BTreeSet<String>,
+    /// In welcher Umgebung jeder Agent läuft (`wt_env.rs`).
+    envs: env::SlotEnvs,
 }
 
 /// Eingabe-Schritte aus dem Fachkern in die Form von `deck-console` (Pausen als Dauer).
@@ -265,6 +270,7 @@ impl WtHost {
             .and_then(|v| Some((num(&v, "w")?, num(&v, "h")?)))
             .unwrap_or(wt::CELL_DIP_DEFAULT);
         let reserve = ReserveState::load(&setup.hosts_file);
+        let envs = env::SlotEnvs::load(&setup.hosts_file);
         let ender = Arc::new(worker.beside("wt-close"));
         WtHost {
             setup,
@@ -301,6 +307,7 @@ impl WtHost {
             ender,
             parked_now: ParkedNow::default(),
             held: BTreeSet::new(),
+            envs,
         }
     }
 
@@ -731,7 +738,7 @@ impl WtHost {
         if let Some(claimed) = self.claim_reserve(win, &folder, &argv, account) {
             return Some(claimed);
         }
-        self.open_agent(win, &name, &folder, &argv, account);
+        self.open_agent(self.default_env(), win, &name, &folder, &argv, account);
         Some(name)
     }
 
@@ -766,10 +773,12 @@ impl WtHost {
 
     /// Eine abgestürzte Session wieder öffnen: möglichst unter ihrem alten Slot-Namen, im
     /// Ordner `cwd` (falls es ihn gibt, sonst im Ordner des Blocks), mit der Flag-Zeile
-    /// `args` und auf Wunsch einem ersten Prompt, unter dem Konto `account`. Liefert den
-    /// Slot-Namen, `None` = nicht gestartet.
+    /// `args` und auf Wunsch einem ersten Prompt, unter dem Konto `account`, in der
+    /// Umgebung `env`. Liefert den Slot-Namen, `None` = nicht gestartet.
+    #[allow(clippy::too_many_arguments)]
     pub fn resume_agent(
         &mut self,
+        env: Env,
         win: &str,
         prefer: &str,
         cwd: Option<&str>,
@@ -777,6 +786,9 @@ impl WtHost {
         prompt: Option<&str>,
         account: Option<&LaunchAccount>,
     ) -> Option<String> {
+        if !self.can_open(env, prefer) {
+            return None;
+        }
         let block = self.folder(win)?;
         let taken = self.taken_but(win, Some(prefer));
         let fits = wt::split_slot(prefer).is_some_and(|(w, _)| w == win) && !taken.iter().any(|t| t == prefer);
@@ -790,7 +802,7 @@ impl WtHost {
             }
         };
         argv.extend(prompt.map(String::from));
-        self.open_agent(win, &name, &folder, &argv, account);
+        self.open_agent(env, win, &name, &folder, &argv, account);
         Some(name)
     }
 
@@ -800,7 +812,7 @@ impl WtHost {
     /// vorn“): die liegenden rücken beiseite, das neue geht auf, alle bekommen ihre
     /// Kachel, erst dann geht der Vorhang weg. Man sieht den alten Block stehen und dann
     /// den neuen auf einmal, ohne Überlappen und ohne Nachruckeln.
-    fn open_agent(&mut self, win: &str, name: &str, folder: &str, argv: &[String], account: Option<&LaunchAccount>) {
+    fn open_agent(&mut self, env: Env, win: &str, name: &str, folder: &str, argv: &[String], account: Option<&LaunchAccount>) {
         note(format!("Agent {name}: wird geöffnet"));
         let name = name.to_string();
         let (spot, order, ahead) = self.next_spot(win);
@@ -809,7 +821,8 @@ impl WtHost {
             self.spots.insert(name.clone(), *sp);
         }
         let target = spot.as_ref().map(|(_, r)| *r);
-        let line = self.window_line(&name, folder, argv, spot.as_ref().map(|(sp, _)| sp), account);
+        self.remember_env(&name, env);
+        let line = self.window_line(env, &name, folder, argv, spot.as_ref().map(|(sp, _)| sp), account);
         self.screen.remove(win);
         if let Ok(mut q) = self.opens.lock() {
             q.push_back(OpenRequest { win: win.to_string(), name, line, target, order, ahead: ahead.len(), reserve: false });
@@ -821,10 +834,10 @@ impl WtHost {
     /// Kommandozeile für `wt.exe`: PowerShell mit `wt_agent.ps1`, bei Agenten in WSL
     /// `deck-wsl.exe` mit dem Ordner als Linux-Pfad (`deck_core::wsl_launch`). Das Konto
     /// reist in der Spec (`deck_core::wt_spec`); in WSL gibt es nur das Hauptkonto.
-    fn window_line(&self, name: &str, folder: &str, argv: &[String], spot: Option<&wt::Spot>, account: Option<&LaunchAccount>) -> Vec<String> {
+    fn window_line(&self, env: Env, name: &str, folder: &str, argv: &[String], spot: Option<&wt::Spot>, account: Option<&LaunchAccount>) -> Vec<String> {
         let s = &self.setup;
         let state = s.state_dir.to_string_lossy();
-        let Some(l) = &s.wsl else {
+        let Some(l) = s.wsl_for(env) else {
             let spec = deck_core::wt_spec::launch_spec_for(name, &state, argv, account);
             return wt::wt_argv(&s.wt_exe, name, folder, &s.shell, &s.script.to_string_lossy(), &spec, s.profile.as_deref(), self.scheme, spot);
         };

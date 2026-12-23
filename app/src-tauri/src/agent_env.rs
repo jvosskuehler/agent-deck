@@ -47,6 +47,16 @@ pub fn resolve(app_dir: &Path, cli: &dyn WslCli) -> AgentEnv {
     }
 }
 
+/// Die zweite Umgebung für einzelne Agenten (`deck_core::wsl::AgentEnv::second`).
+pub fn second(app_dir: &Path, env: &AgentEnv) -> Option<AgentEnv> {
+    let Some(Value::Object(s)) = load_json(&app_dir.join(SETTINGS_FILE)) else { return None };
+    let other = env.second(&s, deck_win::which::claude(&deck_core::paths::home_dir()).is_some());
+    if let Some(o) = &other {
+        note(format!("Einzelne Agenten auch unter {} möglich", o.kind().label()));
+    }
+    other
+}
+
 /// Claudes Ordner der Agenten: in WSL der in der Distro (`\\wsl.localhost\…`), sonst
 /// `None` (dann gilt `deck_core::paths::claude_dir`).
 pub fn claude_dir(env: &AgentEnv) -> Option<PathBuf> {

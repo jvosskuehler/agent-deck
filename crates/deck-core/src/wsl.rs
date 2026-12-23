@@ -19,6 +19,7 @@
 use serde_json::{Map, Value};
 
 use crate::deck_settings as ds;
+use crate::restore::Env;
 
 /// Rechnername der WSL-Freigabe. Ältere Fassungen hießen `wsl$`; gelesen wird beides,
 /// geschrieben nur dieser Name (so übersetzt auch WSL selbst das cwd eines Windows-Programms).
@@ -268,6 +269,35 @@ impl AgentEnv {
             return AgentEnv::Windows;
         }
         AgentEnv::Wsl(Wsl::new(&distro, &ds::text(s, ds::WSL_HOME), &ds::text(s, ds::WSL_MOUNT_ROOT)))
+    }
+
+    /// Die zweite Umgebung neben der eingestellten (`self`): bei WSL ist es Windows, wenn es
+    /// dort ein `claude` gibt; bei Windows die gemerkte Distro, wenn ihr Home bekannt ist
+    /// (gefragt wird sie dafür nicht, das startete sie).
+    pub fn second(&self, s: &Map<String, Value>, windows_claude: bool) -> Option<AgentEnv> {
+        match self {
+            AgentEnv::Wsl(_) => windows_claude.then_some(AgentEnv::Windows),
+            AgentEnv::Windows => {
+                let (distro, home) = (ds::text(s, ds::WSL_DISTRO), ds::text(s, ds::WSL_HOME));
+                (!distro.is_empty() && !home.is_empty()).then(|| AgentEnv::Wsl(Wsl::new(&distro, &home, &ds::text(s, ds::WSL_MOUNT_ROOT))))
+            }
+        }
+    }
+
+    pub fn kind(&self) -> Env {
+        if self.wsl().is_some() { Env::Wsl } else { Env::Windows }
+    }
+
+    /// Kann ein Agent hier in diesem Ordner (Windows-Pfad) arbeiten? Unter Windows nicht in
+    /// der Freigabe einer Distro: git ist dort langsam und sieht andere Rechte.
+    pub fn opens(&self, folder: &str) -> bool {
+        match self {
+            AgentEnv::Wsl(w) => w.to_linux(folder).is_some(),
+            AgentEnv::Windows => {
+                let f = folder.trim().replace('\\', "/").to_lowercase();
+                !f.starts_with('/') || (f.starts_with("//") && ![UNC_HOST, UNC_HOST_OLD].iter().any(|h| f[2..].starts_with(&format!("{h}/"))))
+            }
+        }
     }
 
     pub fn wsl(&self) -> Option<&Wsl> {

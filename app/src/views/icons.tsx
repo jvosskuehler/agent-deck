@@ -2,6 +2,8 @@
 // ISC-Lizenz; Plus, Winkel, Schloss und Reset-Pfeil selbst gezeichnet). Eine Icon-Bibliothek wäre
 // dafür Ballast.
 
+import type { Env } from "../bindings/Env";
+
 interface IconProps {
   size?: number;
   strokeWidth?: number;
@@ -27,6 +29,20 @@ export function GearIcon({ size = 16, strokeWidth = 1.8 }: IconProps) {
   );
 }
 
+
+/** Marke eines Agenten, der nicht in der eingestellten Umgebung läuft: vier Scheiben für
+ *  Windows, eine Eingabezeile für WSL. */
+export function EnvIcon({ env, size = 9 }: { env: Env; size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 10 10">
+      {env === "windows" ? (
+        <path d="M0.5 0.5h4v4h-4zM5.5 0.5h4v4h-4zM0.5 5.5h4v4h-4zM5.5 5.5h4v4h-4z" fill="currentColor" />
+      ) : (
+        <path d="M1 2l3 3-3 3M5 8.5h4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}
 
 /** Plus vor „Konto hinzufügen“. */
 export function PlusIcon({ size = 12 }: { size?: number }) {

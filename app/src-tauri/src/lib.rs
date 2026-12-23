@@ -14,6 +14,7 @@ pub mod accounts;
 pub mod summary_account;
 pub mod actions;
 pub mod agent_env;
+mod second_env;
 pub mod appearance;
 pub mod auto_compact;
 pub mod app_paths;
@@ -141,6 +142,8 @@ mod tests_standby;
 #[cfg(test)]
 mod tests_folder_start;
 #[cfg(test)]
+mod tests_second_env;
+#[cfg(test)]
 mod tests_tiles;
 
 use std::sync::atomic::AtomicBool;
@@ -204,6 +207,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     // Agenten in WSL: Claudes Ordner (Einstellungen, Transcripts) liegt in der Distro.
     let env = agent_env::resolve(&paths.app_dir, &deck_services::wsl_cli::WslExe);
     let paths = paths.with_claude_dir(agent_env::claude_dir(&env));
+    let other = agent_env::second(&paths.app_dir, &env);
     // Hängt ein laufendes Deck, übernimmt dieser Start, statt sein Signal an die tote
     // Instanz weiterzugeben (Einzelinstanz-Sperre) und still zu enden.
     instance_guard::take_over_if_stuck(&paths.app_dir);
@@ -220,7 +224,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         console: Arc::new(HelperConsole::beside_exe()),
         launcher: Arc::new(launcher::ProcessLauncher),
     };
-    let setup = wt_setup::real_setup(&paths.app_dir, &paths.state_dir, paths.wt_agent_script(), &env, (&paths.wsl_launcher(), &paths.wt_agent_sh()));
+    let setup = wt_setup::real_setup(&paths.app_dir, &paths.state_dir, paths.wt_agent_script(), (&env, other.as_ref()), (&paths.wsl_launcher(), &paths.wt_agent_sh()));
     let wt = WtHost::new(setup, fx, Worker::spawn("wt-host"), now);
     let host_map = wt.host_map();
     let frame_hold = wt.frame_hold();
@@ -230,7 +234,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         name: deck_core::wt::TASKBAR_NAME.into(),
     };
     let lang = deck_core::i18n::Lang::from_settings(&paths.claude_settings);
-    let services = Services::system(&paths, lang, Arc::new(poll::wake), &env);
+    let services = Services::system(&paths, lang, Arc::new(poll::wake), &env, other.as_ref());
     let ext = extension::Extensions::new(extensions);
     for e in ext.iter() {
         note(format!("Erweiterung {} geladen", e.name()));
@@ -238,6 +242,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     let mut services = services;
     services.start_updater(&paths, ext.self_update());
     let mut deck = Deck::new(paths.clone(), wt, desktop.clone(), services);
+    deck.other = other;
     deck.ext = ext.clone();
     deck.mono = Some(standby::mono);
     deck.ensure_home_terminal();

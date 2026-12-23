@@ -71,6 +71,9 @@ pub struct TileView {
     /// (eine Session aus dem Menü der ＋-Karte); sonst `None`.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Wo der Agent läuft, wenn nicht in der eingestellten Umgebung; sonst `None`.
+    #[serde(default)]
+    pub other_env: Option<crate::restore::Env>,
 }
 
 /// Woher ein Ticket- oder PR-Bezug stammt, vom stärksten zum schwächsten.

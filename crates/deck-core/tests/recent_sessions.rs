@@ -7,7 +7,8 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use deck_core::recent_sessions::{RecentSession, label, read_meta, recent};
+use deck_core::recent_sessions::{RecentCache, RecentSession, label, merged, read_meta, recent};
+use deck_core::restore::Env;
 use serde_json::{Value, json};
 
 const A: &str = "0a1b2c3d-0000-4000-8000-00000000000a";
@@ -86,13 +87,13 @@ fn a_line_cut_by_the_read_window_is_skipped_not_fatal() {
 
 #[test]
 fn the_menu_label_is_title_and_folder_short_and_safe_for_a_native_menu() {
-    let s = |title: &str, cwd: &str| RecentSession { id: A.into(), cwd: cwd.into(), title: title.into(), ts: 0.0 };
-    assert_eq!(label(&s("Fix login", "/home/dev/repos/api")), "Fix login · api");
-    assert_eq!(label(&s("Fix login", "C:\\Repos\\web\\")), "Fix login · web");
+    let s = |title: &str, cwd: &str| RecentSession { id: A.into(), cwd: cwd.into(), title: title.into(), ts: 0.0, env: Env::Wsl };
+    assert_eq!(label(&s("Fix login", "/home/dev/repos/api"), Env::Wsl), "Fix login · api");
+    assert_eq!(label(&s("Fix login", "C:\\Repos\\web\\"), Env::Wsl), "Fix login · web");
     // `&` wäre im Windows-Menü ein Kürzel und verschwände.
-    assert_eq!(label(&s("R&D notes", "/r/x")), "R&&D notes · x");
+    assert_eq!(label(&s("R&D notes", "/r/x"), Env::Wsl), "R&&D notes · x");
     let long = "a".repeat(80);
-    let l = label(&s(&long, "/r/x"));
+    let l = label(&s(&long, "/r/x"), Env::Wsl);
     assert!(l.starts_with(&"a".repeat(57)) && l.contains("… · x"), "{l}");
 }
 
@@ -120,15 +121,46 @@ fn recent_lists_the_newest_sessions_first_without_the_open_ones_and_takes_deck_t
     fs::write(summaries.join(format!("{A}.json")), json!({"title": "API: cleanup"}).to_string()).unwrap();
 
     let open: HashSet<String> = [C.to_string()].into();
-    let got = recent(&projects, &summaries, &open, 10);
+    let got = recent(&mut RecentCache::default(), Env::Windows, &projects, &summaries, &open, 10);
     let ids: Vec<&str> = got.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, [B, A]);
     assert_eq!(got[0].title, "Newest work");
     assert_eq!(got[1].title, "API: cleanup");
     assert!(got[0].ts > got[1].ts);
 
-    assert_eq!(recent(&projects, &summaries, &open, 1).len(), 1);
-    assert!(recent(&tmp.path().join("missing"), &summaries, &open, 10).is_empty());
+    assert_eq!(recent(&mut RecentCache::default(), Env::Windows, &projects, &summaries, &open, 1).len(), 1);
+    assert!(recent(&mut RecentCache::default(), Env::Windows, &tmp.path().join("missing"), &summaries, &open, 10).is_empty());
+}
+
+#[test]
+fn a_session_from_the_other_environment_says_so_and_both_lists_become_one_by_age() {
+    let s = |id: &str, ts: f64, env: Env| RecentSession { id: id.into(), cwd: "C:\\Repos\\web".into(), title: "Fix".into(), ts, env };
+    assert_eq!(label(&s(A, 1.0, Env::Windows), Env::Wsl), "Fix · web · Windows");
+    assert_eq!(label(&s(A, 1.0, Env::Wsl), Env::Windows), "Fix · web · WSL");
+    let all = merged(vec![vec![s(A, 30.0, Env::Wsl), s(C, 10.0, Env::Wsl)], vec![s(B, 20.0, Env::Windows)]]);
+    assert_eq!(all.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), [A, B, C]);
+}
+
+#[test]
+fn an_unchanged_transcript_is_not_read_again_but_a_new_deck_title_still_counts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (projects, summaries) = (tmp.path().join("projects"), tmp.path().join("summaries"));
+    write_session(&projects, "-r-api", A, &head("/r/api", "First"), 300);
+    let path = projects.join("-r-api").join(format!("{A}.jsonl"));
+    let at = fs::metadata(&path).unwrap().modified().unwrap();
+    let mut cache = RecentCache::default();
+    let mut title = || recent(&mut cache, Env::Wsl, &projects, &summaries, &HashSet::new(), 10)[0].title.clone();
+    assert_eq!(title(), "First");
+    // Anderer Inhalt, gleiche Zeit: käme er an, wäre die Datei neu gelesen worden.
+    fs::write(&path, head("/r/api", "Second")).unwrap();
+    fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+    assert_eq!(title(), "First");
+    fs::create_dir_all(&summaries).unwrap();
+    fs::write(summaries.join(format!("{A}.json")), json!({"title": "Deck title"}).to_string()).unwrap();
+    assert_eq!(title(), "Deck title");
+    fs::remove_file(summaries.join(format!("{A}.json"))).unwrap();
+    fs::File::options().write(true).open(&path).unwrap().set_modified(at + Duration::from_secs(5)).unwrap();
+    assert_eq!(title(), "Second", "geändert: neu gelesen");
 }
 
 /// Probelauf gegen echte Transcripts, nur lesend:
@@ -138,9 +170,9 @@ fn recent_lists_the_newest_sessions_first_without_the_open_ones_and_takes_deck_t
 fn real_transcripts() {
     let projects = std::env::var("DECK_PROJECTS").map(std::path::PathBuf::from).unwrap_or_else(|_| deck_core::claude::summary_cache::projects_dir());
     let t = std::time::Instant::now();
-    let got = recent(&projects, Path::new("-"), &HashSet::new(), deck_core::recent_sessions::RECENT_MAX);
+    let got = recent(&mut RecentCache::default(), Env::Windows, &projects, Path::new("-"), &HashSet::new(), deck_core::recent_sessions::RECENT_MAX);
     for s in &got {
-        println!("{}  {}", s.id, label(s));
+        println!("{}  {}", s.id, label(s, Env::Windows));
     }
     println!("{} Sessions in {:?}", got.len(), t.elapsed());
 }

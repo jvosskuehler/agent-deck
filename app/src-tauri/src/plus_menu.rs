@@ -3,11 +3,16 @@
 //! ```text
 //! ★ <angehefteter Ordner>     neue Session dort
 //! ───
-//! Letzte Sessions ▸           die 10 neuesten Claude-Sessions, „Titel · Ordner“, fortsetzen
+//! Letzte Sessions ▸           die 50 neuesten Claude-Sessions, „Titel · Ordner“, fortsetzen
 //! Neue Session in ▸           Repos unter dem Repos-Ordner, je ▸ Starten / Anheften
 //! Anderer Ordner …            Ordner-Dialog, dann starten
+//! Neue Windows-Session ▸      dasselbe in der zweiten Umgebung (`second_env.rs`), falls es
+//!                             eine gibt: Ordner der Reihe, angeheftete, Repos, anderer
 //! Lösen ▸                     angeheftete Ordner
 //! ```
+//!
+//! „Letzte Sessions“ mischt beide Umgebungen und setzt jede dort fort, wo sie lief. Ein
+//! Ordner, den eine Umgebung nicht öffnen kann, steht grau da.
 //!
 //! Transcripts und Repos-Ordner liegen in WSL hinter `\\wsl.localhost`; sie zu lesen dauert
 //! um 1 bis 2 s. Das tut ein Hintergrund-Thread alle [`REFRESH_S`], ohne die Sperre des
@@ -23,12 +28,15 @@ use deck_core::claude::summary_cache::summary_dir;
 use deck_core::deck_settings::usable_repos_root;
 use deck_core::i18n::Lang;
 use deck_core::menu::MenuAction;
-use deck_core::recent_sessions::{RECENT_MAX, RecentSession, label, recent};
+use deck_core::recent_sessions::{RECENT_FIRST, RECENT_MAX, RecentCache, RecentSession, label, merged, recent};
+use deck_core::restore::Env;
 use deck_core::start_folders::{folder_name, pinned, repos_in, same_folder};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use deck_core::wsl::AgentEnv;
+use tauri::menu::{ContextMenu, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
 use crate::menu::{item, popup};
+use crate::second_env::{projects_of, refresh_readable};
 use crate::state::{lock, shared};
 
 /// Was das Menü braucht, unter der Sperre eingesammelt.
@@ -40,6 +48,11 @@ struct Input {
     summaries: PathBuf,
     /// Sessions mit Kachel: die bietet „Letzte Sessions“ nicht noch einmal an.
     open: HashSet<String>,
+    /// Die eingestellte Umgebung und die zweite daneben.
+    env: AgentEnv,
+    other: Option<AgentEnv>,
+    /// Ordner der Reihe, in der das ＋ startet.
+    here: Option<String>,
 }
 
 fn input(app: &AppHandle) -> Input {
@@ -58,6 +71,9 @@ fn input(app: &AppHandle) -> Input {
         projects: d.paths.projects_dir.clone(),
         summaries: summary_dir(&d.paths.state_dir),
         open,
+        env: d.env.clone(),
+        other: d.other.clone(),
+        here: d.default_folder(),
     }
 }
 
@@ -84,21 +100,91 @@ struct Scan {
 
 static SCAN: Mutex<Option<Scan>> = Mutex::new(None);
 
-fn scan(inp: &Input) -> Scan {
+/// Gelesene Transcripts je Umgebung.
+#[derive(Default)]
+struct Caches {
+    default: RecentCache,
+    other: RecentCache,
+}
+
+fn scan(inp: &Input, caches: &mut Caches, limit: usize) -> Scan {
+    let none = HashSet::new();
+    let mut lists = vec![recent(&mut caches.default, inp.env.kind(), &inp.projects, &inp.summaries, &none, limit)];
+    if let Some(o) = &inp.other
+        && refresh_readable(o)
+        && let Some(projects) = projects_of(o)
+    {
+        lists.push(recent(&mut caches.other, o.kind(), &projects, &inp.summaries, &none, limit));
+    }
     Scan {
-        sessions: recent(&inp.projects, &inp.summaries, &HashSet::new(), 2 * RECENT_MAX),
+        sessions: merged(lists),
         repos: inp.repos_root.as_deref().map(repos_in).unwrap_or_default().iter().map(|p| p.to_string_lossy().into_owned()).collect(),
     }
 }
 
-/// Hält [`SCAN`] frisch. Einmal beim Start.
+/// Hält [`SCAN`] frisch. Einmal beim Start. Der erste Durchgang liest wenige Sessions, damit
+/// das Menü gleich etwas hat; danach kostet jeder nur, was sich geändert hat.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        let fresh = scan(&input(&app));
-        *lock(&SCAN) = Some(fresh);
-        std::thread::sleep(Duration::from_secs(REFRESH_S));
+    std::thread::spawn(move || {
+        let mut caches = Caches::default();
+        let first = scan(&input(&app), &mut caches, RECENT_FIRST);
+        *lock(&SCAN) = Some(first);
+        loop {
+            let inp = input(&app);
+            // Offene fallen erst im Menü heraus: so viele mehr lesen, wie offen sind.
+            let fresh = scan(&inp, &mut caches, RECENT_MAX + inp.open.len());
+            *lock(&SCAN) = Some(fresh);
+            std::thread::sleep(Duration::from_secs(REFRESH_S));
+        }
     });
+}
+
+/// Ein Eintrag, der in `env` eine neue Session in `folder` startet; grau, wenn es den Ordner
+/// nicht mehr gibt oder `env` ihn nicht öffnen kann.
+fn start_item(app: &AppHandle, env: &AgentEnv, folder: &str, text: &str) -> tauri::Result<MenuItem<Wry>> {
+    let usable = env.opens(folder) && Path::new(folder).is_dir();
+    MenuItem::with_id(app, MenuAction::NewIn(env.kind(), folder.to_string()).id(), text, usable, None::<&str>)
+}
+
+/// Ein langes Menü rollt, statt den Monitor zu füllen (`deck_win::menu_height`).
+fn limit_height(menu: &Submenu<Wry>) {
+    let work = deck_win::mouse_hook::cursor().and_then(|(x, y)| deck_win::monitor::work_area(x, y));
+    let Some(work) = work else { return };
+    let done = menu.hpopupmenu().map_err(|e| e.to_string());
+    let done = done.and_then(|h| deck_win::menu_height::limit(h, deck_win::menu_height::max_height(work.height())).map_err(|e| e.to_string()));
+    if let Err(e) = done {
+        crate::applog::note(format!("Menühöhe nicht begrenzt: {e}"));
+    }
+}
+
+/// „Neue Windows-Session ▸“ bzw. „Neue WSL-Session ▸“.
+fn other_menu(app: &AppHandle, inp: &Input, env: &AgentEnv, repos: &[String]) -> tauri::Result<Submenu<Wry>> {
+    let name = env.kind().label();
+    let title = if inp.lang.is_english() { format!("New {name} session") } else { format!("Neue {name}-Session") };
+    let sub = Submenu::with_id(app, "p-other-env", title, true)?;
+    if let Some(here) = &inp.here {
+        sub.append(&start_item(app, env, here, &name_of(here))?)?;
+        sub.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    let is_here = |p: &str| inp.here.as_deref().is_some_and(|h| same_folder(h, p));
+    let pins: Vec<&String> = inp.pins.iter().filter(|p| !is_here(p)).collect();
+    for p in &pins {
+        sub.append(&start_item(app, env, p, &format!("★ {}", name_of(p)))?)?;
+    }
+    if !pins.is_empty() {
+        sub.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    let rest: Vec<&String> = repos.iter().filter(|r| !is_here(r) && !pins.iter().any(|p| same_folder(p, r))).collect();
+    for r in &rest {
+        sub.append(&start_item(app, env, r, &name_of(r))?)?;
+    }
+    if !rest.is_empty() {
+        sub.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    sub.append(&item(app, inp.lang.l("Anderer Ordner …", "Other folder …"), MenuAction::OtherFolder(env.kind()))?)?;
+    limit_height(&sub);
+    Ok(sub)
 }
 
 fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
@@ -106,14 +192,14 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let l = |de: &'static str, en: &'static str| inp.lang.l(de, en);
     // Vor dem ersten Lauf des Threads (Rechtsklick gleich nach dem Start) direkt lesen.
     let cached = lock(&SCAN).clone();
-    let Scan { sessions, repos } = cached.unwrap_or_else(|| scan(&inp));
+    let Scan { sessions, repos } = cached.unwrap_or_else(|| scan(&inp, &mut Caches::default(), RECENT_FIRST));
     let sessions: Vec<RecentSession> = sessions.into_iter().filter(|s| !inp.open.contains(&s.id)).take(RECENT_MAX).collect();
 
+    let env = inp.env.kind();
     let menu = Menu::new(app)?;
     for p in &inp.pins {
         // Ein verschwundener Ordner bleibt sichtbar (lösen kann man ihn nur so), startet aber nicht.
-        let it = MenuItem::with_id(app, MenuAction::NewIn(p.clone()).id(), format!("★ {}", name_of(p)), Path::new(p).is_dir(), None::<&str>)?;
-        menu.append(&it)?;
+        menu.append(&start_item(app, &inp.env, p, &format!("★ {}", name_of(p)))?)?;
     }
     if !inp.pins.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -121,17 +207,18 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let recent_menu = Submenu::with_id(app, "p-recent", l("Letzte Sessions", "Recent sessions"), true)?;
     for s in &sessions {
-        recent_menu.append(&item(app, &label(s), MenuAction::Resume(s.id.clone(), s.cwd.clone()))?)?;
+        recent_menu.append(&item(app, &label(s, env), MenuAction::Resume(s.env, s.id.clone(), s.cwd.clone()))?)?;
     }
     if sessions.is_empty() {
         recent_menu.append(&disabled(app, l("Keine", "None"))?)?;
     }
+    limit_height(&recent_menu);
     menu.append(&recent_menu)?;
 
     let new_in = Submenu::with_id(app, "p-new", l("Neue Session in", "New session in"), true)?;
     for (i, r) in repos.iter().enumerate() {
         let sub = Submenu::with_id(app, format!("p-repo-{i}"), name_of(r), true)?;
-        sub.append(&item(app, l("Starten", "Start"), MenuAction::NewIn(r.clone()))?)?;
+        sub.append(&item(app, l("Starten", "Start"), MenuAction::NewIn(env, r.clone()))?)?;
         let pin = if inp.pins.iter().any(|p| same_folder(p, r)) {
             item(app, l("Lösen", "Unpin"), MenuAction::Unpin(r.clone()))?
         } else {
@@ -144,7 +231,10 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         new_in.append(&disabled(app, l("Kein Repos-Ordner", "No repos folder"))?)?;
     }
     menu.append(&new_in)?;
-    menu.append(&item(app, l("Anderer Ordner …", "Other folder …"), MenuAction::OtherFolder)?)?;
+    menu.append(&item(app, l("Anderer Ordner …", "Other folder …"), MenuAction::OtherFolder(env))?)?;
+    if let Some(o) = &inp.other {
+        menu.append(&other_menu(app, &inp, o, &repos)?)?;
+    }
 
     if !inp.pins.is_empty() {
         let unpin = Submenu::with_id(app, "p-unpin", l("Lösen", "Unpin"), true)?;
@@ -163,7 +253,7 @@ pub fn show(app: &AppHandle) {
 
 /// „Anderer Ordner …“: Ordner-Dialog, dann dort starten. Läuft auf
 /// dem Thread von `menu::handle`, nicht auf dem Hauptthread.
-pub fn pick_and_start(app: &AppHandle) {
+pub fn pick_and_start(app: &AppHandle, env: Env) {
     let (title, start) = {
         let s = shared(app);
         let d = lock(&s.deck);
@@ -174,7 +264,7 @@ pub fn pick_and_start(app: &AppHandle) {
     match deck_win::folder_pick::pick_folder(0, &title, start.as_deref()) {
         Ok(Some(folder)) => {
             let s = shared(app);
-            lock(&s.deck).start_in(&folder.to_string_lossy(), crate::now());
+            lock(&s.deck).start_in(env, &folder.to_string_lossy(), crate::now());
             crate::poll::nudge(app);
         }
         Ok(None) => {}

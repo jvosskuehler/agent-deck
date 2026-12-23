@@ -277,6 +277,7 @@ fn with_agents_in_wsl_the_reserve_starts_in_the_distro() {
         shell: "pwsh.exe".into(),
         profile: None,
         wsl: Some(WslLaunch { wsl, launcher: r"C:\deck\deck-wsl.exe".into(), script: "/mnt/c/deck/wt_agent.sh".into(), window_dir: r"C:\Users\dev".into() }),
+        other_wsl: None,
     };
     let desk = Arc::new(FakeDesktop::default());
     let launcher = Arc::new(FakeLauncher::default());

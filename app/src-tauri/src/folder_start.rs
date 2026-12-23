@@ -10,6 +10,7 @@ use deck_core::account_rules;
 use deck_core::accounts;
 use deck_core::agent_flags::{flags, valid_session};
 use deck_core::config::WINDOWS;
+use deck_core::restore::Env;
 use deck_core::start_folders::{self, folder_name};
 
 use crate::applog::note;
@@ -29,10 +30,15 @@ impl Deck {
         Some(free.to_string())
     }
 
-    /// Menü der ＋-Karte: neue Session in `folder`, mit Modell, Effort und Konto wie das ＋.
-    pub fn start_in(&mut self, folder: &str, now: f64) {
+    /// Menü der ＋-Karte: neue Session in `folder` und in der Umgebung `env`, mit Modell,
+    /// Effort und Konto wie das ＋.
+    pub fn start_in(&mut self, env: Env, folder: &str, now: f64) {
         if !Path::new(folder).is_dir() {
             note(format!("Neue Session: Ordner {folder} fehlt"));
+            return;
+        }
+        if !self.env_by(env).is_some_and(|e| e.opens(folder)) {
+            note(format!("Neue Session: Ordner {folder} ist unter {} nicht zu öffnen", env.label()));
             return;
         }
         let Some(win) = self.row_for_start(folder) else { return };
@@ -41,20 +47,27 @@ impl Deck {
         let accounts = self.account_list();
         let start = self.start_account(&accounts);
         let account = self.launch_account(&start, &accounts);
-        if let Some(slot) = self.wt.resume_agent(&win, "", Some(folder), &args, None, account.as_ref()) {
+        if let Some(slot) = self.wt.resume_agent(env, &win, "", Some(folder), &args, None, account.as_ref()) {
             self.forget_account_traces(&slot);
-            self.started(&slot, folder, &win, account_rules::fresh(&start), now);
+            let entry = if env == Env::Wsl { self.wsl_account() } else { account_rules::fresh(&start) };
+            self.started(&slot, folder, &win, entry, now);
         }
+    }
+
+    /// Der Ordner für eine neue Session ohne Wahl: der des Blocks, in dem auch das ＋
+    /// startet, sonst der Repos-Ordner.
+    pub fn default_folder(&self) -> Option<String> {
+        self.block_here().and_then(|w| self.wt.folder(&w)).or_else(|| self.repos_root.as_ref().map(|p| p.to_string_lossy().into_owned()))
     }
 
     /// Menü der ＋-Karte: Session `sid` mit `claude --resume` in ihrem Ordner `cwd` (wie
     /// Claude ihn meldet, in WSL ein Linux-Pfad) fortsetzen. Ohne `--model`/`--effort`:
-    /// die Session behält, womit sie lief.
-    pub fn resume_session(&mut self, sid: &str, cwd: &str, now: f64) {
+    /// die Session behält, womit sie lief. `env` = wo sie lief, nur dort liegt ihr Transcript.
+    pub fn resume_session(&mut self, env: Env, sid: &str, cwd: &str, now: f64) {
         if !valid_session(sid) {
             return;
         }
-        let folder = self.env.to_windows(cwd);
+        let Some(folder) = self.env_by(env).map(|e| e.to_windows(cwd)) else { return };
         if !Path::new(&folder).is_dir() {
             note(format!("Fortsetzen {sid}: Ordner {folder} fehlt"));
             return;
@@ -62,14 +75,16 @@ impl Deck {
         let Some(win) = self.row_for_start(&folder) else { return };
         let accounts = self.account_list();
         let start = self.start_account(&accounts);
-        // Gehört die Session einem anderen Konto, fragte claude beim Fortsetzen nach.
-        let copy = accounts::several(&accounts).then(|| self.copy_for_target("neu", sid, None, Some(&folder), &start, &accounts)).flatten();
+        // Gehört die Session einem anderen Konto, fragte claude beim Fortsetzen nach. In WSL
+        // gibt es nur das Hauptkonto, dort gehört sie immer diesem.
+        let copy = (env == Env::Windows && accounts::several(&accounts)).then(|| self.copy_for_target("neu", sid, None, Some(&folder), &start, &accounts)).flatten();
         let sid = copy.as_deref().unwrap_or(sid);
         let args = flags(Some(sid), None, None, None);
         let account = self.launch_account(&start, &accounts);
-        if let Some(slot) = self.wt.resume_agent(&win, "", Some(&folder), &args, None, account.as_ref()) {
+        let entry = if env == Env::Wsl { self.wsl_account() } else { account_rules::fresh(&start) };
+        if let Some(slot) = self.wt.resume_agent(env, &win, "", Some(&folder), &args, None, account.as_ref()) {
             self.acc.sessions.insert(slot.clone(), sid.to_string());
-            self.started(&slot, &folder, &win, account_rules::fresh(&start), now);
+            self.started(&slot, &folder, &win, entry, now);
         }
     }
 
