@@ -3,8 +3,8 @@
 //!
 //! Gemerkt wird sie beim Öffnen des Fensters in `slot_env.json` neben `wt_hosts.json`, damit
 //! ein neu gestartetes Deck die laufenden Agenten richtig einordnet, auch wenn inzwischen
-//! die Einstellung gewechselt hat. Ein Slot ohne Eintrag (vor dieser Fassung geöffnet)
-//! läuft in der eingestellten.
+//! die Einstellung gewechselt hat. Fehlt der Eintrag zu einem laufenden Agenten (vor dieser
+//! Fassung geöffnet), sagt es das Programm in seinem Fenster ([`WtHost::learn_envs`]).
 
 use std::path::{Path, PathBuf};
 
@@ -13,6 +13,9 @@ use deck_core::restore::Env;
 use super::*;
 
 const FILE: &str = "slot_env.json";
+
+/// Steht im Fenster eines WSL-Agenten, wo sonst PowerShell steht.
+const WSL_STARTER: &str = "deck-wsl.exe";
 
 #[derive(Debug, Default)]
 pub(super) struct SlotEnvs {
@@ -52,9 +55,14 @@ impl WtHost {
         self.envs.map.get(slot).copied().unwrap_or_else(|| self.default_env())
     }
 
-    /// Lässt sich in dieser Umgebung ein Fenster öffnen? Sonst steht es im Protokoll.
+    /// Lässt sich in dieser Umgebung ein Fenster öffnen?
+    pub fn has_env(&self, env: Env) -> bool {
+        env == Env::Windows || self.setup.wsl_for(env).is_some()
+    }
+
+    /// Wie [`WtHost::has_env`]; ein Nein steht im Protokoll.
     pub(super) fn can_open(&self, env: Env, what: &str) -> bool {
-        let ok = env == Env::Windows || self.setup.wsl_for(env).is_some();
+        let ok = self.has_env(env);
         if !ok {
             note(format!("{what}: läuft in WSL, aber es ist keine Distro eingerichtet, nicht gestartet"));
         }
@@ -63,5 +71,19 @@ impl WtHost {
 
     pub(super) fn remember_env(&mut self, slot: &str, env: Env) {
         self.envs.set(slot, env);
+    }
+
+    /// Laufende Agenten ohne Eintrag nach dem Programm hinter ihrer PID einordnen.
+    pub(super) fn learn_envs(&mut self, alive: &BTreeMap<String, u32>) {
+        let unknown: Vec<(&String, &u32)> = alive.iter().filter(|(s, _)| !self.envs.map.contains_key(*s)).collect();
+        if unknown.is_empty() {
+            return;
+        }
+        let Some(procs) = self.fx.procs.list() else { return };
+        for (slot, pid) in unknown {
+            let Some(p) = procs.iter().find(|p| p.pid == *pid) else { continue };
+            let env = if p.exe.eq_ignore_ascii_case(WSL_STARTER) { Env::Wsl } else { Env::Windows };
+            self.envs.set(slot, env);
+        }
     }
 }

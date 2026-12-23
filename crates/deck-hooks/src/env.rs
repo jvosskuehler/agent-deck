@@ -32,6 +32,8 @@ pub struct HookEnv {
     pub account: Option<String>,
     /// Id dieses Kontos (`AGENT_DECK_ACCOUNT_ID`); `None` = Hauptkonto.
     pub account_id: Option<String>,
+    /// So lange darf die Infozeile von vor dem Deck brauchen (`chain::TIMEOUT`).
+    pub previous_line_timeout: std::time::Duration,
 }
 
 impl HookEnv {
@@ -65,6 +67,7 @@ impl HookEnv {
             account_id: var(deck_core::accounts::ENV_ID),
             cwd,
             now: unix_now(),
+            previous_line_timeout: crate::chain::TIMEOUT,
         }
     }
 
@@ -78,7 +81,11 @@ impl HookEnv {
     }
 
     /// Das Konto dieses Laufs; eine Id, die keine sein kann, gilt nicht (sie wird ein Dateiname).
+    /// In WSL immer die Anmeldung der Distro (`usage_live::WSL_LOGIN`).
     pub fn account_id(&self) -> Option<&str> {
+        if self.wsl.is_some() {
+            return Some(deck_core::claude::usage_live::WSL_LOGIN);
+        }
         match self.account_id.as_deref() {
             None => Some(deck_core::accounts::MAIN),
             Some(id) => Some(id).filter(|id| deck_core::accounts::valid_id(id)),

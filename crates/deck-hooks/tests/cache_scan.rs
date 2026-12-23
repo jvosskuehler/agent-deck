@@ -165,6 +165,7 @@ fn while_the_agent_works_the_line_shows_no_timer_but_the_live_file_keeps_it() {
         wsl: None,
         account: None,
         account_id: None,
+        previous_line_timeout: std::time::Duration::from_secs(15),
     };
     std::fs::create_dir_all(&env.state_dir).unwrap();
     let stdin = json!({"model": "opus", "prompt_cache": {"warm": true, "ttl": "1h", "expires_at": 1_794_181_000}}).to_string();

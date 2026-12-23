@@ -5,10 +5,10 @@
 //! Wer Fenster einsammeln oder wiederfinden will, bekommt minimierte also mit, ein
 //! geschlossenes dagegen nicht mehr.
 
-use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    IsIconic, IsWindow, IsWindowVisible, IsZoomed, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL,
 };
 use windows::core::BOOL;
 
@@ -17,6 +17,9 @@ use crate::types::{Hwnd, from_wide};
 /// Klasse der Fenster von Windows Terminal. Verlässlicher als jeder Titel; die
 /// Agentenfenster heißen zusätzlich wie ihr Slot (`--suppressApplicationTitle`).
 pub const WT_WINDOW_CLASS: &str = "CASCADIA_HOSTING_WINDOW_CLASS";
+
+/// Klasse aller nativen Menüs.
+const MENU_CLASS: &str = "#32768";
 
 /// Ein Fenster mit allem, was die App zum Wiedererkennen braucht.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +68,18 @@ pub fn pid_of(hwnd: Hwnd) -> Option<u32> {
     // SAFETY: Zeiger auf lokale Variable.
     unsafe { GetWindowThreadProcessId(hwnd.h(), Some(&mut pid)) };
     (pid != 0).then_some(pid)
+}
+
+/// Steht ein Menü dieses Prozesses offen, das noch auf Windows antwortet? Solange läuft auf
+/// dem Hauptthread nur die Schleife des Menüs. Wartet höchstens eine Sekunde.
+pub fn menu_answers() -> bool {
+    let mut menu = None;
+    for_each_top_level(|h| {
+        menu = Hwnd::from_h(h).filter(|&h| is_visible(h) && class_of(h) == MENU_CLASS && pid_of(h) == Some(std::process::id()));
+        menu.is_none()
+    });
+    // SAFETY: WM_NULL bewirkt nichts; ein inzwischen geschlossenes Menü ergibt 0.
+    menu.is_some_and(|h| unsafe { SendMessageTimeoutW(h.h(), WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 1000, None) }.0 != 0)
 }
 
 /// Thread, der das Fenster besitzt (0 = unbekannt).

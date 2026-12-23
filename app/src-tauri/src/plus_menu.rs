@@ -36,7 +36,7 @@ use tauri::menu::{ContextMenu, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
 use crate::menu::{item, popup};
-use crate::second_env::{projects_of, refresh_readable};
+use crate::second_env::{projects_of, readable, starts_in};
 use crate::state::{lock, shared};
 
 /// Was das Menü braucht, unter der Sperre eingesammelt.
@@ -111,7 +111,7 @@ fn scan(inp: &Input, caches: &mut Caches, limit: usize) -> Scan {
     let none = HashSet::new();
     let mut lists = vec![recent(&mut caches.default, inp.env.kind(), &inp.projects, &inp.summaries, &none, limit)];
     if let Some(o) = &inp.other
-        && refresh_readable(o)
+        && readable(o)
         && let Some(projects) = projects_of(o)
     {
         lists.push(recent(&mut caches.other, o.kind(), &projects, &inp.summaries, &none, limit));
@@ -142,8 +142,8 @@ pub fn start(app: &AppHandle) {
 
 /// Ein Eintrag, der in `env` eine neue Session in `folder` startet; grau, wenn es den Ordner
 /// nicht mehr gibt oder `env` ihn nicht öffnen kann.
-fn start_item(app: &AppHandle, env: &AgentEnv, folder: &str, text: &str) -> tauri::Result<MenuItem<Wry>> {
-    let usable = env.opens(folder) && Path::new(folder).is_dir();
+fn start_item(app: &AppHandle, default: &AgentEnv, env: &AgentEnv, folder: &str, text: &str) -> tauri::Result<MenuItem<Wry>> {
+    let usable = starts_in(default, env, folder) && Path::new(folder).is_dir();
     MenuItem::with_id(app, MenuAction::NewIn(env.kind(), folder.to_string()).id(), text, usable, None::<&str>)
 }
 
@@ -164,20 +164,20 @@ fn other_menu(app: &AppHandle, inp: &Input, env: &AgentEnv, repos: &[String]) ->
     let title = if inp.lang.is_english() { format!("New {name} session") } else { format!("Neue {name}-Session") };
     let sub = Submenu::with_id(app, "p-other-env", title, true)?;
     if let Some(here) = &inp.here {
-        sub.append(&start_item(app, env, here, &name_of(here))?)?;
+        sub.append(&start_item(app, &inp.env, env, here, &name_of(here))?)?;
         sub.append(&PredefinedMenuItem::separator(app)?)?;
     }
     let is_here = |p: &str| inp.here.as_deref().is_some_and(|h| same_folder(h, p));
     let pins: Vec<&String> = inp.pins.iter().filter(|p| !is_here(p)).collect();
     for p in &pins {
-        sub.append(&start_item(app, env, p, &format!("★ {}", name_of(p)))?)?;
+        sub.append(&start_item(app, &inp.env, env, p, &format!("★ {}", name_of(p)))?)?;
     }
     if !pins.is_empty() {
         sub.append(&PredefinedMenuItem::separator(app)?)?;
     }
     let rest: Vec<&String> = repos.iter().filter(|r| !is_here(r) && !pins.iter().any(|p| same_folder(p, r))).collect();
     for r in &rest {
-        sub.append(&start_item(app, env, r, &name_of(r))?)?;
+        sub.append(&start_item(app, &inp.env, env, r, &name_of(r))?)?;
     }
     if !rest.is_empty() {
         sub.append(&PredefinedMenuItem::separator(app)?)?;
@@ -199,7 +199,7 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
     for p in &inp.pins {
         // Ein verschwundener Ordner bleibt sichtbar (lösen kann man ihn nur so), startet aber nicht.
-        menu.append(&start_item(app, &inp.env, p, &format!("★ {}", name_of(p)))?)?;
+        menu.append(&start_item(app, &inp.env, &inp.env, p, &format!("★ {}", name_of(p)))?)?;
     }
     if !inp.pins.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -218,7 +218,7 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let new_in = Submenu::with_id(app, "p-new", l("Neue Session in", "New session in"), true)?;
     for (i, r) in repos.iter().enumerate() {
         let sub = Submenu::with_id(app, format!("p-repo-{i}"), name_of(r), true)?;
-        sub.append(&item(app, l("Starten", "Start"), MenuAction::NewIn(env, r.clone()))?)?;
+        sub.append(&start_item(app, &inp.env, &inp.env, r, l("Starten", "Start"))?)?;
         let pin = if inp.pins.iter().any(|p| same_folder(p, r)) {
             item(app, l("Lösen", "Unpin"), MenuAction::Unpin(r.clone()))?
         } else {
@@ -251,23 +251,41 @@ pub fn show(app: &AppHandle) {
     popup(app, "＋", build(app).map(Some));
 }
 
-/// „Anderer Ordner …“: Ordner-Dialog, dann dort starten. Läuft auf
-/// dem Thread von `menu::handle`, nicht auf dem Hauptthread.
+/// Titel des Ordner-Dialogs; `refused` = der eben gewählte Ordner geht in `env` nicht.
+fn pick_title(lang: Lang, env: Env, refused: bool) -> String {
+    let name = env.label();
+    match (refused, lang.is_english()) {
+        (false, _) => lang.l("Ordner für die neue Session", "Folder for the new session").to_string(),
+        (true, false) => format!("Dieser Ordner geht unter {name} nicht, bitte einen anderen wählen"),
+        (true, true) => format!("This folder does not work on {name}, please choose another one"),
+    }
+}
+
+/// „Anderer Ordner …“: Ordner-Dialog, dann dort starten. Geht der Ordner in `env` nicht,
+/// sagt es der Dialog und fragt noch einmal. Läuft auf dem Thread von `menu::handle`,
+/// nicht auf dem Hauptthread.
 pub fn pick_and_start(app: &AppHandle, env: Env) {
-    let (title, start) = {
-        let s = shared(app);
-        let d = lock(&s.deck);
-        let start = d.repos_root.clone().or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from));
-        (d.lang.l("Ordner für die neue Session", "Folder for the new session").to_string(), start)
-    };
-    // Ohne Besitzer: das Panel klappt nach dem Menü weg, ein Dialog daran ginge mit.
-    match deck_win::folder_pick::pick_folder(0, &title, start.as_deref()) {
-        Ok(Some(folder)) => {
+    let mut refused = false;
+    loop {
+        let (title, start) = {
             let s = shared(app);
-            lock(&s.deck).start_in(env, &folder.to_string_lossy(), crate::now());
-            crate::poll::nudge(app);
+            let d = lock(&s.deck);
+            let repos = d.repos_root.clone().filter(|p| d.can_start(env, &p.to_string_lossy()));
+            (pick_title(d.lang, env, refused), repos.or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from)))
+        };
+        // Ohne Besitzer: das Panel klappt nach dem Menü weg, ein Dialog daran ginge mit.
+        let folder = match deck_win::folder_pick::pick_folder(0, &title, start.as_deref()) {
+            Ok(Some(folder)) => folder.to_string_lossy().into_owned(),
+            Ok(None) => return,
+            Err(e) => return crate::applog::note(format!("Ordner-Dialog: {e}")),
+        };
+        let s = shared(app);
+        let mut d = lock(&s.deck);
+        if d.can_start(env, &folder) {
+            d.start_in(env, &folder, crate::now());
+            drop(d);
+            return crate::poll::nudge(app);
         }
-        Ok(None) => {}
-        Err(e) => crate::applog::note(format!("Ordner-Dialog: {e}")),
+        refused = true;
     }
 }

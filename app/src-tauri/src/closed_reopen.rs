@@ -55,12 +55,15 @@ impl Deck {
             .collect();
         let mut stack = ClosedChats::load(load_json(&self.closed_file()));
         let before = stack.chats.len();
-        let chat = stack.take_latest(|s| open.contains(s));
+        let chat = stack.take_latest(|s| open.contains(s), |c| self.wt.has_env(c.env));
         if stack.chats.len() != before {
             self.save_closed(&stack);
         }
         let Some(chat) = chat else {
-            note("Wieder-öffnen-Taste: kein geschlossener Chat gemerkt");
+            note(match stack.chats.len() {
+                0 => "Wieder-öffnen-Taste: kein geschlossener Chat gemerkt".to_string(),
+                n => format!("Wieder-öffnen-Taste: {n} gemerkte Chats liefen in WSL, es ist keine Distro eingerichtet"),
+            });
             return;
         };
         let win = Some(chat.block.clone()).filter(|w| self.wt.has(w)).or_else(|| self.block_here());

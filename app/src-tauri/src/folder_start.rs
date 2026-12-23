@@ -37,7 +37,7 @@ impl Deck {
             note(format!("Neue Session: Ordner {folder} fehlt"));
             return;
         }
-        if !self.env_by(env).is_some_and(|e| e.opens(folder)) {
+        if !self.can_start(env, folder) {
             note(format!("Neue Session: Ordner {folder} ist unter {} nicht zu öffnen", env.label()));
             return;
         }

@@ -17,6 +17,10 @@ use crate::paths::{load_json, save_json};
 
 pub const DIR_NAME: &str = "usage-live";
 
+/// Unter diesem Namen melden Agenten in WSL: die Distro hat ihre eigene Anmeldung. Keine
+/// gültige Konto-Id, damit nie ein Konto so heißt.
+pub const WSL_LOGIN: &str = "main-wsl";
+
 /// Ein Fenster (5 Stunden oder Woche): Prozent und Reset in Unix-Sekunden.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Window {

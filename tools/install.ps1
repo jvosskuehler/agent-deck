@@ -457,7 +457,7 @@ function Write-DeckSettings([string]$Repos) {
 # ＋-Karte). Bei Agenten in WSL ist es Windows, wenn es dort ein claude gibt; sonst die
 # gemerkte Distro. Ohne die Hooks bliebe ihre Kachel leer. Vorgaben für Modus und Effort
 # kommen dort nicht hinein, und scheitert etwas, bleibt es bei einem Hinweis.
-function Install-OtherEnv($Wsl, [string]$Papier) {
+function Install-OtherEnv($Wsl, $Source) {
     $target = @()
     $name = 'Windows'
     if ($Wsl) {
@@ -466,11 +466,14 @@ function Install-OtherEnv($Wsl, [string]$Papier) {
         $s = $null
         try { $s = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
         if (-not $s -or -not $s.wsl_distro -or -not $s.wsl_home) { return }
+        # Sonst kämen die Linux-Hooks der vorigen Version in die Distro.
+        . (Join-Path $Source.Scripts 'install-wsl.ps1')
+        Copy-LinuxHooks $Source
         $target = @('--wsl', $s.wsl_distro)
         $name = "WSL ($($s.wsl_distro))"
     }
     $done = Invoke-Setup (@('install', '--bin', $Bin, '--statusline', $StatusLine, '--no-defaults') + $target) -Optional
-    if ($done) { $done = Invoke-Setup (@('look', '--from', $Papier) + $target) -Optional }
+    if ($done) { $done = Invoke-Setup (@('look', '--from', $Source.Papier) + $target) -Optional }
     if ($done) { Ok "Claude-Einstellungen auch unter $name" }
     else { Hint "Einzelne Agenten unter $name zeigen vielleicht keinen Status." }
 }
@@ -558,7 +561,7 @@ function Invoke-Main {
     }
     Ok 'Claude-Einstellungen'
 
-    Install-OtherEnv $wsl $source.Papier
+    Install-OtherEnv $wsl $source
 
     # Erst Schrift und Shader, dann das Terminal-Profil, das beide nennt.
     if ($wsl) { Invoke-Setup @('look', '--from', $source.Papier, '--wsl', $wsl.Distro) }

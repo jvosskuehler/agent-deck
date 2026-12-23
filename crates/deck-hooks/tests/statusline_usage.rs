@@ -18,6 +18,7 @@ fn env_in(dir: &Path, slot: Option<&str>, account_id: Option<&str>, now: f64) ->
         wsl: None,
         account: None,
         account_id: account_id.map(String::from),
+        previous_line_timeout: std::time::Duration::from_secs(15),
     }
 }
 
@@ -91,4 +92,14 @@ fn a_status_line_without_slot_or_rate_limits_writes_no_usage() {
     run(&env_in(d.path(), Some("B1"), Some("a2"), 1000.0), Some(&plain(1.0)));
     run(&env_in(d.path(), Some("B1"), Some("a2"), 1010.0), Some(&plain(2.0)));
     assert!(usage_live::read(&state, "a2").is_none());
+}
+
+#[test]
+fn an_agent_in_wsl_reports_under_the_login_of_the_distro_never_under_the_main_account() {
+    let d = tempfile::tempdir().unwrap();
+    let wsl = Some(deck_core::wsl::Wsl::new("Ubuntu", "/home/dev", "/mnt/"));
+    note_rate_limits(&HookEnv { wsl, ..env_in(d.path(), Some("B1"), None, 1000.0) }, &input(98.0, 20.0));
+    let state = d.path().join("state");
+    assert!(usage_live::read(&state, "main").is_none());
+    assert_eq!(usage_live::read(&state, usage_live::WSL_LOGIN).unwrap().session.unwrap().percent, 98);
 }

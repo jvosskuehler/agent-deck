@@ -418,6 +418,7 @@ impl WtHost {
         if let Some(r) = self.reserve.slot() {
             started.remove(r);
         }
+        self.learn_envs(&out);
         self.note_new_agents(&out, now);
         self.scanned = true;
         self.alive = out.clone();

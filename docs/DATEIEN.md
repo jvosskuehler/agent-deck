@@ -139,7 +139,8 @@ nie ins Log (`dictation_samples.rs`).
 `slot_env.json` (App-Ordner, neben `wt_hosts.json`): `{"<slot>": "windows"|"wsl"}`, wo der
 Agent im Slot läuft. Nur die App schreibt sie, beim Öffnen des Fensters
 (`app/src-tauri/src/wt_env.rs`); der nächste Agent im Slot überschreibt den Eintrag. Fehlt
-einer, gilt `agent_env`.
+einer zu einem laufenden Agenten (vor dieser Datei geöffnet), trägt die App ihn nach:
+`deck-wsl.exe` hinter seiner PID heißt WSL, alles andere Windows. Sonst gilt `agent_env`.
 
 `standby_stats.jsonl` (App-Ordner): eine Zeile je Rückkehr aus der Ablage mit `ts`, `slot`,
 `side`, `lain_s` (Liegezeit in Sekunden) und `cache` (Cache-Stand der Kachel in dem
@@ -313,7 +314,8 @@ Auslastung aus der letzten Antwort, `{"ts": <unix>, "session": {"percent", "rese
 `rate_limits` unter `AGENT_DECK_ACCOUNT_ID`, aber nur, wenn die Sitzung seit dem letzten
 Lauf eine Antwort bekam (Tokens oder Kosten in `<slot>.live.json` haben sich geändert): eine
 ruhende Sitzung meldet alle 15 s ihre alten Zahlen und überschriebe sonst die einer
-arbeitenden. Ein älterer Stand überschreibt nie einen neueren. Für Wechsel und Anzeige zählt
+arbeitenden. Agenten in WSL melden unter `main-wsl` statt einer Konto-Id, denn die Distro hat
+ihre eigene Anmeldung; das Deck liest das nur, wenn WSL eingestellt ist. Ein älterer Stand überschreibt nie einen neueren. Für Wechsel und Anzeige zählt
 je Konto der frischere Stand aus Poller und dieser Datei (`account_choice::Standing`,
 `usage_live::freshen`): ab 98 % ist ein Konto
 fällig, Ziel ist eines mit Luft (unter 80 % in 5 Stunden, unter 90 % in der Woche), dessen

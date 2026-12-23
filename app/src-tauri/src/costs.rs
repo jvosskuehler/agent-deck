@@ -11,10 +11,12 @@ use std::sync::{Arc, Mutex};
 
 use deck_core::costs::CostView;
 use deck_core::view::DeckView;
-use deck_services::costs::CostService;
+use deck_core::wsl::AgentEnv;
+use deck_services::costs::{CostService, Gate};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::deck::Deck;
+use crate::second_env::{projects_of, readable};
 use crate::state::{lock, shared};
 use crate::wt_gap::Gap;
 
@@ -40,19 +42,27 @@ fn state_of(app: &AppHandle) -> Option<Arc<CostsState>> {
 
 /// Dienst anlegen und starten; der erste Lauf liest schon mit den Ordnern aller Konten.
 pub fn start(app: &AppHandle) {
-    let service = CostService::new(Arc::new(|msg: &str| crate::applog::note(msg)));
     let s = shared(app);
-    {
+    let service = {
         let d = lock(&s.deck);
+        let service = CostService::new(Arc::new(|msg: &str| crate::applog::note(msg)), gate(d.other.clone()));
         service.set_input(roots(&d), &d.ticket_prefix());
-    }
+        service
+    };
     service.start(crate::poll::wake);
     app.manage(Arc::new(CostsState { service, seen: Mutex::new(0), last: Mutex::new(None) }));
 }
 
+/// Den Ordner der zweiten Umgebung nur lesen, solange sie läuft (`second_env::readable`).
+fn gate(other: Option<AgentEnv>) -> Gate {
+    let guarded = other.and_then(|e| Some((projects_of(&e)?, e)));
+    Arc::new(move |root| guarded.as_ref().is_none_or(|(projects, env)| root != projects || readable(env)))
+}
+
 /// Die Ordner `projects` aller Konten, das Hauptkonto zuerst, dann der der zweiten Umgebung.
+/// Sie bleiben gleich, auch wenn die Distro steht: jeder Wechsel zählte alles neu.
 fn roots(deck: &Deck) -> Vec<PathBuf> {
-    let other = deck.other.as_ref().filter(|e| crate::second_env::readable(e)).and_then(crate::second_env::projects_of);
+    let other = deck.other.as_ref().and_then(projects_of);
     deck.account_list().into_iter().map(|a| a.dir.join("projects")).chain(other).collect()
 }
 

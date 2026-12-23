@@ -153,10 +153,10 @@ pub fn append(own: &str, extra: Option<&str>) -> String {
 
 /// Die gesicherte Zeile ausführen, falls es eine gibt.
 /// `distro`: der Agent läuft in WSL, dann gilt die Sicherung aus dessen Einstellungen.
-pub fn previous_line(app_dir: &Path, stdin: &[u8], distro: Option<&str>) -> Option<String> {
+pub fn previous_line(app_dir: &Path, stdin: &[u8], distro: Option<&str>, timeout: Duration) -> Option<String> {
     match distro {
-        Some(d) => run_command(&Shell::Wsl(d.to_string()), &saved_in(&app_dir.join(STATUSLINE_BACKUP_WSL_FILE))?, stdin, TIMEOUT),
-        None => run_command(&find_shell(), &saved_command(app_dir)?, stdin, TIMEOUT),
+        Some(d) => run_command(&Shell::Wsl(d.to_string()), &saved_in(&app_dir.join(STATUSLINE_BACKUP_WSL_FILE))?, stdin, timeout),
+        None => run_command(&find_shell(), &saved_command(app_dir)?, stdin, timeout),
     }
 }
 

@@ -6,6 +6,7 @@ use std::fs;
 use deck_core::crash_resume::RESUME_DELAY_S;
 use deck_core::restore::Env;
 use deck_core::wsl::{AgentEnv, Wsl};
+use deck_win::procs::ProcessInfo;
 use serde_json::json;
 
 use crate::tests::{Rig, clock, rig};
@@ -14,6 +15,7 @@ use crate::wt_host::WtHost;
 use crate::wt_setup::WslLaunch;
 
 const SID: &str = "f9cc922b-c282-46f1-afa7-97d71d17b0b9";
+const SID2: &str = "0a1b2c3d-c282-46f1-afa7-97d71d17b0b9";
 
 fn ubuntu() -> Wsl {
     Wsl::new("Ubuntu", "/home/dev", "/mnt/")
@@ -183,4 +185,113 @@ fn a_wsl_session_resumes_as_itself_on_the_main_account_even_when_another_is_the_
     r.wt_agent("A1", 41);
     let entry = r.deck.store.slot_accounts.get("A1").expect("festgelegt");
     assert_eq!(entry.pin(), Some(deck_core::accounts::MAIN));
+}
+
+#[test]
+fn agents_from_before_the_env_file_are_sorted_by_the_program_in_their_window() {
+    let mut r = both(Env::Wsl);
+    let proc = |pid, exe: &str| ProcessInfo { pid, parent_pid: 1, exe: exe.into(), start: None };
+    r.wt_agent("A1", 41);
+    r.wt_agent("A2", 42);
+    assert_eq!(marks(&mut r, 100.0), [("A1".into(), None), ("A2".into(), None)], "Prozesse nicht lesbar: nichts raten");
+    assert!(!r.deck.paths.app_dir.join("slot_env.json").exists());
+    *r.procs.listed.lock().unwrap() = Some(vec![proc(41, "powershell.exe"), proc(42, "deck-wsl.exe")]);
+    r.deck.wt = WtHost::new(r.deck.wt.setup_for_tests(), r.deck.wt.effects_for_tests(), Worker::inline(), clock);
+    assert_eq!(marks(&mut r, 101.0), [("A1".into(), Some(Env::Windows)), ("A2".into(), None)]);
+    let mut setup = r.deck.wt.setup_for_tests();
+    setup.other_wsl = setup.wsl.take();
+    *r.procs.listed.lock().unwrap() = None;
+    r.deck.wt = WtHost::new(setup, r.deck.wt.effects_for_tests(), Worker::inline(), clock);
+    assert_eq!((r.deck.wt.env_of("A1"), r.deck.wt.env_of("A2")), (Env::Windows, Env::Wsl), "gilt auch nach einem Wechsel der Einstellung");
+}
+
+/// Geöffnet, als WSL eingestellt war: ohne Eintrag gälte er als Agent auf dem Weg zum
+/// Standardkonto.
+#[test]
+fn a_wsl_agent_from_before_the_switch_to_windows_is_pinned_and_never_moved() {
+    let mut r = both(Env::Wsl);
+    r.deck.create_agent("A", 5_000.0);
+    crate::tests_accounts::agent(&r, "A1", 41, "idle");
+    let mut setup = r.deck.wt.setup_for_tests();
+    setup.other_wsl = setup.wsl.take();
+    r.deck.wt = WtHost::new(setup, r.deck.wt.effects_for_tests(), Worker::inline(), clock);
+    (r.deck.env, r.deck.other) = (AgentEnv::Windows, Some(AgentEnv::Wsl(ubuntu())));
+    r.deck.store.set_slot_account("A1", None);
+    let dir = r.deck.paths.app_dir.join("accounts").join("a2");
+    deck_core::accounts::add(&mut r.deck.store.settings, "a2", "Zwei", &dir);
+    deck_core::accounts::set_default(&mut r.deck.store.settings, "a2");
+    r.accounts.sign_in_dir(&r.deck.paths.claude_dir(), "a@example.org");
+    r.accounts.sign_in_dir(&dir, "b@example.org");
+    let before = launches(&r);
+    for i in 0..60 {
+        r.deck.tick(5_002.0 + f64::from(i));
+    }
+    let entry = r.deck.store.slot_accounts.get("A1").expect("festgelegt");
+    assert_eq!(entry.pin(), Some(deck_core::accounts::MAIN));
+    assert_eq!(launches(&r), before, "kein Neustart");
+}
+
+#[test]
+fn the_usage_of_wsl_agents_counts_only_where_wsl_is_the_default() {
+    use deck_core::claude::usage_live::{WSL_LOGIN, Live, Window, write};
+    for (default, seen) in [(Env::Windows, 10), (Env::Wsl, 98)] {
+        let r = both(default);
+        let live = |percent| Live { ts: 5_000.0, session: Some(Window { percent, resets_at: None }), week: None };
+        write(&r.deck.paths.state_dir, deck_core::accounts::MAIN, live(10)).unwrap();
+        write(&r.deck.paths.state_dir, WSL_LOGIN, live(98)).unwrap();
+        let info = r.deck.account_info(&r.deck.account_list(), 5_001.0);
+        assert_eq!(info[deck_core::accounts::MAIN].live.unwrap().session.unwrap().percent, seen);
+    }
+}
+
+#[test]
+fn with_windows_as_default_a_folder_in_a_distro_still_starts_like_the_plus() {
+    let r = both(Env::Windows);
+    let share = r"\\wsl.localhost\Debian\home\dev\api";
+    assert!(r.deck.can_start(Env::Windows, share));
+    assert!(!r.deck.can_start(Env::Wsl, share), "eine andere Distro erreicht Ubuntu nicht");
+    let r = both(Env::Wsl);
+    assert!(!r.deck.can_start(Env::Windows, share));
+}
+
+#[test]
+fn a_new_agent_shows_the_start_mode_of_its_own_environment() {
+    let mut r = both(Env::Wsl);
+    let api = folder(&r, "api");
+    let settings = |r: &Rig, name: &str, mode: &str| {
+        let p = r.deck.paths.app_dir.join(name);
+        fs::write(&p, json!({"permissions": {"defaultMode": mode}}).to_string()).unwrap();
+        p
+    };
+    r.deck.paths.claude_settings = settings(&r, "wsl.json", "bypassPermissions");
+    r.deck.create_agent("A", 100.0);
+    r.deck.start_in(Env::Windows, &api, 101.0);
+    r.wt_agent("A1", 41);
+    r.wt_agent("A2", 42);
+    let modes = |r: &mut Rig, now: f64| r.deck.tick(now).blocks.into_iter().flat_map(|b| b.tiles).map(|t| t.mode).collect::<Vec<_>>();
+    let unknown = modes(&mut r, 102.0);
+    assert!(!unknown[0].is_empty() && unknown[1].is_empty(), "nie der Modus der anderen Seite: {unknown:?}");
+    r.deck.other_settings = Some(settings(&r, "windows.json", "plan"));
+    let known = modes(&mut r, 103.0);
+    assert_eq!(known[0], unknown[0]);
+    assert!(!known[1].is_empty() && known[1] != known[0], "{known:?}");
+}
+
+#[test]
+fn the_reopen_key_passes_over_a_wsl_chat_when_no_distro_is_set_up() {
+    use crate::tests_restore::chat;
+    let mut r = both(Env::Windows);
+    let (mut a, mut b) = (chat("A1", "A", 0, "idle", 1, 4_000.0), chat("A2", "A", 1, "idle", 2, 4_000.0));
+    (a["env"], b["env"]) = ("windows".into(), "wsl".into());
+    (a["session_id"], b["session_id"]) = (SID.into(), SID2.into());
+    let file = r.deck.paths.app_dir.join(deck_core::closed_chats::FILE);
+    fs::write(&file, json!({"version": 1, "chats": [a, b]}).to_string()).unwrap();
+    let mut setup = r.deck.wt.setup_for_tests();
+    setup.other_wsl = None;
+    r.deck.wt = WtHost::new(setup, r.deck.wt.effects_for_tests(), Worker::inline(), clock);
+    r.wt_block("A", "Repos");
+    r.deck.reopen_closed(5_000.0);
+    assert_eq!((launches(&r), last_env(&r)), (1, Env::Windows));
+    assert!(r.last_claude_args().contains(&SID.to_string()));
+    assert!(fs::read_to_string(&file).unwrap().contains(SID2), "der WSL-Chat bleibt gemerkt");
 }

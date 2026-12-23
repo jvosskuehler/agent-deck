@@ -128,7 +128,7 @@ impl Deck {
             let paused = self.acc.retry_after.get(slot).is_some_and(|t| now < *t);
             // Auch während er wartet: hielt das Ziel so lange, ist die Frist dann schon um.
             let settled = self.acc.settle.settled(slot, &a.target, now);
-            if busy || paused {
+            if busy || paused || self.acc.gaps.open(slot) {
                 continue;
             }
             // Das Hauptkonto ist die Einrichtung des Rechners selbst und immer ein Ziel,

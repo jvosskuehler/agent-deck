@@ -34,6 +34,10 @@ const KEEP_S: f64 = 31.0 * 86_400.0;
 /// Protokoll der App (eine Zeile je Aufruf).
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Darf der Ordner jetzt gelesen werden? Ein gesperrter wird nicht einmal aufgelöst, was von
+/// ihm schon gezählt ist, bleibt.
+pub type Gate = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 /// Abstand der Ortszeit zu UTC in Sekunden (MEZ: 3600) zum Zeitpunkt `now`.
 pub fn local_offset_s(now: f64) -> i64 {
     use chrono::{Local, Offset, TimeZone};
@@ -55,11 +59,17 @@ pub struct CostScanner {
     roots: Vec<PathBuf>,
     ledger: CostLedger,
     offsets: HashMap<PathBuf, u64>,
+    gate: Gate,
 }
 
 impl CostScanner {
     pub fn new(roots: Vec<PathBuf>) -> CostScanner {
-        CostScanner { roots, ledger: CostLedger::default(), offsets: HashMap::new() }
+        CostScanner { roots, ledger: CostLedger::default(), offsets: HashMap::new(), gate: Arc::new(|_| true) }
+    }
+
+    pub fn with_gate(mut self, gate: Gate) -> CostScanner {
+        self.gate = gate;
+        self
     }
 
     /// Alles vergessen, der nächste Lauf liest jede Datei von vorn.
@@ -78,7 +88,8 @@ impl CostScanner {
         let mut stats = ScanStats::default();
         let mut files = Vec::new();
         let mut last_err = None;
-        for root in unique_roots(&self.roots) {
+        let open: Vec<PathBuf> = self.roots.iter().filter(|r| (self.gate)(r)).cloned().collect();
+        for root in unique_roots(&open) {
             match collect_jsonl(&root, &mut files, true) {
                 Ok(()) => stats.roots_read += 1,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -222,10 +233,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl CostService {
-    pub fn new(log: Log) -> CostService {
+    pub fn new(log: Log, gate: Gate) -> CostService {
         CostService {
             state: Arc::new(State {
-                scanner: Mutex::new(CostScanner::new(Vec::new())),
+                scanner: Mutex::new(CostScanner::new(Vec::new()).with_gate(gate)),
                 view: Mutex::new((0, None)),
                 wanted: Mutex::new(Wanted::default()),
                 reset: Mutex::new(false),

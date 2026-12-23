@@ -80,8 +80,9 @@ pub fn start(app: &AppHandle, app_dir: PathBuf) {
         loop {
             std::thread::sleep(Duration::from_secs_f64(CHECK_EVERY_S));
             let now = crate::now();
-            if now - last_loop > SLEEP_GAP_S {
-                // Der Rechner schlief: niemand konnte antworten, alles gilt ab jetzt.
+            // Der Rechner schlief, oder ein offenes Menü hält den Hauptthread: niemand konnte
+            // antworten, alles gilt ab jetzt.
+            if now - last_loop > SLEEP_GAP_S || deck_win::window::menu_answers() {
                 MAIN_SEEN.store(now.to_bits(), Ordering::SeqCst);
                 if let Ok(mut m) = pongs().lock() {
                     m.values_mut().for_each(|t| *t = now);

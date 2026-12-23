@@ -65,11 +65,14 @@ impl ClosedChats {
     }
 
     /// Den zuletzt geschlossenen herunternehmen. Wer inzwischen wieder offen ist
-    /// (`is_open` mit seiner Session), fällt dabei heraus.
-    pub fn take_latest(&mut self, is_open: impl Fn(&str) -> bool) -> Option<Chat> {
-        while let Some(c) = self.chats.pop() {
-            if !is_open(&c.session_id) {
-                return Some(c);
+    /// (`is_open` mit seiner Session), fällt dabei heraus. Wer gerade nicht aufgehen kann
+    /// (`can_open`, etwa ohne seine Distro), bleibt liegen und hält die älteren nicht auf.
+    pub fn take_latest(&mut self, is_open: impl Fn(&str) -> bool, can_open: impl Fn(&Chat) -> bool) -> Option<Chat> {
+        for i in (0..self.chats.len()).rev() {
+            if is_open(&self.chats[i].session_id) {
+                self.chats.remove(i);
+            } else if can_open(&self.chats[i]) {
+                return Some(self.chats.remove(i));
             }
         }
         None

@@ -7,7 +7,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use deck_core::account_rules::with_pin;
 use deck_core::accounts::{MAIN, SlotAccount};
@@ -16,22 +15,18 @@ use deck_core::wsl::AgentEnv;
 
 use crate::deck::Deck;
 
-/// Läuft die Distro der zweiten Umgebung? Gesetzt von [`refresh_readable`].
-static OTHER_WSL_RUNS: AtomicBool = AtomicBool::new(false);
-
 /// Darf das Deck die zweite Umgebung im Hintergrund lesen? Windows immer; eine Distro nur,
 /// solange sie ohnehin läuft: wer nur unter Windows arbeitet, bei dem startete das Deck sie
-/// sonst und hielte sie wach. Fragt `wsl.exe`, darum nicht unter der Sperre des Decks.
-pub fn refresh_readable(other: &AgentEnv) -> bool {
-    let Some(w) = other.wsl() else { return true };
-    let runs = deck_services::wsl_cli::is_running(&deck_services::wsl_cli::WslExe, &w.distro);
-    OTHER_WSL_RUNS.store(runs, Ordering::Relaxed);
-    runs
+/// sonst und hielte sie wach. Direkt vor jedem Lesen fragen, nie einen alten Stand nehmen.
+/// Ruft `wsl.exe`, darum nicht unter der Sperre des Decks.
+pub fn readable(other: &AgentEnv) -> bool {
+    other.wsl().is_none_or(|w| deck_services::wsl_cli::is_running(&deck_services::wsl_cli::WslExe, &w.distro))
 }
 
-/// Der Stand von [`refresh_readable`], ohne zu fragen.
-pub fn readable(other: &AgentEnv) -> bool {
-    other.wsl().is_none() || OTHER_WSL_RUNS.load(Ordering::Relaxed)
+/// Startet eine neue Session in `env` in diesem Ordner? Ist Windows eingestellt, dort in
+/// jedem, wie beim ＋: der Ordner der Reihe darf auch in einer Distro liegen.
+pub fn starts_in(default: &AgentEnv, env: &AgentEnv, folder: &str) -> bool {
+    env.opens(folder) || (default.wsl().is_none() && env.wsl().is_none())
 }
 
 /// Claudes Ordner `projects` einer Umgebung.
@@ -62,6 +57,26 @@ impl Deck {
     pub(crate) fn other_envs(&self, slots: impl Iterator<Item = String>) -> BTreeMap<String, Env> {
         let default = self.wt.default_env();
         slots.map(|s| (self.wt.env_of(&s), s)).filter(|(e, _)| *e != default).map(|(e, s)| (s, e)).collect()
+    }
+
+    /// Läuft der Agent nicht in der eingestellten Umgebung, also unter deren Anmeldung?
+    pub(crate) fn runs_elsewhere(&self, slot: &str) -> bool {
+        self.wt.env_of(slot) != self.wt.default_env()
+    }
+
+    /// Kann eine neue Session in dieser Umgebung in dem Ordner starten ([`starts_in`])?
+    pub fn can_start(&self, env: Env, folder: &str) -> bool {
+        self.env_by(env).is_some_and(|e| starts_in(&self.env, e, folder))
+    }
+
+    /// Jeden laufenden WSL-Agenten auf das Hauptkonto festlegen. Beim Start geschieht das nur,
+    /// wenn Windows eingestellt war; ein älterer Agent hat noch keinen Eintrag.
+    pub(crate) fn pin_wsl_agents(&mut self) {
+        for slot in self.wt.alive_slots().into_keys() {
+            if self.wt.env_of(&slot) == Env::Wsl && !self.wt.is_closing(&slot) {
+                self.store.set_slot_account(&slot, self.wsl_account());
+            }
+        }
     }
 
     /// Weitere Konten gibt es nur unter Windows. Ein Agent in WSL ist auf das Hauptkonto

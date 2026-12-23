@@ -273,6 +273,6 @@ pub fn run(env: &HookEnv, stdin: Option<&[u8]>) -> String {
     let lang = if shows_cache || shows_pr { Lang::from_settings(&env.claude_settings) } else { Lang::German };
     let own = line_for(&rec, &shown_slot, &refs, lang, env.account.as_deref());
     // Die Infozeile, die vor dem Deck da war, steht dahinter (`chain`).
-    let previous = crate::chain::previous_line(&env.app_dir, stdin.unwrap_or_default(), env.wsl.as_ref().map(|w| w.distro.as_str()));
+    let previous = crate::chain::previous_line(&env.app_dir, stdin.unwrap_or_default(), env.wsl.as_ref().map(|w| w.distro.as_str()), env.previous_line_timeout);
     crate::chain::append(&own, previous.as_deref())
 }
