@@ -86,8 +86,13 @@ Hover: Rand und „+“ eine Stufe dunkler (dunkel heller). Sie steht als letzte
 
 Klick legt einen Agenten im Ordner der Reihe an. Rechtsklick öffnet ein natives Menü, in
 jeder Reihe dasselbe (`plus_menu.rs`): angeheftete Ordner (★, Klick startet dort), „Letzte
-Sessions“ (die 10 neuesten Claude-Sessions, „Titel · Ordner“, fortsetzen), „Neue Session
+Sessions“ (die 50 neuesten Claude-Sessions, „Titel · Ordner“, fortsetzen), „Neue Session
 in“ (Repos unter dem Repos-Ordner, je Starten / Anheften), „Anderer Ordner …“, „Lösen“.
+Gibt es eine zweite Umgebung, steht dazwischen „Neue Windows-Session“ (bzw. „Neue
+WSL-Session“) mit denselben Ordnern. Lange Listen nehmen höchstens die halbe Höhe des
+Monitors ein und rollen. Ein Agent, der nicht in der eingestellten Umgebung läuft, trägt
+hinter dem Status ein Zeichen von 9 px in gedämpfter Farbe (vier Scheiben = Windows,
+Eingabezeile = WSL), in „Letzte Sessions“ steht die Umgebung hinter dem Ordner.
 Natives Menü statt eigener Liste mit Nadeln wie in VS Code: es ist schon da, sieht aus wie
 die anderen Menüs und braucht keine Vorlage. Jede Session kommt in die Reihe, die es schon
 gibt, und läuft in ihrem Ordner; den nennt die Ordnerpille ihrer Karte („Konten“). Eine

@@ -330,7 +330,7 @@ impl Deck {
                 Restart::Running | Restart::None if m.tries < MAX_TRIES => {
                     let list = self.account_list();
                     let account = self.launch_account(&m.to, &list);
-                    let started = self.wt.resume_agent(&Deck::letter(&m.slot), &m.slot, m.cwd.as_deref(), &m.args, m.prompt, account.as_ref());
+                    let started = self.wt.resume_agent(self.wt.env_of(&m.slot), &Deck::letter(&m.slot), &m.slot, m.cwd.as_deref(), &m.args, m.prompt, account.as_ref());
                     note(format!("Agent {}: nach dem Umzug kein Fenster, {}", m.slot, if started.is_some() { "zweiter Versuch" } else { "zweiter Versuch nicht gestartet" }));
                     m.tries += 1;
                     m.since = now;

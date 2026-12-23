@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::env::Env;
 use crate::accounts::SlotAccount;
 use crate::crash_resume::{Ended, Verdict};
 use crate::standby::Side;
@@ -77,15 +78,6 @@ impl Shell {
     pub fn started(&self) -> f64 {
         filetime_unix(self.created)
     }
-}
-
-/// Wo der Chat lief (`deck_core::wsl::AgentEnv`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Env {
-    #[default]
-    Windows,
-    Wsl,
 }
 
 /// Ein offener Chat im Abbild.

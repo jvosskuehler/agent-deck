@@ -15,7 +15,7 @@ use deck_core::account_rules::agent_account;
 use deck_core::accounts::MAIN;
 use deck_core::agent_flags::{flags, valid_session};
 use deck_core::paths::{load_json, save_json};
-use deck_core::restore::{self, Env, SessionKey, Shell, Snapshot, Tracker};
+use deck_core::restore::{self, SessionKey, Shell, Snapshot, Tracker};
 use deck_core::restore_plan::{Context, Event, LANDED_CHECK_S, Plan, Queue, decide, log_line, restore_prompt};
 use deck_core::standby::{self, Parked, Side};
 use deck_core::view::DeckView;
@@ -92,10 +92,6 @@ impl Deck {
         self.paths.app_dir.join(restore::FILE)
     }
 
-    pub(crate) fn agent_env_kind(&self) -> Env {
-        if self.env.wsl().is_some() { Env::Wsl } else { Env::Windows }
-    }
-
     /// Beim Start, vor der Standby-Ablage und vor dem ersten Takt: wer kommt zurück?
     /// Ein zweiter Aufruf tut nichts.
     pub fn plan_restore(&mut self, now: f64) {
@@ -105,11 +101,12 @@ impl Deck {
         let snap = Snapshot::load(load_json(&self.restore_file()));
         let key = self.restore.session.key();
         self.restore.key = key;
+        let envs = self.envs();
         let decision = {
             let wt = &self.wt;
             let open = |b: &str| wt.has(b);
             let alive = |s: &Shell| wt.shell_alive(s.pid, s.created);
-            let cx = Context { session: key, env: self.agent_env_kind(), block_open: &open, alive: &alive };
+            let cx = Context { session: key, envs: &envs, block_open: &open, alive: &alive };
             decide(&snap, &cx)
         };
         if !snap.chats.is_empty() {
@@ -208,7 +205,7 @@ impl Deck {
         // anderer Agent unter dem Namen stehen.
         let running = agent_account(c.account.as_ref(), MAIN, &accounts).running;
         let account = self.launch_account(&running, &accounts);
-        let name = self.wt.reopen_agent(&c.block, &c.slot, c.cwd.as_deref(), &args, prompt, account.as_ref(), p.hidden);
+        let name = self.wt.reopen_agent(c.env, &c.block, &c.slot, c.cwd.as_deref(), &args, prompt, account.as_ref(), p.hidden);
         let Some(n) = &name else {
             note(format!("{}: Wiederherstellen nicht gestartet (Block {} nicht verbunden oder Flags unbrauchbar)", c.slot, c.block));
             return None;

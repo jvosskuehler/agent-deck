@@ -29,11 +29,14 @@ $env:AGENT_DECK_SHELL = "$PID.$created"
 # 3) Saubere Umgebung. Das Deck laeuft oft selbst unter einer Claude-Session und vererbt
 #    deren Variablen an jedes Pane: CLAUDE_CODE_CHILD_SESSION schaltet im neuen Agenten
 #    das Speichern des Transcripts ab (dann findet --resume nichts), NO_COLOR (setzt
-#    Claude fuer seine Werkzeug-Shells) nimmt ihm alle Farben.
+#    Claude fuer seine Werkzeug-Shells) nimmt ihm alle Farben. Die AGENT_DECK_*-Pfade gelten
+#    fuer Agenten in WSL: wurde das Deck aus einem solchen gestartet, laese der Hook hier
+#    sonst Claudes Ordner der Distro.
 foreach ($n in 'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID',
                'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
                'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'NO_COLOR',
-               'AGENT_DECK_ACCOUNT', 'AGENT_DECK_ACCOUNT_ID') {
+               'AGENT_DECK_ACCOUNT', 'AGENT_DECK_ACCOUNT_ID', 'AGENT_DECK_DISTRO', 'AGENT_DECK_MNT',
+               'AGENT_DECK_STATE', 'AGENT_DECK_CLAUDE_DIR') {
     Remove-Item "Env:$n" -ErrorAction SilentlyContinue
 }
 # Das Konto, unter dem dieser Agent laeuft (deck-core accounts): ein weiteres Konto hat

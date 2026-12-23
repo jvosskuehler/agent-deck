@@ -293,6 +293,9 @@ impl Deck {
     /// lassen (`None`).
     pub fn set_agent_account(&mut self, slot: &str, id: Option<&str>) -> Result<(), String> {
         self.only_windows()?;
+        if self.wt.env_of(slot) == deck_core::restore::Env::Wsl {
+            return Err(if self.lang.is_english() { format!("Agent {slot} runs in WSL, always under the main account.") } else { format!("Agent {slot} läuft in WSL, immer unter dem Hauptkonto.") });
+        }
         if !self.wt.alive_slots().contains_key(slot) {
             return Err(if self.lang.is_english() { format!("Agent {slot} is not open.") } else { format!("Agent {slot} ist nicht offen.") });
         }

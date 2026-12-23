@@ -12,6 +12,8 @@
 //!                         Dasselbe in Claudes settings.json IN DER WSL-DISTRO (Agenten in WSL):
 //!                         Programme über ihren Linux-Pfad (/mnt/c/…), Sicherung einer fremden
 //!                         Infozeile in statusline.before.wsl.json.
+//!                         `--no-defaults` (beide Formen): keine Vorgaben für Modus und Effort,
+//!                         für die zweite Umgebung neben der eingestellten.
 //! deck-setup check     --bin <ordner> [--wsl <distro>]
 //!                                       Befunde: fehlende Einträge, cmd /c, Pfade ins Leere …
 //! deck-setup wsl-distros                Distros als JSON: [{"name", "default"}]
@@ -44,7 +46,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use deck_services::install::{self, StatusLine};
+use deck_services::install::{self, Defaults, StatusLine};
 use deck_services::installed::{self, Installed};
 use deck_services::look::{self, LookPaths};
 use deck_services::report::{Grade, Report};
@@ -53,7 +55,7 @@ use deck_services::install_wsl::{self, WslTarget};
 use deck_services::wsl_cli;
 use deck_services::{apps_entry, autostart, shortcut, statusline_backup, teardown, wt_fragment, wt_theme};
 
-const USAGE: &str = "deck-setup install --bin <ordner> [--wsl <distro>] [--statusline replace|keep] | check --bin <ordner> [--wsl <distro>] \
+const USAGE: &str = "deck-setup install --bin <ordner> [--wsl <distro>] [--statusline replace|keep] [--no-defaults] | check --bin <ordner> [--wsl <distro>] \
                      | wsl-distros | wsl-probe --wsl <distro> | uninstall \
                      | look --from <ordner> [--remove] | shortcut [--bin <ordner>] [--remove] | wt-profile [--remove] \
                      | autostart [--bin <ordner>] [--remove] | apps-entry --bin <ordner> --version <v> [--remove]";
@@ -149,13 +151,14 @@ fn main() -> ExitCode {
                 eprintln!("--statusline: replace oder keep\n{USAGE}");
                 return ExitCode::from(2);
             };
+            let defaults = if args.iter().any(|a| a == "--no-defaults") { Defaults::Leave } else { Defaults::Fill };
             match (probed.is_some(), wsl_target(&bin)) {
                 (true, Some(mut t)) => {
                     place_linux(&mut t, &bin);
-                    install_wsl::install(&t, mode, &mut m)
+                    install_wsl::install(&t, mode, defaults, &mut m)
                 }
                 (true, None) => no_wsl_target(),
-                _ => install::install(&settings_file, &bin, mode, &statusline_backup::path(), &mut m),
+                _ => install::install_with(&settings_file, &bin, mode, &statusline_backup::path(), None, defaults, &mut m),
             }
         }
         (Some("check"), Some(bin)) => match (probed.is_some(), wsl_target(&bin)) {

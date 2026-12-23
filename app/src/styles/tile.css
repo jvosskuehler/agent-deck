@@ -153,6 +153,14 @@
   font-weight: 500;
 }
 
+/* Läuft nicht in der eingestellten Umgebung (Windows bzw. WSL): Zeichen hinter dem Status. */
+.tile-env {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+}
+
 /* Nur geraten (Titel, Chat), nicht zugewiesen oder gemeldet: gedimmt. */
 .tile-ref--detected {
   opacity: 0.6;

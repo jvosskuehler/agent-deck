@@ -26,7 +26,7 @@ fn snap(chats: Vec<Chat>) -> Snapshot {
 
 fn run(s: &Snapshot, session: SessionKey, alive: &dyn Fn(&Shell) -> bool, tweak: impl FnOnce(&mut Context)) -> Decision {
     let open = |b: &str| b != "Z";
-    let mut cx = Context { session, env: Env::Windows, block_open: &open, alive };
+    let mut cx = Context { session, envs: &[Env::Windows], block_open: &open, alive };
     tweak(&mut cx);
     decide(s, &cx)
 }

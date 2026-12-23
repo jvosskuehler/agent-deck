@@ -27,7 +27,8 @@ pub const LANDED_CHECK_S: f64 = 8.0;
 /// Was [`decide`] über die Umgebung wissen muss.
 pub struct Context<'a> {
     pub session: SessionKey,
-    pub env: Env,
+    /// Umgebungen, in denen das Deck Agenten starten kann.
+    pub envs: &'a [Env],
     pub block_open: &'a dyn Fn(&str) -> bool,
     pub alive: &'a dyn Fn(&Shell) -> bool,
 }
@@ -41,7 +42,7 @@ pub enum Skip {
     SameSession,
     /// Kurz vor dem Sitzungsende selbst geschlossen.
     ClosedByUser,
-    /// Lief in der anderen Umgebung (Windows bzw. WSL), die jetzt nicht eingestellt ist.
+    /// Lief in einer Umgebung (Windows bzw. WSL), die es hier jetzt nicht gibt.
     OtherEnv,
     /// Sein Block ist nicht mehr im Deck.
     NoBlock,
@@ -53,7 +54,7 @@ impl Skip {
             Skip::Alive => "Fenster lebt",
             Skip::SameSession => "in dieser Sitzung geschlossen",
             Skip::ClosedByUser => "selbst geschlossen",
-            Skip::OtherEnv => "andere Umgebung",
+            Skip::OtherEnv => "Umgebung fehlt",
             Skip::NoBlock => "Block nicht verbunden",
         }
     }
@@ -125,7 +126,7 @@ fn judge(c: &Chat, snap: &Snapshot, cx: &Context, new_session: bool) -> Result<P
     {
         return Err(Skip::ClosedByUser);
     }
-    if c.env != cx.env {
+    if !cx.envs.contains(&c.env) {
         return Err(Skip::OtherEnv);
     }
     if !(cx.block_open)(&c.block) {

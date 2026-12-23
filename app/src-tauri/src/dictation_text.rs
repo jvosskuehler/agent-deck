@@ -59,7 +59,7 @@ pub fn polished(app: &AppHandle, slot: &str, text: &str, context: &CursorContext
         let accounts = deck.account_list();
         let account = deck.running_account(slot, &accounts);
         let transcript = deck.state_of(slot).and_then(|s| s.get("transcript")).and_then(Value::as_str).map(String::from);
-        (transcript, deck.account_spec(&account, &accounts).and_then(|a| a.config_dir), deck.paths.state_dir.clone(), deck.env.wsl().map(|w| w.distro.clone()))
+        (transcript, deck.account_spec(&account, &accounts).and_then(|a| a.config_dir), deck.paths.state_dir.clone(), deck.env_of_slot(slot).wsl().map(|w| w.distro.clone()))
     };
     let turns = transcript.and_then(|p| tail(&p)).map(|t| extract_turns(&transcript_lines(&t))).unwrap_or_default();
     let prompt = polish::prompt(text, context, &turns);

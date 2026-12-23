@@ -191,7 +191,9 @@ impl WtHost {
         let name = wt::next_slot(&win, &self.taken(&win));
         let (spot, _, _) = self.next_spot(&win);
         let target = spot.as_ref().map(|(_, r)| *r);
-        let line = self.window_line(&name, &recipe.folder, &recipe.argv, spot.as_ref().map(|(sp, _)| sp), recipe.account.as_ref());
+        let env = self.default_env();
+        self.remember_env(&name, env);
+        let line = self.window_line(env, &name, &recipe.folder, &recipe.argv, spot.as_ref().map(|(sp, _)| sp), recipe.account.as_ref());
         // Ein Rest gleichen Namens (früherer Agent) soll der Reserve nichts vererben.
         deck_core::slot_state::clear_state(&self.setup.state_dir, &name);
         self.reserve.set(Some(Reserve { slot: name.clone(), recipe, since: now, ready: false, spoiled: false }));

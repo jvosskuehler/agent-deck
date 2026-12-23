@@ -136,6 +136,11 @@ Windows-Konto gebunden. Fehlt sie, ist das Deck nicht verbunden; „Trennen“ l
 `polished` (`null` = nicht geglättet), höchstens 1000 Zeilen. Zum Auswerten des Glättens;
 nie ins Log (`dictation_samples.rs`).
 
+`slot_env.json` (App-Ordner, neben `wt_hosts.json`): `{"<slot>": "windows"|"wsl"}`, wo der
+Agent im Slot läuft. Nur die App schreibt sie, beim Öffnen des Fensters
+(`app/src-tauri/src/wt_env.rs`); der nächste Agent im Slot überschreibt den Eintrag. Fehlt
+einer, gilt `agent_env`.
+
 `standby_stats.jsonl` (App-Ordner): eine Zeile je Rückkehr aus der Ablage mit `ts`, `slot`,
 `side`, `lain_s` (Liegezeit in Sekunden) und `cache` (Cache-Stand der Kachel in dem
 Moment). Nur zum Auswerten, das Deck liest sie nie.
@@ -387,7 +392,7 @@ Bereiche der letzten 30 Tage, damit derselbe Bereich gleich heißt; es darf neue
 
 ## Agenten in WSL: Pfade und Umgebung
 
-Läuft ein Agent in WSL (`agent_env` = `wsl`), meldet Claude Linux-Pfade. **In die
+Läuft ein Agent in WSL (`agent_env` = `wsl` oder einzeln, `slot_env.json`), meldet Claude Linux-Pfade. **In die
 Zustandsdateien kommen trotzdem nur Windows-Pfade:** `deck-report` und `deck-statusline`
 rechnen `cwd`, `transcript_path`, `agent_transcript_path` und `workspace.current_dir`/
 `project_dir` des Hook-Eingangs um, bevor sie etwas lesen oder schreiben

@@ -26,7 +26,6 @@ impl Deck {
 
     /// Die offenen Chats, wie die Ansicht sie zeigt (geparkte stehen dort noch drin).
     fn live_chats(&mut self, view: &DeckView) -> Vec<Chat> {
-        let env = self.agent_env_kind();
         let has_content = |path: &str| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
         let mut out = Vec::new();
         for b in &view.blocks {
@@ -55,7 +54,7 @@ impl Deck {
                     model: flag("model"),
                     effort: flag("effort"),
                     mode: field("mode"),
-                    env,
+                    env: self.wt.env_of(&t.slot),
                     status: status_summary(field("status").as_deref()),
                     shell: Some(shell),
                     closed_at: None,

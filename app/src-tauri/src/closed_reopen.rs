@@ -75,7 +75,7 @@ impl Deck {
         let accounts = self.account_list();
         let running = agent_account(chat.account.as_ref(), MAIN, &accounts).running;
         let account = self.launch_account(&running, &accounts);
-        let Some(name) = self.wt.reopen_agent(&win, &chat.slot, chat.cwd.as_deref(), &args, None, account.as_ref(), false) else {
+        let Some(name) = self.wt.reopen_agent(chat.env, &win, &chat.slot, chat.cwd.as_deref(), &args, None, account.as_ref(), false) else {
             note(format!("{}: Wieder öffnen nicht gestartet (Block {win} nicht verbunden oder Flags unbrauchbar)", chat.slot));
             stack.chats.push(chat);
             self.save_closed(&stack);

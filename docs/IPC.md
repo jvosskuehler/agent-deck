@@ -241,6 +241,8 @@ Dateien in `docs/DATEIEN.md`). Mit nur einem Konto ändert sich an der Ansicht n
   zeigt. `index` ist die Stelle in der Liste und bestimmt die Farbe. `usage` ist `null`
   für ein nicht angemeldetes Konto. `DeckView.usage` bleibt und ist die Nutzung des
   Standardkontos.
+- `TileView.otherEnv` (`"windows"`, `"wsl"` oder `null`): wo der Agent läuft, wenn nicht in
+  der eingestellten Umgebung.
 - `TileView.account` (`TileAccount`: `id`, `label`, `index`, `pinned`, `movingTo`,
   `afterAnswer`, `full`), `null` mit nur einem Konto. `id`/`label`/`index` nennen das
   Konto, unter dem der Agent läuft. `movingTo` ist der Name des Zielkontos, solange er

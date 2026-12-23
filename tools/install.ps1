@@ -83,7 +83,8 @@ function Invoke-Native {
 
 # deck-setup aufrufen. Gezeigt werden nur Hinweise und Fehler; alles andere mit -Verbose.
 # Merker (`## <merker>`) landen in $script:Tags, daraus entsteht die Zusammenfassung.
-function Invoke-Setup([string[]]$SetupArgs) {
+# -Optional: ein Fehler ist nur ein Hinweis, der Installer läuft weiter; gibt $false zurück.
+function Invoke-Setup([string[]]$SetupArgs, [switch]$Optional) {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try { $out = & $Setup @SetupArgs 2>&1 } finally { $ErrorActionPreference = $old }
@@ -92,9 +93,11 @@ function Invoke-Setup([string[]]$SetupArgs) {
         if ($line -match '^## fails=') { continue }
         if ($line -match '^## (.+)$') { $script:Tags += $Matches[1]; continue }
         if ($line -match '^warn: (.*)$') { Hint $Matches[1] }
+        elseif ($Optional -and $line -match '^fail: (.*)$') { Hint $Matches[1] }
         elseif ($line -match '^fail: (.*)$') { Write-Host "  FEHLER: $($Matches[1])" -ForegroundColor Red }
         else { Write-Verbose "deck-setup $($SetupArgs[0]): $line" }
     }
+    if ($Optional) { return ($code -eq 0) }
     if ($code -ne 0) { Fail "Einrichtung gescheitert (deck-setup $($SetupArgs[0])). Mit -Verbose noch einmal starten, um mehr zu sehen." }
 }
 
@@ -450,6 +453,28 @@ function Write-DeckSettings([string]$Repos) {
     Write-Verbose "Einstellungen: $SettingsFile"
 }
 
+# Die zweite Umgebung: einzelne Agenten laufen neben der eingestellten auch dort (Menü der
+# ＋-Karte). Bei Agenten in WSL ist es Windows, wenn es dort ein claude gibt; sonst die
+# gemerkte Distro. Ohne die Hooks bliebe ihre Kachel leer. Vorgaben für Modus und Effort
+# kommen dort nicht hinein, und scheitert etwas, bleibt es bei einem Hinweis.
+function Install-OtherEnv($Wsl, [string]$Papier) {
+    $target = @()
+    $name = 'Windows'
+    if ($Wsl) {
+        if (-not (Find-Claude)) { return }
+    } else {
+        $s = $null
+        try { $s = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+        if (-not $s -or -not $s.wsl_distro -or -not $s.wsl_home) { return }
+        $target = @('--wsl', $s.wsl_distro)
+        $name = "WSL ($($s.wsl_distro))"
+    }
+    $done = Invoke-Setup (@('install', '--bin', $Bin, '--statusline', $StatusLine, '--no-defaults') + $target) -Optional
+    if ($done) { $done = Invoke-Setup (@('look', '--from', $Papier) + $target) -Optional }
+    if ($done) { Ok "Claude-Einstellungen auch unter $name" }
+    else { Hint "Einzelne Agenten unter $name zeigen vielleicht keinen Status." }
+}
+
 function Start-Deck {
     Start-Process -FilePath (Join-Path $Bin 'agent-deck.exe') -WorkingDirectory $Bin
     $deadline = (Get-Date).AddSeconds(15)
@@ -532,6 +557,8 @@ function Invoke-Main {
         if ($wsl) { Set-WslDeckSettings $SettingsFile $wsl }
     }
     Ok 'Claude-Einstellungen'
+
+    Install-OtherEnv $wsl $source.Papier
 
     # Erst Schrift und Shader, dann das Terminal-Profil, das beide nennt.
     if ($wsl) { Invoke-Setup @('look', '--from', $source.Papier, '--wsl', $wsl.Distro) }

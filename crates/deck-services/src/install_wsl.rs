@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use deck_core::claude::hook_setup;
 use deck_core::wsl::Wsl;
 
-use crate::install::{self, StatusLine};
+use crate::install::{self, Defaults, StatusLine};
 use crate::wsl_cli::{PROBE_TIMEOUT, WslCli};
 use crate::installed::{Installed, WslInstalled};
 use crate::report::{Grade, Report};
@@ -90,11 +90,11 @@ fn view_of(w: &WslInstalled) -> Installed {
 }
 
 /// Hooks und Infozeile eintragen (Merker wie `install::install`).
-pub fn install(t: &WslTarget, mode: StatusLine, m: &mut Installed) -> Report {
+pub fn install(t: &WslTarget, mode: StatusLine, defaults: Defaults, m: &mut Installed) -> Report {
     let prev = m.wsl.clone().filter(|w| w.distro == t.wsl.distro).unwrap_or_default();
     let mut sub = view_of(&prev);
     let bin = PathBuf::from(&t.bin_linux);
-    let r = install::install_with(&t.settings, &bin, mode, &t.saved, t.linux_bin.as_deref(), &mut sub);
+    let r = install::install_with(&t.settings, &bin, mode, &t.saved, t.linux_bin.as_deref(), defaults, &mut sub);
     if r.fails() == 0 {
         m.wsl = Some(WslInstalled {
             distro: t.wsl.distro.clone(),

@@ -242,3 +242,15 @@ fn a_permissions_block_that_only_held_our_default_goes_away_with_it() {
     let m = load(&g.settings);
     assert!(m.get("permissions").is_none() && m.get("effortLevel").is_none() && m.get("hooks").is_none(), "{m:?}");
 }
+
+#[test]
+fn the_second_environment_gets_the_hooks_but_no_defaults_for_mode_and_effort() {
+    let g = Rig::new();
+    g.with(json!({"model": "opus", "permissions": {"defaultMode": "auto"}}));
+    let r = install_with(&g.settings, &g.bin, StatusLine::Replace, &g.saved, None, Defaults::Leave, &mut g.m.borrow_mut());
+    assert!(r.is_ok() && r.changed, "{r:?}");
+    let m = load(&g.settings);
+    assert_eq!(commands_of(&m, HOOKS[0].0, Owner::Deck).len(), 1);
+    assert_eq!((&m["permissions"]["defaultMode"], m.get("effortLevel")), (&json!("auto"), None));
+    assert!(g.m.borrow().claude_defaults.is_empty(), "nichts verzeichnet, also nimmt uninstall auch nichts weg");
+}

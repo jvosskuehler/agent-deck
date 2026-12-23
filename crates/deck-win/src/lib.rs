@@ -34,6 +34,7 @@ pub mod key_hook;
 pub mod key_watch;
 pub mod idle;
 pub mod junction;
+pub mod menu_height;
 pub mod mic;
 pub mod monitor;
 pub mod mouse_hook;

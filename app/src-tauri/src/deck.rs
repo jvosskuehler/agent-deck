@@ -51,6 +51,8 @@ pub struct Deck {
     pub paths: Paths,
     /// Wo die Agenten laufen (`agent_env.rs`); gilt bis zum nächsten Start.
     pub env: deck_core::wsl::AgentEnv,
+    /// Die zweite Umgebung daneben, für einzelne Agenten (`second_env.rs`).
+    pub other: Option<deck_core::wsl::AgentEnv>,
     /// WSL-Distros zur Wahl im Einstellungsfenster, einmal je Lauf gefragt.
     pub wsl_distros: std::sync::OnceLock<Vec<String>>,
     pub store: BindStore,
@@ -122,6 +124,7 @@ impl Deck {
         let refs_files = RefsFiles::new(paths.state_dir.clone());
         Deck {
             env: deck_core::wsl::AgentEnv::from_settings(&store.settings),
+            other: None,
             wsl_distros: std::sync::OnceLock::new(),
             paths,
             store,
@@ -185,6 +188,7 @@ impl Deck {
         self.adopt_hook_modes(&cycle);
         let sessions = self.sessions();
         self.services.set_ticket_prefix(&self.ticket_prefix());
+        self.services.set_other_sessions(self.other_sessions());
         self.services.set_summary_account(self.summary_account_dir(now));
         self.detected_refs = self.services.detected_refs(&sessions);
         self.settle_moves(now);
@@ -240,7 +244,10 @@ impl Deck {
         self.live = files.live;
         self.found = files.tickets;
         // Agenten in WSL melden ihren worktree als Linux-Pfad.
-        self.worktrees = files.worktrees.into_iter().map(|(s, p)| (s, self.env.to_windows(&p))).collect();
+        self.worktrees = files.worktrees.into_iter().map(|(s, p)| {
+            let p = self.env_of_slot(&s).to_windows(&p);
+            (s, p)
+        }).collect();
         let slots: std::collections::BTreeSet<&String> = self.states.keys().chain(self.live.keys()).chain(self.worktrees.keys()).collect();
         let live_dirs = slots.into_iter().flat_map(|s| deck_core::deck_view::slot_dirs(s, &self.states, &self.live, &self.worktrees)).collect();
         self.services.set_live_dirs(live_dirs);
@@ -356,6 +363,7 @@ impl Deck {
             .collect();
         let branches = self.services.branches(&dirs, now);
         let prefix = self.ticket_prefix();
+        let other_env = self.other_envs(windows.iter().flat_map(|w| w.terminals.iter().cloned()));
         let input = DeckInput {
             windows: &windows,
             store: &self.store,
@@ -381,6 +389,7 @@ impl Deck {
                 in_flight: &in_flight,
             }),
             started_in: &self.restore.started_in,
+            other_env: &other_env,
         };
         let mut view = build_deck_view(&input, &mut self.memory);
         self.mark_failed_restores(&mut view);

@@ -43,8 +43,8 @@ export function urgentOf(blocks: readonly BlockView[]): Status | null {
   return best;
 }
 
-type TileSeed = Omit<TileView, "statusLabel" | "statusChangedAt" | "selected" | "ticket" | "pr" | "cache" | "account" | "folder"> &
-  Partial<Pick<TileView, "ticket" | "pr" | "cache" | "folder">>;
+type TileSeed = Omit<TileView, "statusLabel" | "statusChangedAt" | "selected" | "ticket" | "pr" | "cache" | "account" | "folder" | "otherEnv"> &
+  Partial<Pick<TileView, "ticket" | "pr" | "cache" | "folder" | "otherEnv">>;
 
 const ORIGIN: Record<RefSource, [string, string]> = {
   assigned: ["zugewiesen", "assigned"],
@@ -70,7 +70,7 @@ const HOME: TileSeed[] = [
   { slot: "B2", status: "thinking", model: "Opus 5.5", effort: "ultracode", mode: "bypass", title: "DEMO-3773 Rechtekonzept Integrationstests", ticket: ref("DEMO-3773", "branch") },
   { slot: "B3", status: "done", model: "Fable 5.2", effort: "high", mode: "auto", title: "PR 180 Review-Threads schließen", folder: "demoprojekt-desktop", ticket: ref("DEMO-4116", "folder"), pr: ref("#1234", "statusline"), cache: cache("42 min", "warm") },
   { slot: "B4", status: "lost", model: "Opus 5.5", effort: "xhigh", mode: "auto", title: "DEMO-3192 Mehrfach-RDS auf der Test-VM", ticket: ref("DEMO-3192", "assigned"), cache: cache("kalt", "cold") },
-  { slot: "B5", status: "idle", model: "Opus 5.5", effort: "max", mode: "auto", title: "Agent Deck neues Design", folder: "api", ticket: ref("DEMO-4116", "chat"), pr: ref("#347", "chat"), cache: cache("kalt", "cold") },
+  { slot: "B5", status: "idle", model: "Opus 5.5", effort: "max", mode: "auto", title: "Agent Deck neues Design", folder: "api", otherEnv: "windows", ticket: ref("DEMO-4116", "chat"), pr: ref("#347", "chat"), cache: cache("kalt", "cold") },
   { slot: "B6", status: "idle", model: "Opus 5.5", effort: "high", mode: "auto", title: "Raster neu legen", cache: cache("18 min", "warm") },
   { slot: "B7", status: "done", model: "Opus 5.5", effort: "xhigh", mode: "auto", title: "DEMO-4256 Tests laufen parallel", ticket: ref("DEMO-4256", "folder"), pr: ref("#213", "statusline"), cache: cache("31 min", "warm") },
   { slot: "B8", status: "thinking", model: "Opus 5.5", effort: "xhigh", mode: "bypass", title: "Backend-Monorepo: Module verschieben", ticket: ref("DEMO-4257", "branch") },
@@ -97,6 +97,7 @@ function tile(seed: TileSeed, lang: Lang, selected: string, now: number): TileVi
     // Das Konto setzt `mockAccounts.ts` (mit nur einem Konto bleibt es leer).
     account: null,
     folder: seed.folder ?? null,
+    otherEnv: seed.otherEnv ?? null,
   };
 }
 

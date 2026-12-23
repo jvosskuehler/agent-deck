@@ -122,7 +122,7 @@ pub fn handle(app: &AppHandle, id: &str) {
     let s = shared(app);
     match &action {
         MenuAction::AssignTicket(slot) => return crate::ticket_dialog::open(app, slot),
-        MenuAction::OtherFolder => return crate::plus_menu::pick_and_start(app),
+        MenuAction::OtherFolder(env) => return crate::plus_menu::pick_and_start(app, *env),
         _ => {}
     }
     let now = crate::now();
@@ -144,11 +144,11 @@ pub fn handle(app: &AppHandle, id: &str) {
             }
         }
         MenuAction::Forget(win) => d.forget_window(&win),
-        MenuAction::NewIn(folder) => d.start_in(&folder, now),
-        MenuAction::Resume(sid, cwd) => d.resume_session(&sid, &cwd, now),
+        MenuAction::NewIn(env, folder) => d.start_in(env, &folder, now),
+        MenuAction::Resume(env, sid, cwd) => d.resume_session(env, &sid, &cwd, now),
         MenuAction::Pin(folder) => d.pin_folder(&folder),
         MenuAction::Unpin(folder) => d.unpin_folder(&folder),
-        MenuAction::AssignTicket(_) | MenuAction::OtherFolder => {}
+        MenuAction::AssignTicket(_) | MenuAction::OtherFolder(_) => {}
     }
     drop(d);
     crate::poll::nudge(app);
