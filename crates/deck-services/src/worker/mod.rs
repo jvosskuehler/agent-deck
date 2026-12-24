@@ -12,6 +12,7 @@ pub mod real;
 mod seat;
 pub mod supervise;
 pub mod sys;
+pub mod watch;
 
 #[cfg(test)]
 mod supervise_tests;

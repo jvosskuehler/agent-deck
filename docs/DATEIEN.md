@@ -23,6 +23,10 @@ Datei bleibt, wie der Hook sie schrieb, bis zur nächsten Meldung.
 `Notification` (`permission_prompt`) rund 6 s später; Rückfragen ohne Berechtigung
 (MCP-Eingaben) kommen nur über `Notification`.
 
+`subagents`: so viele Subagents liefen am Ende der letzten Antwort weiter (aus den
+`background_tasks` des Stop-Hooks, Shells zählen nicht). Fehlt bei 0, bleibt bis zur nächsten
+Antwort stehen und gilt höchstens eine Stunde (`deck_core::quiet_tile`).
+
 `stop_error`: die Antwort scheiterte an der API (Limit erreicht, Anmeldung, Serverfehler).
 Claude Code ruft dann nicht `Stop` auf, sondern `StopFailure`; `deck-report` schreibt
 `done` und die Fehlerart aus dem Hook-Eingang (`rate_limit`, `server_error` …, sonst

@@ -3,15 +3,17 @@
 //!
 //! Felder, die nur manche Events liefern (mode, effort, session_id, prompt, transcript),
 //! werden aus der vorigen Datei fortgetragen; `stop_error` (Antwort scheiterte an der API,
-//! Hook `StopFailure`) gilt nur für die Meldung, die es trägt. Das cwd des Hooks
+//! Hook `StopFailure`) gilt nur für die Meldung, die es trägt. `subagents` zählt am Ende
+//! einer Antwort, was im Hintergrund weiterläuft, und gilt bis zur nächsten. Das cwd des Hooks
 //! ist das des Agenten (ein `cd` im Bash-Tool ändert es nicht). Ein Notification-Event,
 //! das keine echte Rückfrage ist, und ein SessionStart, der kein echter Start ist,
 //! lassen die Datei unberührt.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use deck_core::api_stop::STOP_ERROR;
 use deck_core::paths::{load_json, save_json, state_path};
+use deck_core::quiet_tile::{SUBAGENTS, count_subagents};
 use deck_core::field::text;
 use deck_core::status_model::deck_mode;
 use deck_core::text::{char_len, first_line, take_chars};
@@ -78,6 +80,14 @@ pub fn is_real_query(data: &Data) -> bool {
     low.contains("allow") || low.contains("permission")
 }
 
+fn forget_subagents(file: &Path) {
+    if let Some(Value::Object(mut st)) = load_json(file)
+        && st.remove(SUBAGENTS).is_some()
+    {
+        let _ = save_json(file, &Value::Object(st));
+    }
+}
+
 /// Ein Lauf. `stdin` wird erst gelesen, wenn ein Slot feststeht. Rückgabe: die
 /// geschriebene Datei, oder `None`, wenn nichts zu melden war.
 pub fn run(status: &str, env: &HookEnv, stdin: impl FnOnce() -> Option<Vec<u8>>) -> Option<PathBuf> {
@@ -95,6 +105,15 @@ pub fn run(status: &str, env: &HookEnv, stdin: impl FnOnce() -> Option<Vec<u8>>)
         match data.get("source") {
             None | Some(Value::Null) => {}
             Some(Value::String(s)) if s.is_empty() || s == "startup" => {}
+            // Fortgesetzt heißt neuer Prozess: die Subagents des alten gibt es nicht mehr.
+            // Ohne Datei ist es die erste Meldung in diesem Fenster und zählt wie ein Start.
+            Some(Value::String(s)) if s == "resume" => {
+                let file = state_path(&env.state_dir, &slot);
+                if file.exists() {
+                    forget_subagents(&file);
+                    return None;
+                }
+            }
             _ => return None,
         }
     }
@@ -127,6 +146,14 @@ pub fn run(status: &str, env: &HookEnv, stdin: impl FnOnce() -> Option<Vec<u8>>)
     // die nächste (neue Frage) trägt sie nicht fort.
     if data.get("hook_event_name").and_then(Value::as_str) == Some("StopFailure") {
         rec.insert(STOP_ERROR.into(), text(data.get("error")).unwrap_or("unknown").into());
+    }
+    let subagents = match data.get("background_tasks") {
+        Some(tasks) if stop => count_subagents(tasks) as u64,
+        _ if stop || status == "idle" => 0,
+        _ => prev.get(SUBAGENTS).and_then(Value::as_u64).unwrap_or(0),
+    };
+    if subagents > 0 {
+        rec.insert(SUBAGENTS.into(), subagents.into());
     }
     if let Some(sid) = text(data.get("session_id")).map(Value::from).or_else(|| carried("session_id")) {
         rec.insert("session_id".into(), sid);

@@ -38,12 +38,12 @@ pub const STANDBY: &str = "standby";
 pub const COSTS: &str = "costs";
 pub const DICTATION: &str = "dictation";
 
-/// Grundgerüst jedes Fensters. Nur im Messstand (`tools/probe`) gesetzt:
 /// Alle Fenster des Decks teilen sich einen Renderer: es sind lauter kleine Seiten derselben
 /// App, und je Fenster ein eigener Prozess kostete um 25 bis 50 MB. Die drei
 /// abgeschalteten Merkmale sind die Vorgabe von wry, die eigene Argumente ersetzen.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --process-per-site";
 
+/// Grundgerüst jedes Fensters. Nur im Messstand (`tools/probe`) gesetzt:
 /// `AGENT_DECK_DEVTOOLS_PORT` öffnet den DevTools-Port der WebView2, darüber ruft das
 /// Messskript dieselben Befehle wie ein Klick. Die Umgebungsvariable und die Richtlinie
 /// der WebView2 für Zusatzargumente greifen nicht, weil Tauri eigene setzt; die Argumente

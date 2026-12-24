@@ -186,3 +186,27 @@ fn the_transcript_path_is_written_as_a_windows_path_and_carried_over() {
     let rec = run_with(&env, "waiting", json!({"hook_event_name": "Notification", "notification_type": "permission_prompt"})).unwrap();
     assert_eq!(rec["transcript"], want, "fortgetragen");
 }
+
+#[test]
+fn a_finished_answer_keeps_the_number_of_subagents_still_running_until_the_next_answer_or_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = env_in(dir.path(), Some("A1"));
+    let stop = |tasks: Value| json!({"hook_event_name": "Stop", "background_tasks": tasks});
+    let sub = json!({"id": "x", "type": "subagent", "status": "running"});
+    assert_eq!(run_with(&env, "done", stop(json!([sub, sub]))).unwrap()["subagents"], 2);
+    assert_eq!(run_with(&env, "thinking", json!({"hook_event_name": "UserPromptSubmit"})).unwrap()["subagents"], 2);
+    assert!(run_with(&env, "done", stop(json!([]))).unwrap().get("subagents").is_none());
+    run_with(&env, "done", stop(json!([sub])));
+    assert!(run_with(&env, "idle", json!({"hook_event_name": "SessionStart", "source": "resume"})).is_none());
+    let st = load_json(&state_path(&env.state_dir, "A1")).unwrap();
+    assert!(st.get("subagents").is_none(), "fortgesetzt: die alten Subagents gibt es nicht mehr");
+    assert_eq!(st["status"], "done");
+}
+
+#[test]
+fn a_resumed_chat_reports_itself_when_its_window_has_no_report_yet() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = env_in(dir.path(), Some("A1"));
+    let st = run_with(&env, "idle", json!({"hook_event_name": "SessionStart", "source": "resume", "session_id": "s"})).unwrap();
+    assert_eq!((st["status"].as_str(), st["session_id"].as_str()), (Some("idle"), Some("s")));
+}

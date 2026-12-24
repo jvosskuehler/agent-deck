@@ -151,6 +151,8 @@ pub mod crash_resume;
 pub mod folder_start;
 #[path = "chats/orphans.rs"]
 pub mod orphans;
+#[path = "chats/quiet_tiles.rs"]
+pub mod quiet_tiles;
 #[path = "chats/refs_files.rs"]
 pub mod refs_files;
 #[path = "chats/remote.rs"]
@@ -228,6 +230,9 @@ mod tests_model_limit;
 #[cfg(test)]
 #[path = "tests/tests_query.rs"]
 mod tests_query;
+#[cfg(test)]
+#[path = "tests/tests_quiet_tiles.rs"]
+mod tests_quiet_tiles;
 #[cfg(test)]
 #[path = "tests/tests_refs.rs"]
 mod tests_refs;

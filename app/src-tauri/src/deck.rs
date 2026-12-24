@@ -119,6 +119,8 @@ pub struct Deck {
     pub acc: crate::accounts::AccountsState,
     last_cycle: Option<Vec<String>>,
     memory: StatusMemory,
+    /// Arbeiter und Subagents hinter ruhenden Kacheln (`quiet_tiles.rs`).
+    pub(crate) quiet: crate::quiet_tiles::QuietTiles,
     /// Rückfragen, die ohne Hook endeten (abgelehnt, abgebrochen), aus dem Transcript.
     queries: QueryWatch,
     /// Antworten, die ohne Hook an der API scheiterten (Limit), aus dem Transcript.
@@ -135,6 +137,7 @@ impl Deck {
         wt.set_color_scheme(Appearance::from_settings(&store.settings).wt_scheme());
         let lang = Lang::from_settings(&paths.claude_settings);
         let refs_files = RefsFiles::new(paths.state_dir.clone());
+        let quiet = crate::quiet_tiles::QuietTiles::new(&paths.app_dir);
         Deck {
             env: deck_core::wsl::AgentEnv::from_settings(&store.settings),
             other: None,
@@ -177,6 +180,7 @@ impl Deck {
             acc: crate::accounts::AccountsState::default(),
             last_cycle: None,
             memory: StatusMemory::default(),
+            quiet,
             queries: QueryWatch::default(),
             stops: ApiStopWatch::default(),
             mode_cache: DefaultModeCache::new(),
@@ -211,7 +215,7 @@ impl Deck {
         self.services.set_summary_account(self.summary_account_dir(now));
         self.detected_refs = self.services.detected_refs(&sessions);
         self.settle_moves(now);
-        let view = self.view(now);
+        let mut view = self.view(now);
         self.sync_restore(&view, now);
         // Wer auf ein anderes Konto soll und gerade nichts tut, zieht jetzt um.
         self.drive_moves(&view, now);
@@ -227,6 +231,8 @@ impl Deck {
         let sessions = self.sessions();
         let settled = self.settled_sessions();
         self.services.prefetch(now, &sessions, &settled, self.lang);
+        // Erst jetzt: alles darüber richtet sich nach dem eigenen Status der Chats.
+        self.fill_quiet_tiles(&mut view, now);
         view
     }
 
@@ -322,6 +328,7 @@ impl Deck {
                         st.insert("status".into(), "idle".into());
                     }
                     st.remove(STOP_ERROR);
+                    st.remove(deck_core::quiet_tile::SUBAGENTS);
                     st.insert("activity".into(), "".into());
                     let _ = deck_core::paths::save_json(&deck_core::paths::state_path(&self.paths.state_dir, &slot), &serde_json::Value::Object(st.clone()));
                 }

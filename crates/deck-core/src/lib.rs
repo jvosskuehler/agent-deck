@@ -57,6 +57,7 @@ pub mod peek_wheel;
 pub mod prompt_cache;
 pub mod prompts;
 pub mod query_end;
+pub mod quiet_tile;
 pub mod recent_sessions;
 pub mod ref_sources;
 pub mod remote;

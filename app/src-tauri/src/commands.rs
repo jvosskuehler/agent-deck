@@ -29,7 +29,10 @@ pub async fn get_view(app: AppHandle) -> Res<DeckView> {
     if let Some(v) = lock(&s.last_view).clone() {
         return Ok(v);
     }
-    Ok(lock(&s.deck).view(crate::now()))
+    let (mut d, now) = (lock(&s.deck), crate::now());
+    let mut v = d.view(now);
+    d.fill_quiet_tiles(&mut v, now);
+    Ok(v)
 }
 
 #[tauri::command]

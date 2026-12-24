@@ -254,6 +254,11 @@ Dateien in `docs/DATEIEN.md`). Mit nur einem Konto ändert sich an der Ansicht n
   zeigt. `index` ist die Stelle in der Liste und bestimmt die Farbe. `usage` ist `null`
   für ein nicht angemeldetes Konto. `DeckView.usage` bleibt und ist die Nutzung des
   Standardkontos.
+- `TileView.status`/`statusLabel` einer ruhenden Kachel (`deck_core::quiet_tile`): laufen für
+  den Chat noch Arbeiter oder Subagents, steht `thinking` mit „3 Arbeiter“ bzw. „2 Subagents“
+  statt `idle`; warten alle Arbeiter, bleibt es `idle` mit „2 Arbeiter warten“. Meldet sich
+  ein neuer Chat nach 20 s noch nicht, steht `waiting`: `claude` fragt vor seinen Hooks (Ordner
+  vertrauen, Bypass erlauben). Nur Anzeige: Kontoumzug und Abbild sehen den eigenen Zustand.
 - `TileView.otherEnv` (`"windows"`, `"wsl"` oder `null`): wo der Agent läuft, wenn nicht in
   der eingestellten Umgebung.
 - `TileView.account` (`TileAccount`: `id`, `label`, `index`, `pinned`, `movingTo`,
