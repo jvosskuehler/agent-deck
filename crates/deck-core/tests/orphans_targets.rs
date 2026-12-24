@@ -196,3 +196,16 @@ fn the_decks_webview_remembered_before_the_fix_is_never_offered() {
     let tr = Tracker::from_saved(saved);
     assert_eq!(roots(&tr), vec![(103, ft(T0 + 6.0))]);
 }
+
+#[test]
+fn docker_started_from_a_chat_keeps_the_processes_it_starts_itself() {
+    let procs = [
+        pr(102, 100, "Docker Desktop.exe", T0 + 2.0, "\"Docker Desktop.exe\""),
+        pr(103, 102, "com.docker.backend.exe", T0 + 3.0, "com.docker.backend.exe run"),
+        pr(104, 103, "wsl.exe", T0 + 4.0, "wsl.exe -d docker-desktop"),
+        pr(105, 100, "node.exe", T0 + 5.0, "node server.js"),
+    ];
+    let tr = orphaned(&[("A1", 100, T0 + 20.0)], &procs);
+    assert_eq!(abandoned(&tr, T0 + 3600.0), vec![(105, ft(T0 + 5.0))], "nur der Server des Chats");
+    assert_eq!(kill_order(&tr, (104, ft(T0 + 4.0))), None);
+}

@@ -31,8 +31,8 @@ fn parent<'a>(alive: &HashMap<u32, &'a Tracked>, t: &Tracked) -> Option<&'a Trac
 }
 
 /// Beendbare Waisen ohne die Shells, unter denen noch ein Claude läuft: ein Chat im
-/// Hintergrund (`/bg`) überlebt sein Fenster und braucht seine Befehle und Server. Je mit ihrer Wurzel (oberster anbietbarer Vorfahr, sonst sie selbst)
-/// und ihrer Tiefe unter dieser Wurzel.
+/// Hintergrund (`/bg`) überlebt sein Fenster und braucht seine Befehle und Server. Je mit
+/// ihrer Wurzel (oberster anbietbarer Vorfahr, sonst sie selbst) und der Tiefe darunter.
 fn grouped(tr: &Tracker) -> Vec<(&Tracked, Key, usize)> {
     let orphans = tr.orphans();
     let alive: HashMap<u32, &Tracked> = orphans.iter().map(|t| (t.pid, *t)).collect();
@@ -42,10 +42,11 @@ fn grouped(tr: &Tracker) -> Vec<(&Tracked, Key, usize)> {
         let (mut root, mut depth, mut steps) = (t.key(), 0usize, 0usize);
         let mut cur = t;
         let mut seen = HashSet::new();
-        let mut under_deck = false;
+        let mut foreign = false;
         while let Some(p) = parent(&alive, cur) {
-            if is_deck_exe(&p.exe) {
-                under_deck = true;
+            // Docker startet beendete Helfer (`wsl.exe`) sofort neu und kommt so nie hoch.
+            if is_deck_exe(&p.exe) || protection(p) == Some(Protected::Docker) {
+                foreign = true;
                 break;
             }
             if !seen.insert(p.key()) || steps > 64 {
@@ -58,8 +59,8 @@ fn grouped(tr: &Tracker) -> Vec<(&Tracked, Key, usize)> {
             }
             cur = p;
         }
-        // Schon früher gemerkte Prozesse unter dem Deck (vor dieser Regel): nie beenden.
-        if !under_deck {
+        // Was unter dem Deck oder Docker läuft, gehört keinem Chat: nie beenden.
+        if !foreign {
             out.push((t, root, depth));
         }
     }
