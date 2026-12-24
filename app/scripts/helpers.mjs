@@ -2,6 +2,7 @@
 // das Installationspaket bereit (CLAUDE.md, „Bauen“):
 //
 //   deck-console     Tasten in fremde Konsolen (crates/deck-win)
+//   deck-remote      Starter der Agenten auf einem Server (crates/deck-services)
 //   deck-report      Hook „Zustand melden“ (crates/deck-hooks)
 //   deck-statusline  statusLine von Claude Code (crates/deck-hooks)
 //   deck-wsl         Starter der Agenten in WSL (crates/deck-services)
@@ -19,7 +20,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const HELPERS = ["deck-console", "deck-report", "deck-statusline", "deck-wsl"];
+const HELPERS = ["deck-console", "deck-remote", "deck-report", "deck-statusline", "deck-wsl"];
 const PACKAGES = ["deck-win", "deck-hooks", "deck-services"];
 const TRIPLE = "x86_64-pc-windows-msvc";
 

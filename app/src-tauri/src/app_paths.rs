@@ -93,6 +93,11 @@ impl Paths {
         self.exe_dir.join("deck-wsl.exe")
     }
 
+    /// `deck-remote.exe` neben der App (Starter der Agenten auf einem Server).
+    pub fn remote_launcher(&self) -> PathBuf {
+        self.exe_dir.join("deck-remote.exe")
+    }
+
     pub fn wt_agent_sh(&self) -> PathBuf {
         self.app_dir.join(WT_AGENT_SH_FILE)
     }

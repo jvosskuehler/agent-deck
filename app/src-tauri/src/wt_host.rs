@@ -246,6 +246,8 @@ pub struct WtHost {
     held: BTreeSet<String>,
     /// In welcher Umgebung jeder Agent läuft (`wt_env.rs`).
     envs: env::SlotEnvs,
+    /// Während eines Wiederherstellens: der Slot, unter dem der Chat vorher lief.
+    reattach: Option<String>,
 }
 
 /// Eingabe-Schritte aus dem Fachkern in die Form von `deck-console` (Pausen als Dauer).
@@ -308,6 +310,7 @@ impl WtHost {
             parked_now: ParkedNow::default(),
             held: BTreeSet::new(),
             envs,
+            reattach: None,
         }
     }
 
@@ -380,6 +383,9 @@ impl WtHost {
         let now = (self.clock)();
         if (0.0..ALIVE_CACHE_S).contains(&(now - self.alive_ts)) {
             return self.alive.clone();
+        }
+        for slot in self.fx.desktop.keep_names(wt::PROFILE, wt::is_slot) {
+            crate::applog::note(format!("Fenster {slot}: Windows Terminal hatte es umbenannt, Name zurückgesetzt"));
         }
         let mut out = BTreeMap::new();
         let mut started = BTreeMap::new();
@@ -718,6 +724,10 @@ impl WtHost {
     }
 
     /// Eine Taste (`enter`, `esc`, `shift-tab` …), `repeat`-mal.
+    pub fn wt_exe(&self) -> &str {
+        &self.setup.wt_exe
+    }
+
     pub fn key(&mut self, slot: &str, key: &str, repeat: u32) -> bool {
         self.input(slot, wt::key_steps(key, repeat))
     }
@@ -838,6 +848,14 @@ impl WtHost {
     fn window_line(&self, env: Env, name: &str, folder: &str, argv: &[String], spot: Option<&wt::Spot>, account: Option<&LaunchAccount>) -> Vec<String> {
         let s = &self.setup;
         let state = s.state_dir.to_string_lossy();
+        if let Some(l) = s.remote.as_ref().filter(|_| env == Env::Remote) {
+            let cmd = l.command(name, &state, folder, argv, self.reattach.as_deref()).unwrap_or_else(|e| {
+                note(format!("Agent {name}: {e}"));
+                // Das Fenster sagt es dem Nutzer: ohne Angaben meldet der Starter den Fehler.
+                vec![l.launcher.clone(), "-".into()]
+            });
+            return wt::wt_argv_cmd(&s.wt_exe, name, &l.window_dir, &cmd, s.profile.as_deref(), self.scheme, spot);
+        }
         let Some(l) = s.wsl_for(env) else {
             let spec = deck_core::wt_spec::launch_spec_for(name, &state, argv, account);
             return wt::wt_argv(&s.wt_exe, name, folder, &s.shell, &s.script.to_string_lossy(), &spec, s.profile.as_deref(), self.scheme, spot);

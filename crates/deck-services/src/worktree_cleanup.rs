@@ -12,8 +12,10 @@ use std::time::Duration;
 
 use deck_core::paths::atomic_write;
 use deck_core::worktree_cleanup::{
-    DeckWorktree, FORGET_AFTER_S, Keep, default_branch, in_use, merged_tree, repo_root,
+    DeckWorktree, FORGET_AFTER_S, Keep, Place, default_branch, in_use, merged_tree, repo_root,
 };
+
+use crate::remote::hub::is_busy;
 
 #[path = "worktree_git.rs"]
 mod git;
@@ -52,13 +54,13 @@ impl WorktreeCleanup {
         WorktreeCleanup { file, git, inner: Mutex::new(Inner { list, live: Vec::new() }), wake: (Mutex::new(false), Condvar::new()) }
     }
 
-    /// Ein Slot ist frei geworden und hatte diesen worktree. `wsl` = (Distro, Linux-Pfad).
-    pub fn remember(&self, path: &str, wsl: Option<(&str, &str)>, now: f64) {
+    /// Ein Slot ist frei geworden und hatte diesen worktree.
+    pub fn remember(&self, path: &str, place: &Place, now: f64) {
         let mut inner = self.lock();
         if inner.list.iter().any(|w| w.path.eq_ignore_ascii_case(path)) {
             return;
         }
-        inner.list.push(DeckWorktree::new(path, wsl, now));
+        inner.list.push(DeckWorktree::new(path, place, now));
         self.save(&inner.list);
         drop(inner);
         let (flag, cv) = &self.wake;
@@ -121,8 +123,8 @@ impl WorktreeCleanup {
         if now - w.released_at > FORGET_AFTER_S {
             return Look::Gone("seit 30 Tagen nicht gemergt");
         }
-        // In WSL sagt ein fehlender Ordner nichts: die Distro kann nur gerade aus sein.
-        if w.distro.is_empty() && !Path::new(&w.path).is_dir() {
+        // In WSL und auf dem Server sagt ein fehlender Ordner hier nichts.
+        if w.place() == Place::Windows && !Path::new(&w.path).is_dir() {
             return Look::Gone("Ordner gibt es nicht mehr");
         }
         if in_use(&w.path, &self.lock().live) {
@@ -135,6 +137,7 @@ impl WorktreeCleanup {
                 }
                 match self.git(w, &root, &["worktree", "remove", w.git_dir()]) {
                     Some((0, _)) => Look::Removed,
+                    Some((code, _)) if !w.server.is_empty() && is_busy(code) => Look::Keep(Keep::InUse),
                     Some((code, _)) => Look::Refused(code),
                     None => Look::Keep(Keep::Unknown),
                 }
@@ -188,7 +191,7 @@ impl WorktreeCleanup {
     }
 
     fn git(&self, w: &DeckWorktree, dir: &str, args: &[&str]) -> Option<(i32, String)> {
-        self.git.git(&w.distro, dir, args).ok()
+        self.git.git(&w.place(), dir, args).ok()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {

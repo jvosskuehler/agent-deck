@@ -61,6 +61,14 @@ impl Deck {
     /// aktuelle Modelle nicht mehr (nur noch als Altwert); ohne den Schalter startete am
     /// 2026-11-09 jeder neue Agent mit der Modell-Vorgabe medium.
     pub fn create_agent(&mut self, win: &str, now: f64) {
+        if self.remote_mode() {
+            return self.create_remote(win, now);
+        }
+        self.create_local(win, now);
+    }
+
+    /// ＋ in der eingestellten Umgebung, auch bei eingeschaltetem Remote-Modus.
+    pub fn create_local(&mut self, win: &str, now: f64) {
         if !self.wt.has(win) {
             return;
         }
@@ -73,12 +81,16 @@ impl Deck {
             self.forget_account_traces(&slot);
             self.note_started_in(&slot, None, win);
             self.store.set_slot_account(&slot, deck_core::account_rules::fresh(&start));
-            // Schnelle Klicks sammeln sich: jeder kommt in den Startmodus, die Tastatur
-            // bekommt der zuletzt angeklickte (`deck_core::open_batch::arrivals`).
-            let mut slots = self.await_new.take().map(|a| a.slots).unwrap_or_default();
-            slots.push(slot.clone());
-            self.await_new = Some(AwaitNew { win: win.to_string(), slots, target: Some(slot), ts: now });
+            self.await_slot(&slot, win, now);
         }
+    }
+
+    /// Auf einen eben gestarteten Agenten warten. Schnelle Klicks sammeln sich: jeder kommt in
+    /// den Startmodus, die Tastatur bekommt der zuletzt angeklickte (`deck_core::open_batch::arrivals`).
+    pub(crate) fn await_slot(&mut self, slot: &str, win: &str, now: f64) {
+        let mut slots = self.await_new.take().map(|a| a.slots).unwrap_or_default();
+        slots.push(slot.to_string());
+        self.await_new = Some(AwaitNew { win: win.to_string(), slots, target: Some(slot.to_string()), ts: now });
     }
 
     /// Taste „Neuer Agent“ (`config::NEW_AGENT_HOTKEY`): wie das ＋ im Deck, und zwar im
@@ -170,6 +182,7 @@ impl Deck {
         if self.wt.close_agent(slot) {
             self.remember_closed(slot, crate::now());
             self.cleanup_worktrees(slot);
+            self.end_remote(slot);
             if self.store.tickets.remove(slot).is_some() {
                 self.store.save_tickets();
             }

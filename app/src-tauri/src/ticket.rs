@@ -8,6 +8,9 @@ use std::path::Path;
 
 use deck_core::paths::{found_ticket_path, worktree_marker_path};
 use deck_core::prompts::ticket_prompt;
+use deck_core::restore::Env;
+use deck_core::worktree_cleanup::Place;
+use deck_core::wsl::AgentEnv;
 
 use crate::deck::Deck;
 
@@ -37,9 +40,13 @@ impl Deck {
         // Pfade so, wie der Agent sie versteht: in WSL schreibt er den Marker über
         // `/mnt/c/…` und kennt die Repos unter ihrem Linux-Pfad.
         let env = self.env_of_slot(slot);
-        let hub = self.hub_root(slot).map(|h| env.for_agent(&h));
-        let state = std::path::PathBuf::from(env.for_agent(&self.paths.state_dir.to_string_lossy()));
-        let text = ticket_prompt(&state, slot, ticket, "", &prefix, hub.as_deref());
+        let text = if let Some((state, own_slot, hub)) = self.remote_ticket_places(slot) {
+            ticket_prompt(&state, &own_slot, ticket, "", &prefix, hub.as_deref())
+        } else {
+            let hub = self.hub_root(slot).map(|h| env.for_agent(&h));
+            let state = std::path::PathBuf::from(env.for_agent(&self.paths.state_dir.to_string_lossy()));
+            ticket_prompt(&state, slot, ticket, "", &prefix, hub.as_deref())
+        };
         self.wt.send_text(slot, &text, true);
     }
 
@@ -68,10 +75,24 @@ impl Deck {
         for e in self.ext.clone().iter() {
             e.on_slot_released(self, slot, ticket.as_deref());
         }
-        if let Some(path) = self.worktrees.get(slot).filter(|p| !p.trim().is_empty()) {
-            let wsl = self.env_of_slot(slot).wsl().and_then(|w| Some((w.distro.clone(), w.to_linux(path)?)));
-            self.services.remember_worktree(path, wsl.as_ref().map(|(d, l)| (d.as_str(), l.as_str())), crate::now());
+        if let Some(path) = self.worktrees.get(slot).filter(|p| !p.trim().is_empty())
+            && let Some(place) = place_of(self.wt.env_of(slot), self.env_of_slot(slot), path)
+        {
+            self.services.remember_worktree(path, &place, crate::now());
         }
         self.clear_worktree_marker(slot);
     }
+}
+
+/// Wo git für diesen worktree läuft; `None`: der Agent lief auf einem Server, den es im
+/// Deck nicht mehr gibt.
+fn place_of(ran: Env, env: &AgentEnv, path: &str) -> Option<Place> {
+    if ran == Env::Remote && env.remote().is_none() {
+        return None;
+    }
+    if let Some(r) = env.remote() {
+        return Some(Place::Server { host: r.host.to_string(), dir: r.to_linux(path)? });
+    }
+    let wsl = env.wsl().and_then(|w| Some(Place::Wsl { distro: w.distro.clone(), dir: w.to_linux(path)? }));
+    Some(wsl.unwrap_or_default())
 }

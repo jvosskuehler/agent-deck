@@ -31,12 +31,14 @@ export function GearIcon({ size = 16, strokeWidth = 1.8 }: IconProps) {
 
 
 /** Marke eines Agenten, der nicht in der eingestellten Umgebung läuft: vier Scheiben für
- *  Windows, eine Eingabezeile für WSL. */
+ *  Windows, eine Eingabezeile für WSL, eine Wolke für den Server. */
 export function EnvIcon({ env, size = 9 }: { env: Env; size?: number }) {
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 10 10">
       {env === "windows" ? (
         <path d="M0.5 0.5h4v4h-4zM5.5 0.5h4v4h-4zM0.5 5.5h4v4h-4zM5.5 5.5h4v4h-4z" fill="currentColor" />
+      ) : env === "remote" ? (
+        <path d="M2.9 8.2a2.1 2.1 0 0 1-.2-4.2 2.6 2.6 0 0 1 5-.3 2.25 2.25 0 0 1-.3 4.5z" fill="currentColor" />
       ) : (
         <path d="M1 2l3 3-3 3M5 8.5h4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       )}

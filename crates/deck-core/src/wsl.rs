@@ -19,6 +19,7 @@
 use serde_json::{Map, Value};
 
 use crate::deck_settings as ds;
+use crate::remote::Remote;
 use crate::restore::Env;
 
 /// Rechnername der WSL-Freigabe. Ältere Fassungen hießen `wsl$`; gelesen wird beides,
@@ -258,6 +259,8 @@ pub enum AgentEnv {
     #[default]
     Windows,
     Wsl(Wsl),
+    /// Ein Server über ssh; nie die eingestellte Umgebung, sondern über den Remote-Modus.
+    Remote(Remote),
 }
 
 impl AgentEnv {
@@ -276,6 +279,7 @@ impl AgentEnv {
     /// (gefragt wird sie dafür nicht, das startete sie).
     pub fn second(&self, s: &Map<String, Value>, windows_claude: bool) -> Option<AgentEnv> {
         match self {
+            AgentEnv::Remote(_) => None,
             AgentEnv::Wsl(_) => windows_claude.then_some(AgentEnv::Windows),
             AgentEnv::Windows => {
                 let (distro, home) = (ds::text(s, ds::WSL_DISTRO), ds::text(s, ds::WSL_HOME));
@@ -285,7 +289,11 @@ impl AgentEnv {
     }
 
     pub fn kind(&self) -> Env {
-        if self.wsl().is_some() { Env::Wsl } else { Env::Windows }
+        match self {
+            AgentEnv::Windows => Env::Windows,
+            AgentEnv::Wsl(_) => Env::Wsl,
+            AgentEnv::Remote(_) => Env::Remote,
+        }
     }
 
     /// Kann ein Agent hier in diesem Ordner (Windows-Pfad) arbeiten? Unter Windows nicht in
@@ -293,6 +301,7 @@ impl AgentEnv {
     pub fn opens(&self, folder: &str) -> bool {
         match self {
             AgentEnv::Wsl(w) => w.to_linux(folder).is_some(),
+            AgentEnv::Remote(r) => r.to_linux(folder).is_some(),
             AgentEnv::Windows => {
                 let f = folder.trim().replace('\\', "/").to_lowercase();
                 !f.starts_with('/') || (f.starts_with("//") && ![UNC_HOST, UNC_HOST_OLD].iter().any(|h| f[2..].starts_with(&format!("{h}/"))))
@@ -303,18 +312,34 @@ impl AgentEnv {
     pub fn wsl(&self) -> Option<&Wsl> {
         match self {
             AgentEnv::Wsl(w) => Some(w),
-            AgentEnv::Windows => None,
+            AgentEnv::Windows | AgentEnv::Remote(_) => None,
+        }
+    }
+
+    pub fn remote(&self) -> Option<&Remote> {
+        match self {
+            AgentEnv::Remote(r) => Some(r),
+            AgentEnv::Windows | AgentEnv::Wsl(_) => None,
         }
     }
 
     /// Ein Pfad, wie ihn ein Agent meldet, als Windows-Pfad.
     pub fn to_windows(&self, p: &str) -> String {
-        self.wsl().map_or_else(|| p.to_string(), |w| w.to_windows(p))
+        match self {
+            AgentEnv::Windows => p.to_string(),
+            AgentEnv::Wsl(w) => w.to_windows(p),
+            AgentEnv::Remote(r) => r.to_windows(p),
+        }
     }
 
     /// Ein Windows-Pfad so, wie der Agent ihn versteht (in WSL der Linux-Pfad; geht das
     /// nicht, bleibt er).
     pub fn for_agent(&self, p: &str) -> String {
-        self.wsl().and_then(|w| w.to_linux(p)).unwrap_or_else(|| p.to_string())
+        let linux = match self {
+            AgentEnv::Windows => None,
+            AgentEnv::Wsl(w) => w.to_linux(p),
+            AgentEnv::Remote(r) => r.to_linux(p),
+        };
+        linux.unwrap_or_else(|| p.to_string())
     }
 }

@@ -16,6 +16,8 @@ pub mod chain;
 pub mod env;
 pub mod progress;
 pub mod report;
+#[cfg(unix)]
+pub mod server;
 pub mod session_rule;
 pub mod status_extras;
 pub mod statusline;

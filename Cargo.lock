@@ -50,6 +50,7 @@ dependencies = [
  "deck-core",
  "deck-services",
  "deck-win",
+ "png",
  "serde",
  "serde_json",
  "tauri",

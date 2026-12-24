@@ -214,6 +214,58 @@ neue nehmen die neue. Der nächste Lauf räumt Reste weg, die niemand mehr benut
 **Was nicht geht:** Das Beenden der Prozesse geschlossener Chats sieht nur
 Windows-Prozesse; Dev-Server, die ein WSL-Agent startet, laufen weiter.
 
+## Agenten auf einem Server (Remote-Modus)
+
+Ein Schalter im Einstellungsfenster: an = jeder neue Agent startet auf dem eingerichteten
+Linux-Server, aus = wieder auf dem Laptop. Laufende Agenten bleiben, wo sie sind. Ohne
+eingerichteten Server ändert sich nichts. Rechnen und Formate: `deck_core::remote`,
+Verbindung: `deck_services::remote`, Verdrahtung: `app/src-tauri/src/remote.rs`.
+
+**Was der Server braucht:** Linux (x86_64), ssh-Zugang mit Schlüssel, `bash`, `tmux`, `git`,
+`curl`, `tar`, ein angemeldetes `claude`. Kein offener Port, kein root, kein Dienst außer
+einer systemd-Unit des Nutzers. „Prüfen“ zeigt, was fehlt; Zugang, Claude und Anmeldung
+gehen über einen Knopf (`deck-remote key|install|login`, eigenes Fenster), für den Rest
+steht der Befehl da. Seine Programme kopiert das Deck selbst nach
+`~/.local/share/agent-deck/bin/<Fassung>` und nach jedem Update neu.
+
+**Ablauf.** Im Fenster steht `deck-remote.exe <spec>`. Es hängt sich per `ssh -t` an
+`deck-server attach`, das die Sitzung in einem eigenen `tmux` anlegt (`-L agent-deck`, eigene
+Konfiguration). Daneben hält das Deck genau eine Verbindung `deck-server feed`: darüber
+kommen Zustände, neue Transcript-Zeilen und Branches, in die andere Richtung Befehle.
+
+| Fall | Was geschieht |
+|---|---|
+| Netz weg, Laptop zu | der Agent arbeitet weiter, die Kachel sagt „Server getrennt“, das Fenster verbindet sich von selbst wieder |
+| Laptop neu gestartet | `restore.rs` öffnet die Fenster, jedes findet seine laufende Sitzung (`remote_slots.json`) |
+| Server neu gestartet | `agent-deck-sessions.service` setzt offene Sessions mit fester Id fort (`--resume`); braucht `loginctl enable-linger` |
+| Kachel geschlossen | die Sitzung endet auch dort; ist der Server weg, sobald er wieder da ist |
+| Nur das Fenster geschlossen | die Sitzung endet nach 60 s, nicht aber beim Herunterfahren von Windows |
+| Server nicht erreichbar beim ＋ | ein Menü fragt: auf dem Laptop starten oder warten. Nie still auf dem Laptop |
+| Server entfernt | geht nur ohne offene Agenten dort; was ohne Fenster noch läuft, wird beendet (5 s Wartezeit). Antwortet der Server nicht mehr, geht es trotzdem |
+
+Kennt das `claude` dort `--remote-control`, ist jede Sitzung auch auf claude.ai und am Handy
+zu sehen („repos A2“).
+
+**Bilder.** Alt+V in einem Fenster des Servers holt das Bild aus der Zwischenablage des
+Laptops, kopiert es in den Ordner der Sitzung (`pictures/`) und fügt Claude den Pfad ein
+(`remote_picture.rs`, `deck-server paste`). Ohne Bild in der Zwischenablage geht die Taste
+unberührt weiter. Klappt es nicht, kommt der Warnton, der Grund steht im Protokoll.
+
+**Worktrees** aus „Ticket zuweisen“ räumt das Deck auch dort ab, nach denselben Regeln wie
+auf dem Laptop; git läuft dafür auf dem Server (`deck-server git`). Zusätzlich verweigert der
+Server das Entfernen, solange dort irgendein Prozess oder eine andere Sitzung darin steht.
+
+**Im Fenster** läuft `tmux`: Ziehen mit der Maus kopiert auf den Laptop, das Mausrad blättert,
+Tippen springt wieder nach unten. Rechtsklick fügt nur mit gedrückter Umschalttaste ein. Wer
+hochgeblättert hat, muss vor dem Einfügen mit Strg+V erst wieder nach unten.
+
+**Was nicht geht:** Mehrere Claude-Konten gibt es dort nicht, es gilt das angemeldete. Endet das Deck innerhalb der 60 s nach dem Schließen eines
+Fensters, läuft diese Sitzung weiter.
+
+**Diagnose.** Im Protokoll „Server: …“, je Wechsel eine Zeile, mit `REMOTE_UNREACHABLE`,
+`REMOTE_ACCESS_DENIED` oder `REMOTE_BROKEN`. Auf dem Server: `tmux -L agent-deck ls`,
+`~/.local/share/agent-deck/sessions/<name>/`.
+
 ## Mehrere Konten
 
 Mehrere Claude-Konten sind zugleich angemeldet; eines ist der Standard. Neue Agenten

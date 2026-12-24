@@ -61,6 +61,7 @@ pub(crate) fn rig() -> Rig {
         profile: Some("Agent Deck".into()),
         wsl: None,
         other_wsl: None,
+        remote: None,
     };
     let fx = WtEffects { desktop: desk.clone(), procs: procs.clone(), console: console.clone(), launcher: launcher.clone() };
     let wt = WtHost::new(setup, fx, Worker::inline(), clock);

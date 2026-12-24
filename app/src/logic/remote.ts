@@ -1,0 +1,26 @@
+// Remote-Modus: was das Einstellungsfenster zum Stand des Servers sagt.
+
+import type { RemoteView } from "../bindings/RemoteView";
+import { t, type Lang } from "./i18n";
+
+/** So lange vor Ablauf der Claude-Anmeldung auf dem Server erscheint der Hinweis (Sekunden). */
+export const LOGIN_WARN_S = 7 * 86_400;
+
+export interface RemoteNotice {
+  text: string;
+  /** Der Hinweis lässt sich mit einer Anmeldung erledigen. */
+  login: boolean;
+}
+
+export function remoteNotice(view: RemoteView, lang: Lang, now: number): RemoteNotice | null {
+  if (!view.configured) return null;
+  if (view.link === "unreachable") return { text: t(lang, "remoteUnreachable"), login: false };
+  if (view.link === "denied") return { text: t(lang, "remoteDenied"), login: false };
+  if (view.link === "broken") return { text: t(lang, "remoteBroken"), login: false };
+  if (view.loginOk === false) return { text: t(lang, "remoteLoginExpired"), login: true };
+  if (view.loginUntil !== null && view.loginUntil - now < LOGIN_WARN_S) {
+    const date = new Date(view.loginUntil * 1000).toLocaleDateString(lang === "en" ? "en-GB" : "de-DE", { day: "numeric", month: "long" });
+    return { text: t(lang, "remoteLoginSoon", { date }), login: true };
+  }
+  return null;
+}

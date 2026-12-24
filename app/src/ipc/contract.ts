@@ -7,6 +7,8 @@ import type { AccountListLayout } from "../bindings/AccountListLayout";
 import type { CostView } from "../bindings/CostView";
 import type { DeckView } from "../bindings/DeckView";
 import type { DockView } from "../bindings/DockView";
+import type { RemoteAction } from "../bindings/RemoteAction";
+import type { RemoteView } from "../bindings/RemoteView";
 import type { SettingsView } from "../bindings/SettingsView";
 import type { StandbyView } from "../bindings/StandbyView";
 import type { TicketView } from "../bindings/TicketView";
@@ -154,6 +156,20 @@ export interface Commands {
   /** Diktiertaste wählen: wartet auf den nächsten Tastendruck; `null` = abgebrochen. */
   orpheus_pick_key: { args: Record<string, never>; ret: string | null };
   orpheus_cancel_pick: { args: Record<string, never>; ret: void };
+  /** Server für den Remote-Modus: Stand der Einrichtung und der Verbindung. */
+  get_remote: { args: Record<string, never>; ret: RemoteView };
+  /** Server prüfen; ist alles da, gilt er als eingerichtet. */
+  remote_check: { args: { host: string }; ret: RemoteView };
+  /** Ein Schritt der Einrichtung im eigenen Fenster; antwortet, wenn es zu ist und neu geprüft wurde. */
+  remote_step: { args: { host: string; action: RemoteAction }; ret: RemoteView };
+  /** Remote-Modus: neue Agenten auf dem Server (true) oder dem Laptop starten. */
+  remote_set_mode: { args: { on: boolean }; ret: RemoteView };
+  /** Repos-Ordner auf dem Server; abgelehnt, wenn es ihn dort nicht gibt. */
+  remote_set_repos: { args: { path: string }; ret: RemoteView };
+  /** Eigene Claude-Regeln und Erinnerungen auf den Server kopieren; Antwort: Zahl der Dateien. */
+  remote_copy_rules: { args: Record<string, never>; ret: number };
+  /** Server entfernen; abgelehnt, solange dort Agenten laufen. */
+  remote_remove: { args: Record<string, never>; ret: RemoteView };
   /** Klick auf den Kontoknopf: die Kontenliste (eigenes Fenster) auf, beim zweiten Klick zu. */
   account_list_toggle: { args: { anchors: AccountListAnchors }; ret: void };
   /** Die Liste meldet ihre Größe (CSS-Pixel); die Antwort sagt, wie sie die Bühne füllt. */

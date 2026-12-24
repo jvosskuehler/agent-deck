@@ -28,7 +28,7 @@ crates/deck-core/       Fachkern: Zustände, Konfiguration, Reihenfolge, WT-Rech
                         Usage, Anzeigemodell (view.rs). Kein Win32, kein Tauri, voll getestet.
 crates/deck-win/        Win32: Fenster, Monitore, DPI, Prozesse, Tasten an Konsolen,
                         Vorhang, Vorschaubilder, globale Tastenkürzel.
-crates/deck-hooks/      Claude-Code-Hooks: deck-report, deck-statusline.
+crates/deck-hooks/      Claude-Code-Hooks: deck-report, deck-statusline; deck-server (Remote-Modus, nur Linux).
 crates/deck-services/   Hintergrunddienste: Usage-Poller, Zusammenfassung, Hell/Dunkel,
                         Prozesse geschlossener Chats, worktree-Aufräumen, Tokenkosten, ORPHEUS,
                         Selbst-Update, deck-setup. Wirkung nach außen hinter Traits.
@@ -106,6 +106,15 @@ Einzelheiten: `docs/BETRIEB.md` („Agenten in WSL“), `docs/DATEIEN.md`.
 (Menü der ＋-Karte, `second_env.rs`). Wer wissen will, wo ein Agent läuft, fragt
 `WtHost::env_of(slot)` bzw. `Deck::env_of_slot(slot)`, nie `Deck::env`: das ist die
 Umgebung neuer Agenten und die der Usage.
+
+## Agenten auf einem Server (Remote-Modus)
+
+Ist er an, starten neue Agenten auf einem Linux-Server (`deck_core::remote`,
+`deck_services::remote`, `app/src-tauri/src/remote.rs`). Im Fenster steht `deck-remote.exe`,
+auf dem Server `deck-server` mit `tmux`. Der Server schickt, was sich ändert, das Deck
+schreibt es in einen Spiegel und liest nur den: **nie über ssh lesen, was der Spiegel hat, und
+nie auf ssh warten, solange die Sperre des Decks gehalten wird.** `Deck::env` ist nie `Remote`.
+Einzelheiten: `docs/BETRIEB.md`, `docs/DATEIEN.md`.
 
 ## Fallen, die schon einmal wehgetan haben
 

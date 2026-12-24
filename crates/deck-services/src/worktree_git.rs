@@ -1,33 +1,42 @@
-//! git aufrufen: unter Windows direkt, für Agenten in WSL durch `wsl.exe` in der Distro.
+//! git aufrufen: unter Windows direkt, für Agenten in WSL durch `wsl.exe` in der Distro,
+//! für Agenten auf dem Server über ssh.
 
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use deck_core::worktree_cleanup::Place;
+
+use crate::remote::hub::Hub;
 use crate::wsl_cli::WslCli;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// `git fetch` über ein langsames Netz; danach gilt die Antwort als „unklar“.
 const TIMEOUT: Duration = Duration::from_secs(90);
 
-/// git in `dir` ausführen: (Exit-Code, stdout). `distro` leer = Windows, sonst in dieser
-/// WSL-Distro mit `dir` als Linux-Pfad. `Err` = nicht startbar oder Zeitlimit.
+/// git in `dir` ausführen, dort wo `place` sagt: (Exit-Code, stdout). `Err` = nicht
+/// startbar, nicht zu erreichen oder Zeitlimit.
 pub trait GitCli: Send + Sync {
-    fn git(&self, distro: &str, dir: &str, args: &[&str]) -> Result<(i32, String), String>;
+    fn git(&self, place: &Place, dir: &str, args: &[&str]) -> Result<(i32, String), String>;
 }
 
 /// Die echte Fassung. Nie fragen: ohne gespeicherte Anmeldung scheitert `fetch` still,
 /// statt ein Anmeldefenster aufzumachen.
 pub struct RealGit {
     pub wsl: Arc<dyn WslCli>,
+    /// Kommt erst dazu, wenn der Remote-Modus startet.
+    pub server: Arc<OnceLock<Hub>>,
 }
 
 impl GitCli for RealGit {
-    fn git(&self, distro: &str, dir: &str, args: &[&str]) -> Result<(i32, String), String> {
+    fn git(&self, place: &Place, dir: &str, args: &[&str]) -> Result<(i32, String), String> {
         crate::guard::check("git aufrufen").map_err(|e| e.to_string())?;
-        if !distro.is_empty() {
+        if let Place::Server { host, .. } = place {
+            return self.server.get().ok_or("REMOTE_NOT_CONFIGURED")?.git(host, dir, args, TIMEOUT);
+        }
+        if let Place::Wsl { distro, .. } = place {
             let mut a: Vec<String> = ["-d", distro, "-e", "env", "GIT_TERMINAL_PROMPT=0", "git", "-C", dir].iter().map(|s| s.to_string()).collect();
             a.extend(args.iter().map(|s| s.to_string()));
             return self.wsl.run(&a, TIMEOUT).map(|(code, out)| (code, String::from_utf8_lossy(&out).into_owned()));

@@ -290,6 +290,10 @@ pub fn slot_from_title(title: Option<&str>) -> Option<String> {
     Some(format!("{w}{i}"))
 }
 
+pub fn is_slot(title: &str) -> bool {
+    slot_from_title(Some(title)).is_some()
+}
+
 /// Inhalt einer `.wtpid`-Datei → `(pid, startzeit als FILETIME)`; nur vollständig.
 pub fn parse_pidfile(data: &Value) -> Option<(u32, i64)> {
     let int = |v: Option<&Value>| -> Option<i64> {

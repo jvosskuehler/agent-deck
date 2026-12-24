@@ -1,4 +1,4 @@
-//! Die beiden Umgebungen, in denen ein Agent laufen kann, als bloßer Name (Dateien,
+//! Die Umgebungen, in denen ein Agent laufen kann, als bloßer Name (Dateien,
 //! Menü-IDs, Ansicht). Was die Umgebung kann, steht in [`crate::wsl::AgentEnv`].
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,8 @@ pub enum Env {
     #[default]
     Windows,
     Wsl,
+    /// Ein Linux-Server über ssh (`deck_core::remote`).
+    Remote,
 }
 
 impl Env {
@@ -19,6 +21,7 @@ impl Env {
         match self {
             Env::Windows => "windows",
             Env::Wsl => "wsl",
+            Env::Remote => "remote",
         }
     }
 
@@ -26,6 +29,7 @@ impl Env {
         match s {
             "windows" => Some(Env::Windows),
             "wsl" => Some(Env::Wsl),
+            "remote" => Some(Env::Remote),
             _ => None,
         }
     }
@@ -35,6 +39,7 @@ impl Env {
         match self {
             Env::Windows => "Windows",
             Env::Wsl => "WSL",
+            Env::Remote => "Server",
         }
     }
 }

@@ -213,6 +213,11 @@ impl SummaryService {
         SummaryService::new(cfg, Arc::new(WslClaude { distro: distro.to_string() }))
     }
 
+    /// Für Agenten auf einem Server: Transcripts aus dem Spiegel, `claude` vom Laptop.
+    pub fn system_mirror(state_dir: &Path, projects: PathBuf) -> SummaryService {
+        SummaryService::new(SummaryConfig { projects, ..SummaryConfig::standard(state_dir) }, Arc::new(ClaudeCli))
+    }
+
     /// Nur der Cache, ohne Transcript und ohne Prozess (für den Hover sofort).
     pub fn cached_summary(&self, session_id: &str) -> Option<String> {
         cached_summary(&self.cfg.cache_dir, session_id)

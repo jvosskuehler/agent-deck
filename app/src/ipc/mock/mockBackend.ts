@@ -11,6 +11,7 @@
 // ?popup=1 (Kostenfenster unter #/costs wie per Kostentaste aufgeklappt, `mockCosts.ts`).
 // ?dict=listening|writing|polishing|connecting|message (Diktatanzeige unter #/dictation),
 // ?orpheus=1 (mit ORPHEUS verbunden).
+// ?remote=missing|on|down|expiring (Server für den Remote-Modus, `mockRemote.ts`).
 // Die Konten und ihre Befehle stehen in `mockAccounts.ts`.
 // Playwright steuert über window.__deckMock. Befehle einer Erweiterung bedient, was sie
 // mit `registerMockCommands` angemeldet hat (`extensions.ts`); ihre Ereignisse sendet sie
@@ -28,6 +29,7 @@ import { mockCommand } from "../../extensions";
 import { mockCosts } from "./mockCosts";
 import { standbyScene, standbyView, type StandbyScene } from "./mockStandby";
 import { createMockAccounts } from "./mockAccounts";
+import { createMockRemote } from "./mockRemote";
 import { freshSettings, initialBlocks, initialSettings, statusText, SUMMARIES, urgentOf } from "./mockData";
 
 type Handler = (payload: unknown) => void;
@@ -270,6 +272,7 @@ export function createMockBackend(): Backend {
     orpheus_link: ({ connect }) => (settings.orpheusConnected = connect),
     orpheus_pick_key: () => (settings.orpheusKey = "F9"),
     orpheus_cancel_pick: () => undefined,
+    ...createMockRemote(params.get("remote"), lang),
   };
 
   function originOf(slot: string): string[] {

@@ -142,20 +142,6 @@ function Set-WslDeckSettings([string]$SettingsFile, $Wsl) {
     Write-Utf8 $SettingsFile ($s | ConvertTo-Json -Depth 6)
 }
 
-# Die Linux-Fassungen von deck-report und deck-statusline nach bin\linux; deck-setup
-# install --wsl kopiert sie von dort in die Distro. Fehlen sie (Quellbau ohne Linux-Ziel),
-# laufen die Hooks über die .exe, nur langsamer.
-function Copy-LinuxHooks($Source) {
-    $from = $null
-    foreach ($c in @((Join-Path $Source.Dir 'linux'), (Join-Path (Split-Path $Source.Dir -Parent) 'x86_64-unknown-linux-musl\release'))) {
-        if ((Test-Path -LiteralPath (Join-Path $c 'deck-report')) -and (Test-Path -LiteralPath (Join-Path $c 'deck-statusline'))) { $from = $c; break }
-    }
-    if (-not $from) { Write-Verbose 'Keine Linux-Fassungen der Hooks gefunden, sie laufen über die .exe.'; return }
-    $to = Join-Path $Bin 'linux'
-    New-Item -ItemType Directory -Force -Path $to | Out-Null
-    foreach ($f in 'deck-report', 'deck-statusline') { Copy-Item -LiteralPath (Join-Path $from $f) -Destination $to -Force }
-}
-
 # Hooks, Infozeile und Theme in der Distro (statt in Claudes Windows-Einstellungen).
 function Install-WslHooks([string]$Distro) {
     Invoke-Setup @('install', '--bin', $Bin, '--wsl', $Distro, '--statusline', $StatusLine)

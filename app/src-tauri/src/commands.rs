@@ -81,9 +81,8 @@ pub async fn close_slot(app: AppHandle, slot: String) -> Res<()> {
 
 #[tauri::command]
 pub async fn create_agent(app: AppHandle, letter: String) -> Res<()> {
-    lock(&shared(&app).deck).create_agent(&letter, crate::now());
-    poll::nudge(&app);
-    Ok(())
+    // Ist der Server weg, fragt ein Menü, und das blockiert.
+    tauri::async_runtime::spawn_blocking(move || crate::plus_menu::new_agent(&app, Some(letter))).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

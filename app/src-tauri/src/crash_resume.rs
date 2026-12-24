@@ -54,7 +54,10 @@ impl Deck {
                 _ => {}
             }
             match after_end(&v, together) {
-                AfterEnd::Grace => self.restore_closed_by_user(&e.slot, now),
+                AfterEnd::Grace => {
+                    self.restore_closed_by_user(&e.slot, now);
+                    self.end_remote_later(&e.slot, steady);
+                }
                 AfterEnd::Keep => {
                     self.restore.tracker.keep(&e.slot);
                     kept.push(e.slot.clone());

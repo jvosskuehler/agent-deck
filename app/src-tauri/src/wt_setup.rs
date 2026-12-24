@@ -7,10 +7,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use deck_core::paths::WT_HOSTS_FILE;
+use deck_core::claude::settings::read_values;
+use deck_core::i18n::Lang;
+use deck_core::paths::{STANDBY_RULE_FILE, WT_HOSTS_FILE};
+use deck_core::remote::Remote;
+use deck_core::remote::launch::{ServerSpec, WindowSpec, carried_settings, encode};
+use deck_core::remote::slots::server_slot;
 use deck_core::restore::Env;
 use deck_core::wsl::{AgentEnv, Wsl};
 use deck_core::wt;
+use deck_services::remote::hub::Hub;
 use deck_win::effects::{ConsoleInput, Desktop, Processes};
 use deck_win::which::which;
 
@@ -42,6 +48,8 @@ pub struct WtSetup {
     pub wsl: Option<WslLaunch>,
     /// WSL als zweite Umgebung, wenn die Agenten sonst unter Windows laufen.
     pub other_wsl: Option<WslLaunch>,
+    /// Agenten auf einem Server; wechselt im laufenden Deck (`WtHost::set_remote`).
+    pub remote: Option<RemoteLaunch>,
 }
 
 impl WtSetup {
@@ -69,6 +77,44 @@ pub struct WslLaunch {
     pub window_dir: String,
 }
 
+/// Was ein Fenster für einen Agenten auf einem Server braucht.
+#[derive(Debug, Clone)]
+pub struct RemoteLaunch {
+    pub remote: Remote,
+    pub hub: Hub,
+    /// `deck-remote.exe` neben der App.
+    pub launcher: String,
+    pub window_dir: String,
+    /// Claudes Einstellungen auf dem Laptop: Modus, Effort und Sprache reisen mit.
+    pub claude_settings: PathBuf,
+}
+
+impl RemoteLaunch {
+    /// Das Programm im Fenster samt Startangaben. Belegt zugleich die Sitzung für `slot`
+    /// ([`Hub::open`]); `reattach` = Slot vor einem Neustart des Laptops.
+    pub fn command(&self, slot: &str, state_dir: &str, folder: &str, argv: &[String], reattach: Option<&str>) -> Result<Vec<String>, String> {
+        let stamp = self.hub.stamp()?;
+        let sid = argv.iter().position(|a| a == "--resume").and_then(|i| argv.get(i + 1));
+        let name = self.hub.open(slot, sid.map(String::as_str), reattach);
+        let own = server_slot(&name).to_string();
+        let cwd = self.remote.to_linux(folder).unwrap_or_else(|| self.remote.repos_root.clone());
+        let values = read_values(&self.claude_settings);
+        let place = cwd.rsplit('/').find(|p| !p.is_empty()).unwrap_or("Agent");
+        let server = ServerSpec {
+            name,
+            slot: own.clone(),
+            remote_control: if self.remote.remote_control { format!("{place} {own}") } else { String::new() },
+            cwd,
+            args: argv.to_vec(),
+            settings: carried_settings(&values),
+            rule: Path::new(state_dir).with_file_name(STANDBY_RULE_FILE).exists(),
+            english: Lang::normalize(values.language.as_ref()).is_english(),
+        };
+        let spec = WindowSpec { slot: slot.into(), state: state_dir.into(), host: self.remote.host.to_string(), stamp, server };
+        Ok(vec![self.launcher.clone(), encode(&spec)])
+    }
+}
+
 /// Programm auf dem PATH als Text, sonst die Vorgabe (wie `shutil.which(...) or ...`).
 fn which_or(name: &str, fallback: &str) -> String {
     which(name).map_or_else(|| fallback.to_string(), |p| p.to_string_lossy().into_owned())
@@ -93,6 +139,7 @@ pub fn real_setup(app_dir: &Path, state_dir: &Path, script: PathBuf, envs: (&Age
         profile,
         wsl: wsl_launch(envs.0, wsl_files.0, wsl_files.1),
         other_wsl: envs.1.and_then(|e| wsl_launch(e, wsl_files.0, wsl_files.1)),
+        remote: None,
     }
 }
 

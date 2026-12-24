@@ -12,6 +12,12 @@ authors.workspace = true
 name = "deck-wsl"
 path = "src/bin/deck-wsl.rs"
 
+# Dasselbe für einen Agenten auf einem Linux-Server, dazu die Schritte der Einrichtung mit
+# Eingabe (src/bin/deck-remote.rs, deck_core::remote).
+[[bin]]
+name = "deck-remote"
+path = "src/bin/deck-remote.rs"
+
 # Arbeiter ohne Fenster: `claude -p` mit Kontowechsel über eine Slot-Junction
 # (src/bin/deck-worker.rs, src/worker, deck_core::worker).
 [[bin]]

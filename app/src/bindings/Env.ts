@@ -3,4 +3,4 @@
 /**
  * Wo ein Agent läuft (`deck_core::wsl::AgentEnv`).
  */
-export type Env = "windows" | "wsl";
+export type Env = "windows" | "wsl" | "remote";

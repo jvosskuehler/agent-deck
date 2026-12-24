@@ -59,10 +59,10 @@ fn gate(other: Option<AgentEnv>) -> Gate {
     Arc::new(move |root| guarded.as_ref().is_none_or(|(projects, env)| root != projects || readable(env)))
 }
 
-/// Die Ordner `projects` aller Konten, das Hauptkonto zuerst, dann der der zweiten Umgebung.
+/// Die Ordner `projects` aller Konten, das Hauptkonto zuerst, dann die der übrigen Umgebungen.
 /// Sie bleiben gleich, auch wenn die Distro steht: jeder Wechsel zählte alles neu.
 fn roots(deck: &Deck) -> Vec<PathBuf> {
-    let other = deck.other.as_ref().and_then(projects_of);
+    let other = deck.other.iter().chain(&deck.remote.env).filter_map(projects_of);
     deck.account_list().into_iter().map(|a| a.dir.join("projects")).chain(other).collect()
 }
 

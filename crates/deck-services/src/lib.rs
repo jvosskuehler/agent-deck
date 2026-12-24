@@ -46,6 +46,7 @@ pub mod installed;
 pub mod logfile;
 pub mod look;
 pub mod orphans;
+pub mod remote;
 pub mod report;
 pub mod resume_title;
 pub mod session_copy;

@@ -9,15 +9,18 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use deck_core::claude::refs::Refs;
 use deck_core::config::{HOVER_SUMMARY, HOVER_SUMMARY_PREFETCH, TICKET_AUTODETECT};
 use deck_core::git_head::{BranchCache, GitFs, NoGit};
 use deck_core::i18n::Lang;
+use deck_core::restore::Env;
 use deck_core::view::UsageView;
 use deck_core::wsl::AgentEnv;
 use deck_services::orphans::{OrphanWatch, Win32Source};
+use deck_core::worktree_cleanup::Place;
+use deck_services::remote::hub::Hub;
 use deck_services::worktree_cleanup::{RealGit, WorktreeCleanup};
 use deck_services::summary::{ChatInfo, InfoCallback, SummaryService};
 use deck_services::updater::{PowerShellLauncher, Updater, UreqReleases};
@@ -41,10 +44,14 @@ pub struct Services {
     /// Stände für Tests, die ohne Dienste Limits durchspielen.
     #[cfg(test)]
     pub test_usage: HashMap<String, deck_core::claude::usage::UsageSnapshot>,
+    #[cfg(test)]
+    pub remembered: Mutex<Vec<(String, Place)>>,
     summary: Option<Arc<SummaryService>>,
     /// Dasselbe für Sessions der zweiten Umgebung ([`Services::set_other_sessions`]).
     other_summary: Option<Arc<SummaryService>>,
-    other_sessions: std::collections::HashSet<String>,
+    /// Dasselbe für Agenten auf einem Server: ihre Transcripts liegen im Spiegel.
+    remote_summary: Option<Arc<SummaryService>>,
+    other_sessions: HashMap<String, Env>,
     refs: Arc<Mutex<HashMap<String, Refs>>>,
     wake: Wake,
     /// Zusammenfassungen vorab erzeugen (kostet `claude`-Läufe).
@@ -56,6 +63,7 @@ pub struct Services {
     branch_cache: BranchCache,
     /// Ticket-worktrees freier Slots, bis sie gemergt sind (`crate::worktree_cleanup`).
     worktrees: Option<Arc<WorktreeCleanup>>,
+    server: Arc<OnceLock<Hub>>,
     updater: Option<Arc<Updater>>,
 }
 
@@ -67,8 +75,11 @@ impl Services {
             account_usage: BTreeMap::new(),
             #[cfg(test)]
             test_usage: HashMap::new(),
+            #[cfg(test)]
+            remembered: Default::default(),
             summary: None,
             other_summary: None,
+            remote_summary: None,
             other_sessions: Default::default(),
             refs: Arc::default(),
             wake: Arc::new(|| {}),
@@ -77,6 +88,7 @@ impl Services {
             git: Box::new(NoGit),
             branch_cache: BranchCache::default(),
             worktrees: None,
+            server: Default::default(),
             updater: None,
         }
     }
@@ -115,15 +127,20 @@ impl Services {
         usage.start(Box::new(move |_| w()));
         let orphans = Arc::new(OrphanWatch::new(Arc::new(Win32Source), &paths.app_dir, &paths.state_dir));
         crate::orphans::start(orphans);
-        let worktrees = Arc::new(WorktreeCleanup::new(Arc::new(RealGit { wsl: Arc::new(deck_services::wsl_cli::WslExe) }), &paths.app_dir));
+        let server = Arc::new(OnceLock::new());
+        let git = RealGit { wsl: Arc::new(deck_services::wsl_cli::WslExe), server: server.clone() };
+        let worktrees = Arc::new(WorktreeCleanup::new(Arc::new(git), &paths.app_dir));
         crate::worktree_cleanup::start(worktrees.clone());
         Services {
             usage: Some(usage),
             account_usage: BTreeMap::new(),
             #[cfg(test)]
             test_usage: HashMap::new(),
+            #[cfg(test)]
+            remembered: Default::default(),
             summary: Some(summary),
             other_summary,
+            remote_summary: None,
             other_sessions: Default::default(),
             refs: Arc::default(),
             wake,
@@ -132,6 +149,7 @@ impl Services {
             git: Box::new(deck_services::git_fs::StdGitFs),
             branch_cache: BranchCache::default(),
             worktrees: Some(worktrees),
+            server,
             updater: None,
         }
     }
@@ -159,19 +177,33 @@ impl Services {
     /// Ab sofort mit diesem Projektkürzel im Chat suchen (`Deck::ticket_prefix`; leer =
     /// allgemein).
     pub fn set_ticket_prefix(&self, prefix: &str) {
-        for s in self.summary.iter().chain(&self.other_summary) {
+        for s in self.summary.iter().chain(&self.other_summary).chain(&self.remote_summary) {
             s.set_project_key(Some(prefix));
         }
     }
 
-    /// Vom Takt: Sessions, die in der zweiten Umgebung laufen.
-    pub fn set_other_sessions(&mut self, sessions: std::collections::HashSet<String>) {
+    /// Der Spiegel eines Servers (`None` = keiner). Ohne Dienste (Tests) geschieht nichts.
+    pub fn set_mirror(&mut self, state_dir: &std::path::Path, projects: Option<PathBuf>) {
+        self.remote_summary = projects.filter(|_| self.summary.is_some()).map(|p| {
+            let s = SummaryService::system_mirror(state_dir, p);
+            s.set_log(Arc::new(crate::applog::note));
+            Arc::new(s)
+        });
+    }
+
+    /// Vom Takt: Sessions, die nicht in der eingestellten Umgebung laufen.
+    pub fn set_other_sessions(&mut self, sessions: HashMap<String, Env>) {
         self.other_sessions = sessions;
     }
 
     /// Der Dienst, der das Transcript dieser Session lesen kann.
     fn summary_for(&self, session_id: &str) -> Option<&Arc<SummaryService>> {
-        self.other_summary.as_ref().filter(|_| self.other_sessions.contains(session_id)).or(self.summary.as_ref())
+        let elsewhere = match self.other_sessions.get(session_id) {
+            Some(Env::Remote) => self.remote_summary.as_ref(),
+            Some(_) => self.other_summary.as_ref(),
+            None => None,
+        };
+        elsewhere.or(self.summary.as_ref())
     }
 
     /// Unter welchem Konto das Lagebild `claude` fragt (`None` = Hauptkonto).
@@ -205,10 +237,17 @@ impl Services {
 
     // ── worktrees freier Slots ─────────────────────────────────────────────
 
-    /// Ein Slot gibt seinen Ticket-worktree frei; `wsl` = (Distro, Linux-Pfad).
-    pub fn remember_worktree(&self, path: &str, wsl: Option<(&str, &str)>, now: f64) {
+    /// Über diese Verbindung laufen die git-Aufrufe auf dem Server.
+    pub fn set_server(&self, hub: &Hub) {
+        let _ = self.server.set(hub.clone());
+    }
+
+    /// Ein Slot gibt seinen Ticket-worktree frei.
+    pub fn remember_worktree(&self, path: &str, place: &Place, now: f64) {
+        #[cfg(test)]
+        self.remembered.lock().unwrap().push((path.into(), place.clone()));
         if let Some(w) = &self.worktrees {
-            w.remember(path, wsl, now);
+            w.remember(path, place, now);
         }
     }
 

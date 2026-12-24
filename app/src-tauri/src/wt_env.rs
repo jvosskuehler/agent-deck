@@ -1,4 +1,4 @@
-//! In welcher Umgebung (Windows oder WSL) jeder Agent läuft. Die Einstellung sagt nur, wo
+//! In welcher Umgebung (Windows, WSL oder Server) jeder Agent läuft. Die Einstellung sagt nur, wo
 //! neue Agenten starten; ein einzelner kann in der anderen laufen (Menü der ＋-Karte).
 //!
 //! Gemerkt wird sie beim Öffnen des Fensters in `slot_env.json` neben `wt_hosts.json`, damit
@@ -57,19 +57,36 @@ impl WtHost {
 
     /// Lässt sich in dieser Umgebung ein Fenster öffnen?
     pub fn has_env(&self, env: Env) -> bool {
-        env == Env::Windows || self.setup.wsl_for(env).is_some()
+        match env {
+            Env::Windows => true,
+            Env::Wsl => self.setup.wsl_for(env).is_some(),
+            Env::Remote => self.setup.remote.is_some(),
+        }
     }
 
     /// Wie [`WtHost::has_env`]; ein Nein steht im Protokoll.
     pub(super) fn can_open(&self, env: Env, what: &str) -> bool {
         let ok = self.has_env(env);
         if !ok {
-            note(format!("{what}: läuft in WSL, aber es ist keine Distro eingerichtet, nicht gestartet"));
+            let missing = if env == Env::Remote { "auf einem Server, aber es ist keiner" } else { "in WSL, aber es ist keine Distro" };
+            note(format!("{what}: läuft {missing} eingerichtet, nicht gestartet"));
         }
         ok
     }
 
+    pub fn set_remote(&mut self, remote: Option<crate::wt_setup::RemoteLaunch>) {
+        self.setup.remote = remote;
+    }
+
     pub(super) fn remember_env(&mut self, slot: &str, env: Env) {
+        // Hier und nicht über das Alter der Shell (`Deck::drop_inherited`): der Agent auf dem
+        // Server ist womöglich älter als sein Fenster. Seinen Stand schickt der Server neu.
+        if env == Env::Remote {
+            deck_core::slot_state::clear_state(&self.setup.state_dir, slot);
+        } else if let Some(l) = &self.setup.remote {
+            // Läuft dort noch eine Sitzung ohne Fenster, meldete sie sonst auf dieser Kachel.
+            l.hub.detach(slot);
+        }
         self.envs.set(slot, env);
     }
 

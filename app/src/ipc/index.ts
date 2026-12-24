@@ -4,6 +4,7 @@
 // Stelle, welche Befehle es gibt, und der Mock kann nicht vom Vertrag abweichen.
 
 import { isTauri } from "@tauri-apps/api/core";
+import type { RemoteAction } from "../bindings/RemoteAction";
 import type { SettingsView } from "../bindings/SettingsView";
 import type { ListSizes } from "../logic/accountList";
 import type { Backend, PanelDragMode, SettingKey, StandbyOrigin, Unlisten } from "./contract";
@@ -73,6 +74,13 @@ export const commands = {
   orpheusLink: (connect: boolean) => getBackend().invoke("orpheus_link", { connect }),
   orpheusPickKey: () => getBackend().invoke("orpheus_pick_key", {}),
   orpheusCancelPick: () => fire(getBackend().invoke("orpheus_cancel_pick", {}), "orpheus_cancel_pick"),
+  getRemote: () => getBackend().invoke("get_remote", {}),
+  remoteCheck: (host: string) => getBackend().invoke("remote_check", { host }),
+  remoteStep: (host: string, action: RemoteAction) => getBackend().invoke("remote_step", { host, action }),
+  remoteSetMode: (on: boolean) => getBackend().invoke("remote_set_mode", { on }),
+  remoteSetRepos: (path: string) => getBackend().invoke("remote_set_repos", { path }),
+  remoteCopyRules: () => getBackend().invoke("remote_copy_rules", {}),
+  remoteRemove: () => getBackend().invoke("remote_remove", {}),
   // Konten: mit Antwort, damit die Oberfläche einen abgelehnten Befehl zeigen kann.
   setDefaultAccount: (id: string) => getBackend().invoke("set_default_account", { id }),
   setAgentAccount: (slot: string, id: string | null) => getBackend().invoke("set_agent_account", { slot, id }),

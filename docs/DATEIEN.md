@@ -103,6 +103,9 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 | `wsl_home`, `wsl_mount_root` | Text | Installer | – | `$HOME` und Einhängepunkt der Laufwerke (`/mnt/`) in der Distro; fehlen sie, fragt das Deck beim Start die Distro (`agent_env.rs`) und trägt sie ein |
 | `accounts` | Liste | fehlt | – | Weitere Claude-Konten, je `{id, label, dir}` (unten, „Konten“). Das Hauptkonto steht nicht darin; ein Eintrag mit der Id `main` trägt nur dessen Namen |
 | `default_account` | Text | fehlt = `main` | – | Konto neuer Agenten und Ziel aller nicht festgelegten. Unbekannte Id = `main`. Ist es kurz vor voll (98 %), setzt das Deck selbst eines mit Luft (`deck_core::account_choice`) |
+| `remote_servers` | Liste | fehlt | – | Server für den Remote-Modus, je `{host, home, repos_root, remote_control}`; heute gilt der erste. Eingetragen erst, wenn die Prüfung alles fand |
+| `remote_mode` | Schalter | fehlt = aus | – | neue Agenten starten auf dem Server |
+| `remote_deck_id` | Text | fehlt | – | Kennung dieses Rechners in den Sitzungsnamen; entsteht beim ersten Server |
 | `pinned_folders` | Liste von Pfaden | fehlt | – | Angeheftete Ordner im Menü der ＋-Karte (`deck_core::start_folders`), als Windows-Pfade wie in `wt_hosts.json` (in WSL `\\wsl.localhost\…`); die letzte Nadel nimmt den Schlüssel mit |
 
 Dazu wie bisher ohne Version: `dock_edge`, `dock_along`, `panel_pos`, `panel_zoom`, die
@@ -136,7 +139,7 @@ Windows-Konto gebunden. Fehlt sie, ist das Deck nicht verbunden; „Trennen“ l
 `polished` (`null` = nicht geglättet), höchstens 1000 Zeilen. Zum Auswerten des Glättens;
 nie ins Log (`dictation_samples.rs`).
 
-`slot_env.json` (App-Ordner, neben `wt_hosts.json`): `{"<slot>": "windows"|"wsl"}`, wo der
+`slot_env.json` (App-Ordner, neben `wt_hosts.json`): `{"<slot>": "windows"|"wsl"|"remote"}`, wo der
 Agent im Slot läuft. Nur die App schreibt sie, beim Öffnen des Fensters
 (`app/src-tauri/src/wt_env.rs`); der nächste Agent im Slot überschreibt den Eintrag. Fehlt
 einer zu einem laufenden Agenten (vor dieser Datei geöffnet), trägt die App ihn nach:
@@ -415,12 +418,35 @@ dem Agenten den Marker unter `/mnt/c/…` und den Heimat-Block mit seinem Linux-
 Ein `gitdir:` mit Linux-Pfad (worktree von git in WSL) liest `git_head` über
 `deck_core::wsl::beside`.
 
+## Agenten auf einem Server: Spiegel und Sitzungen
+
+Hooks und Transcripts entstehen auf dem Server. Das Deck legt an, was sich ändert, und liest
+danach wie immer nur eigene Dateien:
+
+- Zustand der Sitzung → `state\<slot>.json`, `<slot>.live.json` … Pfade darin sind schon
+  umgerechnet.
+- Transcripts, `.git/HEAD` und die Namen der Repos → Spiegel
+  `<App-Ordner>\remote\<Server>\<Linux-Pfad>`; Zeichen, die Windows nicht erlaubt, stehen
+  als `%XX`. `deck_core::remote::Remote::{to_windows, to_linux}` rechnen in beide
+  Richtungen. Der Spiegel darf jederzeit weg, er füllt sich neu.
+- `remote_slots.json` (App-Ordner): welche Sitzung zu welchem Slot gehört und welche noch zu
+  beenden sind.
+
+Auf dem Server unter `~/.local/share/agent-deck`: `sessions/<name>/spec.json` (womit sie
+startete), `settings.json` (Hooks nur dieser Sitzung), `state/` (Ziel der Hooks) und
+`ended`, wenn sie vorbei ist. `<name>` = `<remote_deck_id>-<slot>-<zeit>`. `AGENT_SLOT` ist
+dort immer der Slot aus dem Namen, auch wenn der Chat auf dem Laptop später in einem
+anderen liegt.
+
+Was über die ständige Verbindung läuft, steht in `deck_core::remote::proto` (je Zeile ein
+JSON-Objekt); ändert sich dort etwas unverträglich, steigt `VERSION`.
+
 ## `worktrees.json`: Ticket-worktrees freier Slots
 
 Schreibt das Deck (atomar), wenn ein Slot mit `<slot>.worktree` frei wird (Agent zu,
-neues Ticket): je worktree `{"path", "distro", "git_path", "released_at", "next_look",
+neues Ticket): je worktree `{"path", "distro", "server", "git_path", "released_at", "next_look",
 "looks", "kept_because"}`. `path` ist der Windows-Pfad, `git_path` bei Agenten in WSL
-der Linux-Pfad für git in der Distro `distro`. Der Aufräum-Thread
+der Linux-Pfad für git in der Distro `distro`, bei Agenten auf dem Server der dort (`server`). Der Aufräum-Thread
 (`deck_services::worktree_cleanup`) sieht jeden nach 20 s an, dann mit wachsender Pause
 (5 Minuten bis 1 Stunde), und entfernt ihn erst, wenn die Regeln aus
 `deck_core::worktree_cleanup` alle erfüllt sind (CLAUDE.md, Vertrag 5). Ein Eintrag fällt

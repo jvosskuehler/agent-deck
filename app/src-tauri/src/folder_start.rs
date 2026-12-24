@@ -14,7 +14,7 @@ use deck_core::restore::Env;
 use deck_core::start_folders::{self, folder_name};
 
 use crate::applog::note;
-use crate::deck::{AwaitNew, Deck};
+use crate::deck::Deck;
 
 impl Deck {
     /// Die Reihe für eine Session in `folder`: die gerade benutzte, sonst die Heimat, sonst
@@ -49,7 +49,7 @@ impl Deck {
         let account = self.launch_account(&start, &accounts);
         if let Some(slot) = self.wt.resume_agent(env, &win, "", Some(folder), &args, None, account.as_ref()) {
             self.forget_account_traces(&slot);
-            let entry = if env == Env::Wsl { self.wsl_account() } else { account_rules::fresh(&start) };
+            let entry = if env != Env::Windows { self.wsl_account() } else { account_rules::fresh(&start) };
             self.started(&slot, folder, &win, entry, now);
         }
     }
@@ -68,6 +68,10 @@ impl Deck {
             return;
         }
         let Some(folder) = self.env_by(env).map(|e| e.to_windows(cwd)) else { return };
+        // Im Spiegel des Servers entsteht ein Ordner erst, wenn ein Agent darin arbeitet.
+        if env == Env::Remote {
+            let _ = std::fs::create_dir_all(&folder);
+        }
         if !Path::new(&folder).is_dir() {
             note(format!("Fortsetzen {sid}: Ordner {folder} fehlt"));
             return;
@@ -81,7 +85,7 @@ impl Deck {
         let sid = copy.as_deref().unwrap_or(sid);
         let args = flags(Some(sid), None, None, None);
         let account = self.launch_account(&start, &accounts);
-        let entry = if env == Env::Wsl { self.wsl_account() } else { account_rules::fresh(&start) };
+        let entry = if env != Env::Windows { self.wsl_account() } else { account_rules::fresh(&start) };
         if let Some(slot) = self.wt.resume_agent(env, &win, "", Some(&folder), &args, None, account.as_ref()) {
             self.acc.sessions.insert(slot.clone(), sid.to_string());
             self.started(&slot, &folder, &win, entry, now);
@@ -89,10 +93,10 @@ impl Deck {
     }
 
     /// Ein eben gestarteter Agent: Ordner fürs Wiederherstellen, Konto, Startmodus.
-    fn started(&mut self, slot: &str, folder: &str, win: &str, account: Option<deck_core::accounts::SlotAccount>, now: f64) {
+    pub(crate) fn started(&mut self, slot: &str, folder: &str, win: &str, account: Option<deck_core::accounts::SlotAccount>, now: f64) {
         self.note_started_in(slot, Some(folder), win);
         self.store.set_slot_account(slot, account);
-        self.await_new = Some(AwaitNew { win: win.to_string(), slots: vec![slot.to_string()], target: Some(slot.to_string()), ts: now });
+        self.await_slot(slot, win, now);
     }
 
     pub fn pin_folder(&mut self, folder: &str) {

@@ -198,6 +198,8 @@ fn main() -> ExitCode {
             r
         }
         (Some("wt-profile"), _) => {
+            // Das Terminal lädt danach neu und vergisst dabei womöglich die Fensternamen.
+            deck_win::window_name::keep_names(deck_core::wt::PROFILE, deck_core::wt::is_slot);
             let shader = LookPaths::real().shader();
             let shader = shader.is_file().then(|| shader.to_string_lossy().into_owned());
             let shell = wt_fragment::shell_commandline(deck_win::which::which("pwsh.exe").is_some());

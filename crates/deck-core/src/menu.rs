@@ -25,6 +25,8 @@ pub enum MenuAction {
     Resume(Env, String, String),
     /// ＋-Karte: Ordner im Dialog wählen und dort in dieser Umgebung starten.
     OtherFolder(Env),
+    /// Server nicht erreichbar: in diesem Block trotzdem dort bzw. auf dem Laptop starten.
+    StartAt(Env, String),
     /// Ordner anheften bzw. lösen (＋-Karte, Kopf eines Blocks).
     Pin(String),
     Unpin(String),
@@ -46,6 +48,7 @@ impl MenuAction {
             MenuAction::NewIn(env, f) => format!("new|{}|{f}", env.key()),
             MenuAction::Resume(env, sid, cwd) => format!("resume-{}|{sid}|{cwd}", env.key()),
             MenuAction::OtherFolder(env) => format!("other|{}", env.key()),
+            MenuAction::StartAt(env, w) => format!("start-{}|{w}", env.key()),
             MenuAction::Pin(f) => format!("pin||{f}"),
             MenuAction::Unpin(f) => format!("unpin||{f}"),
         }
@@ -71,6 +74,7 @@ impl MenuAction {
             (k, Some(cwd)) if k.starts_with("resume-") && !slot.is_empty() && !cwd.is_empty() => {
                 MenuAction::Resume(Env::parse(&k["resume-".len()..])?, slot, cwd)
             }
+            (k, None) if k.starts_with("start-") => MenuAction::StartAt(Env::parse(&k["start-".len()..])?, slot),
             ("other", None) => MenuAction::OtherFolder(Env::parse(&slot)?),
             ("pin", Some(f)) if slot.is_empty() && !f.is_empty() => MenuAction::Pin(f),
             ("unpin", Some(f)) if slot.is_empty() && !f.is_empty() => MenuAction::Unpin(f),
@@ -109,6 +113,7 @@ mod tests {
             MenuAction::Resume(Env::Windows, "0a1b2c3d-0000-4000-8000-00000000000a".into(), r"C:\Repos\api".into()),
             MenuAction::OtherFolder(Env::Wsl),
             MenuAction::OtherFolder(Env::Windows),
+            MenuAction::StartAt(Env::Remote, "A".into()),
             MenuAction::Pin(r"C:\Repos\api".into()),
             MenuAction::Unpin(r"C:\Repos\api".into()),
         ] {

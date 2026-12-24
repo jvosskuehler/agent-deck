@@ -54,7 +54,7 @@ $AppDir = Join-Path $env:LOCALAPPDATA 'claude-agent-deck'
 $Bin = Join-Path $AppDir 'bin'
 $SettingsFile = Join-Path $AppDir 'deck_settings.json'
 $Setup = Join-Path $Bin 'deck-setup.exe'
-$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe', 'deck-worker.exe')
+$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe', 'deck-remote.exe', 'deck-worker.exe')
 # Programme früherer Fassungen, die ein Update aus bin\ entfernt.
 $ObsoleteExes = @('deck-watchdog.exe')
 $Winget = 'winget install --source winget -e --id'
@@ -446,6 +446,21 @@ function Copy-Programs($Source) {
     Ok "Programme (Version $($Source.Version))"
 }
 
+# Die Linux-Programme nach bin\linux: deck-setup install --wsl kopiert die Hooks von dort in
+# die Distro, der Remote-Modus alle drei auf den Server. Fehlen sie (Quellbau ohne
+# Linux-Ziel), laufen die Hooks in WSL über die .exe, und der Remote-Modus geht nicht.
+function Copy-LinuxPrograms($Source) {
+    $names = 'deck-report', 'deck-statusline', 'deck-server'
+    $from = $null
+    foreach ($c in @((Join-Path $Source.Dir 'linux'), (Join-Path (Split-Path $Source.Dir -Parent) 'x86_64-unknown-linux-musl\release'))) {
+        if (-not ($names | Where-Object { -not (Test-Path -LiteralPath (Join-Path $c $_)) })) { $from = $c; break }
+    }
+    if (-not $from) { Write-Verbose 'Keine Linux-Programme gefunden.'; return }
+    $to = Join-Path $Bin 'linux'
+    New-Item -ItemType Directory -Force -Path $to | Out-Null
+    foreach ($f in $names) { Copy-Item -LiteralPath (Join-Path $from $f) -Destination $to -Force }
+}
+
 function Write-DeckSettings([string]$Repos) {
     $s = [ordered]@{ settings_version = 1; repos_root = $Repos }
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
@@ -466,9 +481,6 @@ function Install-OtherEnv($Wsl, $Source) {
         $s = $null
         try { $s = Get-Content -LiteralPath $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
         if (-not $s -or -not $s.wsl_distro -or -not $s.wsl_home) { return }
-        # Sonst kämen die Linux-Hooks der vorigen Version in die Distro.
-        . (Join-Path $Source.Scripts 'install-wsl.ps1')
-        Copy-LinuxHooks $Source
         $target = @('--wsl', $s.wsl_distro)
         $name = "WSL ($($s.wsl_distro))"
     }
@@ -547,7 +559,7 @@ function Invoke-Main {
 
     Stop-Deck
     Copy-Programs $source
-    if ($wsl) { Copy-LinuxHooks $source }
+    Copy-LinuxPrograms $source
 
     if ($wsl) { Install-WslHooks $wsl.Distro }
     else {

@@ -38,11 +38,13 @@ impl WtHost {
             }
         };
         argv.extend(prompt.map(String::from));
+        self.reattach = Some(prefer.to_string());
         if !hidden || !fits {
             self.open_agent(env, win, &name, &folder, &argv, account);
-            return Some(name);
+        } else {
+            self.open_hidden(env, win, &name, &folder, &argv, account);
         }
-        self.open_hidden(env, win, &name, &folder, &argv, account);
+        self.reattach = None;
         Some(name)
     }
 
@@ -56,6 +58,9 @@ impl WtHost {
     /// dass er in der Distro liegt; nachsehen ginge erst, wenn die Distro läuft.
     fn reopen_folder(&self, env: Env, cwd: Option<&str>) -> Option<String> {
         let cwd = cwd.filter(|c| !c.trim().is_empty())?;
+        if let Some(l) = self.setup.remote.as_ref().filter(|_| env == Env::Remote) {
+            return l.remote.to_linux(cwd).map(|_| cwd.to_string());
+        }
         match self.setup.wsl_for(env) {
             Some(l) => l.wsl.to_linux(cwd).map(|_| cwd.to_string()),
             None => std::path::Path::new(cwd).is_dir().then(|| cwd.to_string()),

@@ -15,7 +15,7 @@ use deck_core::account_rules::agent_account;
 use deck_core::accounts::MAIN;
 use deck_core::agent_flags::{flags, valid_session};
 use deck_core::paths::{load_json, save_json};
-use deck_core::restore::{self, SessionKey, Shell, Snapshot, Tracker};
+use deck_core::restore::{self, Env, SessionKey, Shell, Snapshot, Tracker};
 use deck_core::restore_plan::{Context, Event, LANDED_CHECK_S, Plan, Queue, decide, log_line, restore_prompt};
 use deck_core::standby::{self, Parked, Side};
 use deck_core::view::DeckView;
@@ -215,7 +215,9 @@ impl Deck {
             self.resume_memo.record(sid, now);
             // Nach `--resume` meldet kein Hook die Session neu: die alte Zustandsdatei bleibt.
             self.acc.sessions.insert(n.clone(), sid.to_string());
-            self.acc.carry.insert(n.clone());
+            if c.env != Env::Remote {
+                self.acc.carry.insert(n.clone());
+            }
         }
         if *n != c.slot {
             note(format!("{}: Name vergeben, geht als {n} auf", c.slot));
@@ -239,7 +241,7 @@ impl Deck {
         for (slot, at) in std::mem::take(&mut self.restore.checks) {
             if steady - at < LANDED_CHECK_S {
                 self.restore.checks.push((slot, at));
-            } else if self.wt.shell_has_child(&slot) == Some(false) {
+            } else if self.wt.env_of(&slot) != Env::Remote && self.wt.shell_has_child(&slot) == Some(false) {
                 note(format!("{slot}: nach dem Wiederherstellen läuft in seinem Fenster kein claude, das Fortsetzen ist gescheitert (der Grund steht im Fenster)"));
                 self.restore.failed.insert(slot, now);
             }

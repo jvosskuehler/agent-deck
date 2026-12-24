@@ -21,7 +21,7 @@ impl Deck {
     /// es nur ein Konto gibt.
     pub fn account_menu(&self, slot: &str) -> Vec<(String, Option<String>, bool)> {
         let list = self.account_list();
-        if !accounts::several(&list) || self.wt.env_of(slot) == deck_core::restore::Env::Wsl {
+        if !accounts::several(&list) || self.wt.env_of(slot) != deck_core::restore::Env::Windows {
             return Vec::new();
         }
         let (default, info, in_flight) = (self.default_account(&list), HashMap::new(), HashMap::new());

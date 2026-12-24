@@ -55,6 +55,9 @@ pub mod peek_scroll;
 pub mod plus_menu;
 pub mod poll;
 pub mod refs_files;
+pub mod remote;
+pub mod remote_commands;
+mod remote_picture;
 pub mod reserve_agent;
 pub mod restore;
 pub mod restore_sync;
@@ -124,6 +127,8 @@ mod tests_head;
 mod tests_query;
 #[cfg(test)]
 mod tests_refs;
+#[cfg(test)]
+mod tests_remote;
 #[cfg(test)]
 mod tests_reserve;
 #[cfg(test)]
@@ -256,6 +261,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     deck.ext = ext.clone();
     deck.mono = Some(standby::mono);
     deck.ensure_home_terminal();
+    deck.start_remote();
     // Vor der Ablage: sie liest `standby.json`, in die das Wiederherstellen Weggelegte einträgt.
     deck.plan_restore(now());
     let edge = deck.dock_edge();
@@ -344,6 +350,13 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         account_list::account_list_size,
         account_list::account_list_ready,
         account_list::account_list_close,
+        remote_commands::get_remote,
+        remote_commands::remote_check,
+        remote_commands::remote_step,
+        remote_commands::remote_set_mode,
+        remote_commands::remote_set_repos,
+        remote_commands::remote_copy_rules,
+        remote_commands::remote_remove,
         costs::get_costs,
         costs::get_costs_popup,
         costs::close_costs_popup,
@@ -399,6 +412,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
             hotkey::start_new_agent(handle, new_agent_combo);
             hotkey::start_fullscreen(handle, fullscreen_combo);
             hotkey::start_reopen_closed(handle, reopen_combo, host_map.clone());
+            remote_picture::start(handle, host_map.clone());
             if core_costs {
                 hotkey::listen(handle, costs_combo, "Kostentaste", cost_window::toggle);
             }

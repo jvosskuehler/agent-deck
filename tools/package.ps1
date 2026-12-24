@@ -11,8 +11,8 @@ Läuft unter Windows PowerShell 5.1 und PowerShell 7 (auch in GitHub Actions).
      Rechtsklick > Alle extrahieren ergibt genau einen Ordner
   3. legt install.ps1 zusätzlich einzeln nach dist\ (Release-Anhang für den Einzeiler)
 
-Dazu deck-report und deck-statusline als statische Linux-Programme (linux\ im Zip) für
-Agenten in WSL: gebaut mit dem lld, den Rust mitbringt (.cargo\config.toml), also ohne
+Dazu deck-report, deck-statusline und deck-server als statische Linux-Programme (linux\ im
+Zip) für Agenten in WSL und auf einem Server: gebaut mit dem lld, den Rust mitbringt (.cargo\config.toml), also ohne
 WSL, gcc oder zig. Das Ziel holt das Skript selbst (rustup target add).
 
 Die Version steht in app\src-tauri\tauri.conf.json.
@@ -29,8 +29,8 @@ if (-not $OutDir) { $OutDir = Join-Path $Repo 'dist' }
 $Release = Join-Path $Repo 'target\release'
 $LinuxTarget = 'x86_64-unknown-linux-musl'
 $LinuxRelease = Join-Path $Repo "target\$LinuxTarget\release"
-$LinuxHooks = @('deck-report', 'deck-statusline')
-$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe', 'deck-worker.exe')
+$LinuxHooks = @('deck-report', 'deck-statusline', 'deck-server')
+$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe', 'deck-remote.exe', 'deck-worker.exe')
 
 function Fail($text) { Write-Host "FEHLER: $text" -ForegroundColor Red; exit 1 }
 
@@ -59,7 +59,7 @@ if (-not $SkipBuild) {
     } finally { Pop-Location }
     Push-Location $Repo
     try {
-        Invoke-Native 'cargo' @('build', '--release', '-p', 'deck-services', '--bin', 'deck-setup', '--bin', 'deck-wsl')
+        Invoke-Native 'cargo' @('build', '--release', '-p', 'deck-services', '--bin', 'deck-setup', '--bin', 'deck-wsl', '--bin', 'deck-remote')
         Invoke-Native 'rustup' @('target', 'add', $LinuxTarget)
         Invoke-Native 'cargo' @('build', '--release', '-p', 'deck-hooks', '--target', $LinuxTarget)
     } finally { Pop-Location }

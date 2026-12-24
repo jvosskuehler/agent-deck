@@ -49,7 +49,7 @@ pub fn start_front(app: &AppHandle, combos: Vec<String>) {
 
 /// Neuer Agent.
 pub fn start_new_agent(app: &AppHandle, combo: String) {
-    listen(app, combo, "Neuer-Agent-Taste", |app| lock(&shared(app).deck).create_agent_here(crate::now()));
+    listen(app, combo, "Neuer-Agent-Taste", |app| crate::plus_menu::new_agent(app, None));
 }
 
 /// Vollbild.
@@ -65,6 +65,19 @@ pub fn start_reopen_closed(app: &AppHandle, combo: String, hosts: HostMap) {
 /// Eine Taste, die nur gilt, solange ein Agentenfenster oder das Deck selbst vorn ist;
 /// sonst bekommt sie das Programm vorn wie immer (`deck_win::key_hook`).
 pub fn listen_in_agents(app: &AppHandle, combo: String, hosts: HostMap, label: &'static str, press: fn(&AppHandle)) {
+    let own = std::process::id();
+    let wanted = move |fg: Option<deck_win::Hwnd>| {
+        fg.is_some_and(|h| {
+            deck_win::window::pid_of(h) == Some(own)
+                || (deck_win::window::class_of(h) == WINDOW_CLASS && WtHost::slot_of_title(&hosts, &deck_win::window::title_of(h)).is_some())
+        })
+    };
+    listen_where(app, combo, label, wanted, press);
+}
+
+/// Eine Taste, die nur gilt, wenn `wanted` das Fenster vorn annimmt. `wanted` läuft im
+/// Tastatur-Haken: kurz, und nie auf die Sperre des Decks warten.
+pub fn listen_where(app: &AppHandle, combo: String, label: &'static str, wanted: impl Fn(Option<deck_win::Hwnd>) -> bool + Send + 'static, press: fn(&AppHandle)) {
     if combo.trim().is_empty() {
         return;
     }
@@ -87,14 +100,7 @@ pub fn listen_in_agents(app: &AppHandle, combo: String, hosts: HostMap, label: &
     std::thread::Builder::new()
         .name("agent-key-hook".into())
         .spawn(move || {
-            note(format!("{label} {combo} aktiv (in Agentenfenstern und im Deck)"));
-            let own = std::process::id();
-            let wanted = move |fg: Option<deck_win::Hwnd>| {
-                fg.is_some_and(|h| {
-                    deck_win::window::pid_of(h) == Some(own)
-                        || (deck_win::window::class_of(h) == WINDOW_CLASS && WtHost::slot_of_title(&hosts, &deck_win::window::title_of(h)).is_some())
-                })
-            };
+            note(format!("{label} {combo} aktiv (nur in passenden Fenstern)"));
             if let Err(e) = deck_win::key_hook::run(parsed, wanted, move || {
                 let _ = tx.send(());
             }) {

@@ -26,7 +26,7 @@ import { EnvIcon } from "../icons";
 import { AccountPill } from "./AccountPill";
 import { FolderPill } from "./FolderPill";
 
-const ENV_NAME = { windows: "Windows", wsl: "WSL" } as const;
+const ENV_NAME = { windows: "Windows", wsl: "WSL", remote: "Server" } as const;
 
 export interface TileHandlers {
   onPointerDown(slot: string, e: PointerEvent<HTMLElement>): void;

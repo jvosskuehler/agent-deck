@@ -363,14 +363,19 @@ impl WtHost {
         let spec = deck_core::wt_spec::login_spec(config_dir, label, english);
         let cwd = deck_core::paths::home_dir().to_string_lossy().into_owned();
         let line = deck_core::wt_spec::login_argv(&s.wt_exe, &s.shell, &script.to_string_lossy(), &spec, id, &cwd);
-        self.login_fronts.retain(|(t, _)| *t != deck_core::wt_spec::login_title(id));
-        self.login_fronts.push((deck_core::wt_spec::login_title(id), (self.clock)() + LOGIN_FRONT_S));
+        self.front_once(deck_core::wt_spec::login_title(id));
         let (launcher, id) = (self.fx.launcher.clone(), id.to_string());
         self.worker.run(move || {
             if !launcher.launch(&line) {
                 note(format!("Konto {id}: Anmeldefenster nicht gestartet"));
             }
         });
+    }
+
+    /// Ein eben gestartetes Terminal-Fenster mit diesem Titel nach vorn holen, sobald es da ist.
+    pub fn front_once(&mut self, title: String) {
+        self.login_fronts.retain(|(t, _)| *t != title);
+        self.login_fronts.push((title, (self.clock)() + LOGIN_FRONT_S));
     }
 
     /// Je Takt: ein eben geöffnetes Anmeldefenster nach vorn holen, sobald es da ist.

@@ -20,6 +20,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # Unter 2.13 zerstört das Kopieren des AppHandle in mehreren Threads den Speicher (tauri#15411).
 tauri = { version = "2.13", features = [] }
+# Bild aus der Zwischenablage für Agenten auf dem Server. Steckt über Tauri schon im Baum.
+png = "0.18.1"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }

@@ -23,6 +23,7 @@ use deck_core::front::BackToggle;
 use deck_core::i18n::Lang;
 use deck_core::api_stop::{ApiStopWatch, STOP_ERROR};
 use deck_core::query_end::QueryWatch;
+use deck_core::restore::Env;
 use deck_core::slot_state::{SlotState, StateFolder};
 use deck_core::status_model::{adopt_hook_mode, deck_mode, mode_cycle};
 use deck_core::view::{DeckView, RefView};
@@ -53,6 +54,8 @@ pub struct Deck {
     pub env: deck_core::wsl::AgentEnv,
     /// Die zweite Umgebung daneben, für einzelne Agenten (`second_env.rs`).
     pub other: Option<deck_core::wsl::AgentEnv>,
+    /// Der Server für Agenten im Remote-Modus (`remote.rs`).
+    pub remote: crate::remote::RemoteDeck,
     /// Claudes settings.json der zweiten Umgebung, wenn das Windows ist. Die einer Distro liest
     /// der Takt nicht: `\\wsl.localhost` kann unter der Sperre Sekunden dauern.
     pub other_settings: Option<std::path::PathBuf>,
@@ -128,6 +131,7 @@ impl Deck {
         Deck {
             env: deck_core::wsl::AgentEnv::from_settings(&store.settings),
             other: None,
+            remote: crate::remote::RemoteDeck::default(),
             other_settings: None,
             wsl_distros: std::sync::OnceLock::new(),
             paths,
@@ -183,6 +187,8 @@ impl Deck {
         let steady = self.steady_now(now);
         self.handle_ended(now, steady);
         self.drive_resumes(steady);
+        self.drive_remote_ends(steady);
+        self.note_server_windows();
         self.drive_restores(now, steady);
         self.hand_holds_to_host();
         // Konten: Anmeldestand, Usage je Konto, bei vollem Standardkonto wechseln.
@@ -280,6 +286,10 @@ impl Deck {
     fn drop_inherited(&mut self, now: f64) {
         let ts = |st: Option<&SlotState>| st.and_then(|s| deck_core::field::number(s.get("ts")));
         for (slot, start) in self.wt.started() {
+            // Der Agent dort ist älter als sein Fenster hier; alte Meldungen räumt das Öffnen weg.
+            if self.wt.env_of(&slot) == Env::Remote {
+                continue;
+            }
             let stale = deck_core::wt::inherited(ts(self.states.get(&slot)), start);
             // Jünger als die letzte Meldung ist nur die neue Shell: mit ihr endet das Mitnehmen.
             if stale && self.acc.carry.remove(&slot) {
@@ -403,6 +413,7 @@ impl Deck {
         };
         let mut view = build_deck_view(&input, &mut self.memory);
         self.mark_failed_restores(&mut view);
+        self.mark_remote(&mut view);
         self.fill_start_modes(&mut view);
         self.shown_slots = view.blocks.iter().flat_map(|b| b.tiles.iter().map(|t| t.slot.clone())).collect();
         self.tile_refs = view.blocks.iter().flat_map(|b| b.tiles.iter()).map(|t| (t.slot.clone(), (t.ticket.clone(), t.pr.clone()))).collect();
@@ -425,7 +436,7 @@ impl Deck {
         let snap = self.restore.tracker.snapshot();
         for t in view.blocks.iter_mut().flat_map(|b| b.tiles.iter_mut()).filter(|t| t.mode.is_empty()) {
             let kept = snap.chat(&t.slot).and_then(|c| c.mode.clone());
-            let start = if self.wt.env_of(&t.slot) == self.wt.default_env() { &default } else { &other };
+            let start = if [self.wt.default_env(), Env::Remote].contains(&self.wt.env_of(&t.slot)) { &default } else { &other };
             t.mode = kept.or_else(|| start.clone()).unwrap_or_default();
         }
     }

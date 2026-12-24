@@ -32,7 +32,10 @@ pub struct DeckWorktree {
     /// WSL-Distro, in der git laufen muss; leer = Windows.
     #[serde(default)]
     pub distro: String,
-    /// Der Pfad, wie git ihn dort versteht (in WSL der Linux-Pfad); leer = `path`.
+    /// Server des Remote-Modus, auf dem git laufen muss; leer = dieser Rechner.
+    #[serde(default)]
+    pub server: String,
+    /// Der Pfad, wie git ihn dort versteht (in WSL und auf dem Server der Linux-Pfad); leer = `path`.
     #[serde(default)]
     pub git_path: String,
     pub released_at: f64,
@@ -45,17 +48,40 @@ pub struct DeckWorktree {
     pub kept_because: String,
 }
 
+/// Wo git für einen worktree läuft, mit seinem Linux-Pfad dort.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Place {
+    #[default]
+    Windows,
+    Wsl { distro: String, dir: String },
+    Server { host: String, dir: String },
+}
+
 impl DeckWorktree {
-    pub fn new(path: &str, wsl: Option<(&str, &str)>, now: f64) -> DeckWorktree {
-        let (distro, git_path) = wsl.unwrap_or(("", ""));
+    pub fn new(path: &str, place: &Place, now: f64) -> DeckWorktree {
+        let (distro, server, git_path) = match place {
+            Place::Windows => ("", "", ""),
+            Place::Wsl { distro, dir } => (distro.as_str(), "", dir.as_str()),
+            Place::Server { host, dir } => ("", host.as_str(), dir.as_str()),
+        };
         DeckWorktree {
             path: path.to_string(),
             distro: distro.to_string(),
+            server: server.to_string(),
             git_path: git_path.to_string(),
             released_at: now,
             next_look: now + FIRST_LOOK_S,
             looks: 0,
             kept_because: String::new(),
+        }
+    }
+
+    pub fn place(&self) -> Place {
+        let dir = self.git_path.clone();
+        match (self.server.as_str(), self.distro.as_str()) {
+            ("", "") => Place::Windows,
+            ("", distro) => Place::Wsl { distro: distro.into(), dir },
+            (host, _) => Place::Server { host: host.into(), dir },
         }
     }
 
@@ -145,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_kept_worktree_is_looked_at_less_and_less_often() {
-        let mut w = DeckWorktree::new("C:/r/api.wt/demo-1", None, 1000.0);
+        let mut w = DeckWorktree::new("C:/r/api.wt/demo-1", &Place::Windows, 1000.0);
         assert_eq!(w.next_look, 1000.0 + FIRST_LOOK_S);
         w.postpone(2000.0, Keep::NotMerged);
         assert_eq!(w.next_look, 2000.0 + RETRY_MIN_S);
@@ -187,7 +213,7 @@ mod tests {
         let w: DeckWorktree = serde_json::from_str(r#"{"path":"C:/r/api.wt/demo-1","released_at":5.0}"#).unwrap();
         assert_eq!((w.distro.as_str(), w.next_look, w.looks), ("", 0.0, 0));
         assert_eq!(w.git_dir(), "C:/r/api.wt/demo-1");
-        let l = DeckWorktree::new("\\\\wsl.localhost\\U\\home\\d\\api.wt\\x", Some(("U", "/home/d/api.wt/x")), 0.0);
+        let l = DeckWorktree::new("\\\\wsl.localhost\\U\\home\\d\\api.wt\\x", &Place::Wsl { distro: "U".into(), dir: "/home/d/api.wt/x".into() }, 0.0);
         assert_eq!(l.git_dir(), "/home/d/api.wt/x");
     }
 }

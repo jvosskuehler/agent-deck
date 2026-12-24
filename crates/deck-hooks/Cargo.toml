@@ -15,6 +15,11 @@ path = "src/bin/deck-report.rs"
 name = "deck-statusline"
 path = "src/bin/deck-statusline.rs"
 
+# Nur für Linux-Server (Remote-Modus); unter Windows eine leere Hülle.
+[[bin]]
+name = "deck-server"
+path = "src/bin/deck-server.rs"
+
 [dependencies]
 deck-core = { version = "0.7.0", path = "../deck-core" }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }

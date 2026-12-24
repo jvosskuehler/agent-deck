@@ -13,7 +13,7 @@ const OTHER_TREE: &str = "2222222222222222222222222222222222222222";
 #[derive(Default)]
 struct FakeGit {
     answers: Mutex<HashMap<String, (i32, String)>>,
-    calls: Mutex<Vec<(String, String, String)>>,
+    calls: Mutex<Vec<(Place, String, String)>>,
 }
 
 impl FakeGit {
@@ -39,9 +39,9 @@ impl FakeGit {
 }
 
 impl GitCli for FakeGit {
-    fn git(&self, distro: &str, dir: &str, args: &[&str]) -> Result<(i32, String), String> {
+    fn git(&self, place: &Place, dir: &str, args: &[&str]) -> Result<(i32, String), String> {
         let cmd = args.join(" ");
-        self.calls.lock().unwrap().push((distro.into(), dir.into(), cmd.clone()));
+        self.calls.lock().unwrap().push((place.clone(), dir.into(), cmd.clone()));
         Ok(self.answers.lock().unwrap().get(&cmd).cloned().unwrap_or((0, String::new())))
     }
 }
@@ -53,7 +53,7 @@ fn setup(git: FakeGit) -> (tempfile::TempDir, String, Arc<FakeGit>, WorktreeClea
     let git = Arc::new(git);
     let svc = WorktreeCleanup::new(git.clone(), tmp.path());
     let path = wt.to_string_lossy().into_owned();
-    svc.remember(&path, None, 1000.0);
+    svc.remember(&path, &Place::Windows, 1000.0);
     (tmp, path, git, svc)
 }
 
@@ -145,7 +145,7 @@ fn a_vanished_folder_is_forgotten_and_the_list_survives_a_restart() {
 #[test]
 fn the_same_worktree_is_remembered_once() {
     let (_tmp, path, _git, svc) = setup(FakeGit::merged());
-    svc.remember(&path.to_uppercase(), None, 2000.0);
+    svc.remember(&path.to_uppercase(), &Place::Windows, 2000.0);
     assert_eq!(svc.tracked().len(), 1);
 }
 
@@ -156,10 +156,28 @@ fn a_wsl_worktree_is_asked_about_in_its_distro_with_its_linux_path() {
     git.set("rev-parse --path-format=absolute --git-common-dir", 0, "/home/d/api/.git\n");
     let svc = WorktreeCleanup::new(git.clone(), tmp.path());
     // Den UNC-Pfad gibt es hier nicht; in WSL heißt das nichts.
-    svc.remember("\\\\wsl.localhost\\U\\home\\d\\api.wt\\demo-1", Some(("U", "/home/d/api.wt/demo-1")), 1000.0);
+    svc.remember("\\\\wsl.localhost\\U\\home\\d\\api.wt\\demo-1", &Place::Wsl { distro: "U".into(), dir: "/home/d/api.wt/demo-1".into() }, 1000.0);
     assert_eq!(svc.sweep(DUE).len(), 1);
     let calls = git.calls.lock().unwrap().clone();
-    assert!(calls.iter().all(|(distro, _, _)| distro == "U"));
+    assert!(calls.iter().all(|(p, _, _)| matches!(p, Place::Wsl { distro, .. } if distro == "U")));
     assert_eq!(calls[0].1, "/home/d/api.wt/demo-1");
     assert_eq!(git.removed(), vec![("/home/d/api".to_string(), "worktree remove /home/d/api.wt/demo-1".to_string())]);
+}
+
+#[test]
+fn a_worktree_on_the_server_is_asked_about_there_and_stays_while_somebody_works_in_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let git = Arc::new(FakeGit::merged());
+    git.set("rev-parse --path-format=absolute --git-common-dir", 0, "/home/d/api/.git\n");
+    let remove = "worktree remove /home/d/api.wt/demo-1";
+    git.set(remove, deck_core::remote::launch::EXIT_BUSY, "");
+    let svc = WorktreeCleanup::new(git.clone(), tmp.path());
+    let place = Place::Server { host: "dev@box".into(), dir: "/home/d/api.wt/demo-1".into() };
+    svc.remember("C:\\deck\\remote\\dev@box\\home\\d\\api.wt\\demo-1", &place, 1000.0);
+    assert!(matches!(&svc.sweep(DUE)[..], [Swept::Kept { why: Keep::InUse, .. }]));
+    assert!(git.calls.lock().unwrap().iter().all(|(p, _, _)| *p == place));
+
+    git.set(remove, 0, "");
+    let again = WorktreeCleanup::new(git.clone(), tmp.path());
+    assert!(matches!(&again.sweep(DUE + 4000.0)[..], [Swept::Removed { .. }]), "auch nach einem Neustart des Decks");
 }

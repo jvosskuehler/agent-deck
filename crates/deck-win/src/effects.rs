@@ -118,6 +118,10 @@ pub trait Desktop: Send + Sync {
     fn curtain(&self, _areas: &[Rect]) -> Option<Box<dyn Curtain>> {
         None
     }
+    /// Umbenannten Agentenfenstern ihren Slot zurückgeben ([`crate::window_name`]).
+    fn keep_names(&self, _profile: &str, _is_slot: fn(&str) -> bool) -> Vec<String> {
+        Vec::new()
+    }
     /// Fenster dieser Klasse mit genau diesem Titel, auch ein verstecktes
     /// ([`crate::hidden::find_window`]). Ohne eigene Fassung keins.
     fn find_window(&self, _class: &str, _title: &str) -> Option<Hwnd> {
@@ -233,6 +237,9 @@ impl Desktop for Win32Desktop {
     }
     fn curtain(&self, areas: &[Rect]) -> Option<Box<dyn Curtain>> {
         crate::veil::Veil::cover(areas).map(|v| Box::new(v) as Box<dyn Curtain>)
+    }
+    fn keep_names(&self, profile: &str, is_slot: fn(&str) -> bool) -> Vec<String> {
+        crate::window_name::keep_names(profile, is_slot)
     }
     fn find_window(&self, class: &str, title: &str) -> Option<Hwnd> {
         crate::hidden::find_window(class, title)

@@ -24,6 +24,8 @@ import { AgentEnvFields } from "./AgentEnvFields";
 import { PathRow, SegRow } from "./controls";
 import { DictationKeyRow } from "./DictationKeyRow";
 import { OrpheusRow } from "./OrpheusRow";
+import { RemoteModeRow, RemoteSetupRows } from "./RemoteRows";
+import { useRemote } from "./useRemote";
 import "../../styles/settings.css";
 
 /** So lange steht „Gespeichert“ nach einer Änderung (ms). */
@@ -61,6 +63,7 @@ export function SettingsView() {
   const [error, setError] = useState<string | null>(null);
   const [setupWanted, setSetupWanted] = useState(readSetupOpen);
   const savedTimer = useRef<number | null>(null);
+  const remote = useRemote(setError);
   const root = useRef<HTMLDivElement | null>(null);
   useDialogFit(root, settings !== null, WIDTH);
 
@@ -189,6 +192,7 @@ export function SettingsView() {
         <SegRow label={t(lang, "model")} options={modelOptions(lang)} value={matchOption(modelOptions(lang), settings.model)} onChange={(v) => save("model", v)} />
         <SegRow label={t(lang, "mode")} options={modeOptions(lang)} value={matchOption(modeOptions(lang), settings.mode)} onChange={(v) => save("mode", v)} />
         <SegRow label={t(lang, "effort")} options={effortOptions()} value={matchOption(effortOptions(), settings.effort)} onChange={(v) => save("effort", v)} />
+        <RemoteModeRow lang={lang} remote={remote} onSaved={confirmSaved} />
       </section>
       {divider}
 
@@ -231,6 +235,7 @@ export function SettingsView() {
               onPick={pickRepos}
             />
             <AgentEnvFields lang={lang} settings={settings} save={save} />
+            <RemoteSetupRows lang={lang} remote={remote} onSaved={confirmSaved} onError={setError} />
             <SegRow label={t(lang, "language")} options={languageOptions()} value={matchOption(languageOptions(), settings.language)} onChange={(v) => save("language", v)} />
             <OrpheusRow lang={lang} connected={settings.orpheusConnected} onChanged={refresh} onError={setError} />
             {settings.orpheusConnected && <DictationKeyRow lang={lang} name={settings.orpheusKey} onError={setError} />}

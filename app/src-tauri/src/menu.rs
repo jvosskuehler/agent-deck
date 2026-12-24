@@ -146,6 +146,8 @@ pub fn handle(app: &AppHandle, id: &str) {
         MenuAction::Forget(win) => d.forget_window(&win),
         MenuAction::NewIn(env, folder) => d.start_in(env, &folder, now),
         MenuAction::Resume(env, sid, cwd) => d.resume_session(env, &sid, &cwd, now),
+        MenuAction::StartAt(deck_core::restore::Env::Remote, win) => d.create_remote(&win, now),
+        MenuAction::StartAt(_, win) => d.create_local(&win, now),
         MenuAction::Pin(folder) => d.pin_folder(&folder),
         MenuAction::Unpin(folder) => d.unpin_folder(&folder),
         MenuAction::AssignTicket(_) | MenuAction::OtherFolder(_) => {}

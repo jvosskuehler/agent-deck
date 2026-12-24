@@ -26,25 +26,26 @@ pub fn readable(other: &AgentEnv) -> bool {
 /// Startet eine neue Session in `env` in diesem Ordner? Ist Windows eingestellt, dort in
 /// jedem, wie beim ＋: der Ordner der Reihe darf auch in einer Distro liegen.
 pub fn starts_in(default: &AgentEnv, env: &AgentEnv, folder: &str) -> bool {
-    env.opens(folder) || (default.wsl().is_none() && env.wsl().is_none())
+    env.opens(folder) || (*default == AgentEnv::Windows && *env == AgentEnv::Windows)
 }
 
 /// Claudes Ordner `projects` einer Umgebung.
 pub fn projects_of(env: &AgentEnv) -> Option<PathBuf> {
-    match env.wsl() {
-        Some(w) => Some(PathBuf::from(w.claude_dir()?).join("projects")),
-        None => Some(deck_core::claude::summary_cache::projects_dir()),
+    match env {
+        AgentEnv::Wsl(w) => Some(PathBuf::from(w.claude_dir()?).join("projects")),
+        AgentEnv::Remote(r) => Some(PathBuf::from(r.projects_dir())),
+        AgentEnv::Windows => Some(deck_core::claude::summary_cache::projects_dir()),
     }
 }
 
 impl Deck {
     /// Die Umgebungen, in denen neue Agenten starten können, die eingestellte zuerst.
     pub fn envs(&self) -> Vec<Env> {
-        std::iter::once(self.env.kind()).chain(self.other.as_ref().map(AgentEnv::kind)).collect()
+        std::iter::once(self.env.kind()).chain(self.other.iter().chain(&self.remote.env).map(AgentEnv::kind)).collect()
     }
 
     pub fn env_by(&self, kind: Env) -> Option<&AgentEnv> {
-        std::iter::once(&self.env).chain(&self.other).find(|e| e.kind() == kind)
+        std::iter::once(&self.env).chain(&self.other).chain(&self.remote.env).find(|e| e.kind() == kind)
     }
 
     /// Die Umgebung, in der der Agent im Slot läuft: für Pfade von ihm und an ihn. Gibt es
@@ -69,29 +70,30 @@ impl Deck {
         self.env_by(env).is_some_and(|e| starts_in(&self.env, e, folder))
     }
 
-    /// Jeden laufenden WSL-Agenten auf das Hauptkonto festlegen. Beim Start geschieht das nur,
+    /// Jeden laufenden Agenten in WSL oder auf dem Server auf das Hauptkonto festlegen. Beim Start geschieht das nur,
     /// wenn Windows eingestellt war; ein älterer Agent hat noch keinen Eintrag.
     pub(crate) fn pin_wsl_agents(&mut self) {
         for slot in self.wt.alive_slots().into_keys() {
-            if self.wt.env_of(&slot) == Env::Wsl && !self.wt.is_closing(&slot) {
+            if self.wt.env_of(&slot) != Env::Windows && !self.wt.is_closing(&slot) {
                 self.store.set_slot_account(&slot, self.wsl_account());
             }
         }
     }
 
-    /// Weitere Konten gibt es nur unter Windows. Ein Agent in WSL ist auf das Hauptkonto
+    /// Weitere Konten gibt es nur unter Windows. Ein Agent in WSL oder auf dem Server ist auf das Hauptkonto
     /// festgelegt, sonst zöge er auf ein anderes Standardkonto um.
     pub(crate) fn wsl_account(&self) -> Option<SlotAccount> {
         with_pin(None, Some(MAIN)).filter(|_| self.accounts_enabled())
     }
 
-    /// Sessions, die in der zweiten Umgebung laufen: ihre Transcripts liegen dort.
-    pub(crate) fn other_sessions(&self) -> std::collections::HashSet<String> {
+    /// Sessions, die nicht in der eingestellten Umgebung laufen: ihre Transcripts liegen woanders.
+    pub(crate) fn other_sessions(&self) -> std::collections::HashMap<String, Env> {
         let default = self.wt.default_env();
         self.shown_slots
             .iter()
-            .filter(|s| self.wt.env_of(s) != default)
-            .filter_map(|s| self.states.get(s)?.get("session_id")?.as_str().map(String::from))
+            .map(|s| (s, self.wt.env_of(s)))
+            .filter(|(_, e)| *e != default)
+            .filter_map(|(s, e)| Some((self.states.get(s)?.get("session_id")?.as_str()?.to_string(), e)))
             .collect()
     }
 }
