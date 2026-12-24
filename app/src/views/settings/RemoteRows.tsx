@@ -3,11 +3,12 @@
 // `RemoteSetupRows` richtet ihn unter „Einrichtung“ ein.
 
 import { useEffect, useId, useState } from "react";
+import type { KnownServer } from "../../bindings/KnownServer";
 import type { RemoteAction } from "../../bindings/RemoteAction";
 import type { RemoteCheck } from "../../bindings/RemoteCheck";
 import { commands } from "../../ipc";
 import { t, type Lang } from "../../logic/i18n";
-import { remoteNotice } from "../../logic/remote";
+import { remoteNotice, serverLabel, serverSuggestions } from "../../logic/remote";
 import { Row, SegRow, TextRow } from "./controls";
 import type { RemoteState } from "./useRemote";
 
@@ -84,13 +85,25 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
   const [host, setHost] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
   const [copying, setCopying] = useState(false);
+  const [servers, setServers] = useState<KnownServer[]>([]);
   const known = view?.host ?? "";
   useEffect(() => setHost(known), [known]);
+  useEffect(() => {
+    commands
+      .remoteKnown()
+      .then(setServers)
+      .catch((err: unknown) => console.warn("[deck] remote_known fehlgeschlagen:", err));
+  }, []);
   if (!view) return null;
 
-  const check = () => {
-    if (host.trim() && !busy) void run(commands.remoteCheck(host.trim()));
+  const check = (name = host.trim()) => {
+    if (name && !busy) void run(commands.remoteCheck(name));
   };
+  const pick = (name: string) => {
+    setHost(name);
+    check(name);
+  };
+  const suggestions = busy ? [] : serverSuggestions(servers, host);
   const copyRules = () => {
     setCopying(true);
     commands
@@ -116,7 +129,7 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
             onChange={(e) => setHost(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && check()}
           />
-          <button type="button" className="tool-btn" disabled={busy || !host.trim()} onClick={check}>
+          <button type="button" className="tool-btn" disabled={busy || !host.trim()} onClick={() => check()}>
             {t(lang, busy ? "remoteChecking" : "remoteCheck")}
           </button>
           {view.configured && (
@@ -126,6 +139,18 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
           )}
         </div>
       </Row>
+      {suggestions.length > 0 && (
+        <ul className="remote-known" aria-label={t(lang, "remoteKnown")}>
+          {suggestions.map((s) => (
+            <li key={s.host}>
+              <button type="button" className="remote-known-item" onClick={() => pick(s.host)}>
+                <span className="remote-known-name">{serverLabel(s)}</span>
+                {s.address && <span className="remote-known-address">{s.address}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {view.checks.length > 0 && (
         <ul className="remote-checks">
           {view.checks.map((c) => (

@@ -75,6 +75,7 @@ export const commands = {
   orpheusPickKey: () => getBackend().invoke("orpheus_pick_key", {}),
   orpheusCancelPick: () => fire(getBackend().invoke("orpheus_cancel_pick", {}), "orpheus_cancel_pick"),
   getRemote: () => getBackend().invoke("get_remote", {}),
+  remoteKnown: () => getBackend().invoke("remote_known", {}),
   remoteCheck: (host: string) => getBackend().invoke("remote_check", { host }),
   remoteStep: (host: string, action: RemoteAction) => getBackend().invoke("remote_step", { host, action }),
   remoteSetMode: (on: boolean) => getBackend().invoke("remote_set_mode", { on }),

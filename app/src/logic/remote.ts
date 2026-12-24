@@ -1,5 +1,6 @@
 // Remote-Modus: was das Einstellungsfenster zum Stand des Servers sagt.
 
+import type { KnownServer } from "../bindings/KnownServer";
 import type { RemoteView } from "../bindings/RemoteView";
 import { t, type Lang } from "./i18n";
 
@@ -23,4 +24,20 @@ export function remoteNotice(view: RemoteView, lang: Lang, now: number): RemoteN
     return { text: t(lang, "remoteLoginSoon", { date }), login: true };
   }
   return null;
+}
+
+export const MAX_SUGGESTIONS = 5;
+
+/** Vorschläge zum Text im Feld „Server“; ohne Text nur, was direkt zu erreichen ist. */
+export function serverSuggestions(servers: KnownServer[], text: string): KnownServer[] {
+  const wanted = text.trim().toLowerCase();
+  if (servers.some((s) => s.names.some((n) => n.toLowerCase() === wanted))) return [];
+  const fits = (s: KnownServer) => (wanted ? [...s.names, s.address].some((n) => n.toLowerCase().includes(wanted)) : !s.behind);
+  return servers.filter(fits).slice(0, MAX_SUGGESTIONS);
+}
+
+/** Die Namen eines Vorschlags; eine reine IP nur, wenn er sonst keinen hat. */
+export function serverLabel(server: KnownServer): string {
+  const names = server.names.filter((n) => !/^[\d.]+$/.test(n));
+  return (names.length ? names : server.names).join(", ");
 }

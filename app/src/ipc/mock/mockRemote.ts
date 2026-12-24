@@ -6,7 +6,7 @@ import type { RemoteView } from "../../bindings/RemoteView";
 import type { Lang } from "../../logic/i18n";
 import type { Commands } from "../contract";
 
-type RemoteCommands = "get_remote" | "remote_check" | "remote_step" | "remote_set_mode" | "remote_set_repos" | "remote_copy_rules" | "remote_remove";
+type RemoteCommands = "get_remote" | "remote_known" | "remote_check" | "remote_step" | "remote_set_mode" | "remote_set_repos" | "remote_copy_rules" | "remote_remove";
 type Handlers = { [K in RemoteCommands]: (args: Commands[K]["args"]) => Commands[K]["ret"] };
 
 const ok = (text: string): RemoteCheck => ({ ok: true, required: true, text, command: null, action: null });
@@ -33,6 +33,12 @@ export function createMockRemote(scene: string | null, lang: Lang): Handlers {
             : none;
   return {
     get_remote: () => view,
+    remote_known: () => [
+      { host: "buildserver", names: ["buildserver", "10.0.0.5"], address: "build.example.net", behind: false },
+      { host: "dev@werkbank", names: ["dev@werkbank"], address: "", behind: false },
+      { host: "test-vm-1", names: ["test-vm-1"], address: "10.0.8.21", behind: true },
+      { host: "test-vm-2", names: ["test-vm-2"], address: "10.0.8.22", behind: true },
+    ],
     remote_check: ({ host }) => (view = { ...set, mode: view.mode, host, checks: good }),
     remote_step: ({ host }) => (view = { ...set, mode: view.mode, host, checks: good }),
     remote_set_mode: ({ on }) => (view = { ...view, mode: on }),

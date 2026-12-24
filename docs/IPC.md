@@ -96,6 +96,7 @@ nicht auf das erste Ereignis warten muss.
 | `orpheus_pick_key` | – | `string` \| `null` | Diktiertaste wählen: wartet höchstens 10 s auf den nächsten Tastendruck und speichert ihn; `null` = abgebrochen (Esc, nichts gedrückt) |
 | `orpheus_cancel_pick` | – | – | die Wahl abbrechen |
 | `get_remote` | – | `RemoteView` | Server für den Remote-Modus: Einrichtung, Verbindung, Anmeldung; das Einstellungsfenster fragt alle 3 s |
+| `remote_known` | – | `KnownServer[]` | Vorschläge für den Server aus `~/.ssh/config`, direkt erreichbare zuerst; ohne Datei leer |
 | `remote_check` | `host` | `RemoteView` | Server prüfen; ist alles da, gilt er als eingerichtet. Scheitert, wenn auf dem bisherigen noch Agenten laufen |
 | `remote_step` | `host`, `action`: `RemoteAction` | `RemoteView` | ein Schritt der Einrichtung im eigenen Terminal-Fenster; antwortet, wenn er vorbei ist und neu geprüft wurde (höchstens 15 Minuten) |
 | `remote_set_mode` | `on` | `RemoteView` | neue Agenten auf dem Server oder dem Laptop starten |

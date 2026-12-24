@@ -116,6 +116,7 @@ const TEXTS = {
   remoteOff: ["Aus", "Off"],
   remoteServer: ["Server", "Server"],
   remoteHostHint: ["name@server", "name@server"],
+  remoteKnown: ["Bekannte Server", "Known servers"],
   remoteCheck: ["Prüfen", "Check"],
   remoteChecking: ["Prüft …", "Checking …"],
   remoteAccess: ["Zugang einrichten", "Set up access"],

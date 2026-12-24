@@ -7,6 +7,7 @@ import type { AccountListLayout } from "../bindings/AccountListLayout";
 import type { CostView } from "../bindings/CostView";
 import type { DeckView } from "../bindings/DeckView";
 import type { DockView } from "../bindings/DockView";
+import type { KnownServer } from "../bindings/KnownServer";
 import type { RemoteAction } from "../bindings/RemoteAction";
 import type { RemoteView } from "../bindings/RemoteView";
 import type { SettingsView } from "../bindings/SettingsView";
@@ -158,6 +159,8 @@ export interface Commands {
   orpheus_cancel_pick: { args: Record<string, never>; ret: void };
   /** Server für den Remote-Modus: Stand der Einrichtung und der Verbindung. */
   get_remote: { args: Record<string, never>; ret: RemoteView };
+  /** Server aus der ssh-Konfiguration des Laptops, als Vorschläge. */
+  remote_known: { args: Record<string, never>; ret: KnownServer[] };
   /** Server prüfen; ist alles da, gilt er als eingerichtet. */
   remote_check: { args: { host: string }; ret: RemoteView };
   /** Ein Schritt der Einrichtung im eigenen Fenster; antwortet, wenn es zu ist und neu geprüft wurde. */

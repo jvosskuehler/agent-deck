@@ -351,6 +351,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         account_list::account_list_ready,
         account_list::account_list_close,
         remote_commands::get_remote,
+        remote_commands::remote_known,
         remote_commands::remote_check,
         remote_commands::remote_step,
         remote_commands::remote_set_mode,

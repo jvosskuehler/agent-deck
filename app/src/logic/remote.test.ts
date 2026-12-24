@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { KnownServer } from "../bindings/KnownServer";
 import type { RemoteView } from "../bindings/RemoteView";
-import { LOGIN_WARN_S, remoteNotice } from "./remote";
+import { LOGIN_WARN_S, MAX_SUGGESTIONS, remoteNotice, serverLabel, serverSuggestions } from "./remote";
 
 const NOW = 1_800_000_000;
 const view = (over: Partial<RemoteView>): RemoteView => ({
@@ -31,5 +32,34 @@ describe("remoteNotice", () => {
   it("stellt eine fehlende Verbindung vor die Anmeldung, die dann niemand kennt", () => {
     expect(remoteNotice(view({ link: "unreachable", loginOk: false }), "de", NOW)?.login).toBe(false);
     expect(remoteNotice(view({ loginOk: false }), "de", NOW)?.login).toBe(true);
+  });
+});
+
+describe("serverSuggestions", () => {
+  const server = (host: string, over: Partial<KnownServer> = {}): KnownServer => ({ host, names: [host], address: "", behind: false, ...over });
+  const box = server("box", { names: ["box", "big"], address: "box.example.net" });
+  const vms = Array.from({ length: 9 }, (_, i) => server(`vm${i}`, { behind: true }));
+  const hosts = (text: string) => serverSuggestions([box, ...vms], text).map((s) => s.host);
+
+  it("zeigt Server hinter anderen Servern erst beim Tippen und nie mehr als eine Handvoll", () => {
+    expect(hosts("")).toEqual(["box"]);
+    expect(hosts("vm")).toHaveLength(MAX_SUGGESTIONS);
+    expect(hosts("VM7")).toEqual([]);
+    expect(hosts("m7")).toEqual(["vm7"]);
+  });
+
+  it("findet einen Server unter jedem Namen und unter seiner Adresse", () => {
+    expect(hosts("bi")).toEqual(["box"]);
+    expect(hosts("example")).toEqual(["box"]);
+  });
+
+  it("nennt eine IP nur, wenn es keinen anderen Namen gibt", () => {
+    expect(serverLabel(server("box", { names: ["box", "big", "10.8.0.1"] }))).toBe("box, big");
+    expect(serverLabel(server("10.8.0.1"))).toBe("10.8.0.1");
+  });
+
+  it("schweigt, sobald ein bekannter Name im Feld steht", () => {
+    expect(hosts("big")).toEqual([]);
+    expect(hosts("dev@neu")).toEqual([]);
   });
 });

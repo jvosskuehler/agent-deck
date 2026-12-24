@@ -390,8 +390,48 @@ body:has(.settings) {
 }
 
 .remote-notice,
-.remote-checks {
+.remote-checks,
+.remote-known {
   margin: 0 0 0 100px;
+}
+
+/* Vorschläge: ein Klick trägt den Server ein und prüft ihn. */
+.remote-known {
+  padding: 0;
+  list-style: none;
+}
+
+.remote-known-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  text-align: left;
+  transition: background-color var(--motion-quick) ease;
+}
+
+.remote-known-item:hover {
+  background: var(--hover);
+}
+
+.remote-known-name {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.remote-known-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
 }
 
 .remote-notice {

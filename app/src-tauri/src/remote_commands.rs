@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use deck_core::remote::host::Host;
 use deck_core::remote::is_plain_path;
 use deck_core::remote::probe::RemoteAction;
+use deck_core::remote::ssh_config::KnownServer;
 use deck_core::remote::view::RemoteView;
 use deck_core::wsl::AgentEnv;
 use deck_services::remote::setup::{copy_rules, folder_exists, probe};
@@ -44,6 +45,12 @@ fn check(app: &AppHandle, host: &Host) -> RemoteView {
 #[tauri::command]
 pub async fn get_remote(app: AppHandle) -> Res<RemoteView> {
     Ok(view(&app))
+}
+
+/// Vorschläge für das Feld „Server“.
+#[tauri::command]
+pub async fn remote_known() -> Res<Vec<KnownServer>> {
+    blocking(|| Ok(deck_services::remote::known::known_servers(&deck_core::paths::home_dir().join(".ssh")))).await
 }
 
 #[tauri::command]

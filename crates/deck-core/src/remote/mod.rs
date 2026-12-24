@@ -9,6 +9,7 @@
 //! * [`slots`]: welche Sitzung auf dem Server zu welchem Slot gehört.
 //! * [`proto`]: was Server und Deck über die ständige Verbindung austauschen.
 //! * [`probe`]: Prüfung des Servers im Einstellungsfenster.
+//! * [`ssh_config`]: Server, die der Laptop schon kennt, als Vorschläge.
 //!
 //! **Spiegel.** Hooks und Transcripts liegen auf dem Server. Der Server schickt, was sich
 //! ändert, und das Deck legt es unter `<App-Ordner>\remote\<Server>\…` ab, Pfad für Pfad
@@ -19,6 +20,7 @@ pub mod launch;
 pub mod probe;
 pub mod proto;
 pub mod slots;
+pub mod ssh_config;
 pub mod view;
 
 use serde_json::{Map, Value, json};
