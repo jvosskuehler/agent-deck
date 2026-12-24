@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KnownServer } from "../bindings/KnownServer";
 import type { RemoteView } from "../bindings/RemoteView";
-import { LOGIN_WARN_S, MAX_SUGGESTIONS, remoteNotice, serverLabel, serverSuggestions } from "./remote";
+import { LOGIN_WARN_S, MAX_SUGGESTIONS, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "./remote";
 
 const NOW = 1_800_000_000;
 const view = (over: Partial<RemoteView>): RemoteView => ({
@@ -32,6 +32,23 @@ describe("remoteNotice", () => {
   it("stellt eine fehlende Verbindung vor die Anmeldung, die dann niemand kennt", () => {
     expect(remoteNotice(view({ link: "unreachable", loginOk: false }), "de", NOW)?.login).toBe(false);
     expect(remoteNotice(view({ loginOk: false }), "de", NOW)?.login).toBe(true);
+  });
+});
+
+describe("serverNeedsSetup", () => {
+  const check = (ok: boolean, required: boolean) => ({ ok, required, text: "", command: null, action: null });
+
+  it("lässt einen eingerichteten Server in Ruhe, auch wenn er gerade nicht erreichbar ist", () => {
+    expect(serverNeedsSetup(view({ checks: [check(true, true), check(false, false)] }))).toBe(false);
+    expect(serverNeedsSetup(view({ link: "off" }))).toBe(false);
+    expect(serverNeedsSetup(view({ link: "unreachable" }))).toBe(false);
+    expect(serverReady(view({ link: "unreachable" }))).toBe(false);
+  });
+
+  it("meldet sich, wenn ohne Zutun kein Agent mehr dort startet", () => {
+    expect(serverNeedsSetup(view({ configured: false }))).toBe(true);
+    expect(serverNeedsSetup(view({ link: "denied" }))).toBe(true);
+    expect(serverNeedsSetup(view({ checks: [check(false, true)] }))).toBe(true);
   });
 });
 

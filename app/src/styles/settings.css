@@ -395,6 +395,19 @@ body:has(.settings) {
   margin: 0 0 0 100px;
 }
 
+.remote-set {
+  direction: ltr;
+}
+
+.remote-set-mark {
+  color: var(--ok-ink);
+}
+
+.remote-done {
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* Vorschläge: ein Klick trägt den Server ein und prüft ihn. */
 .remote-known {
   padding: 0;

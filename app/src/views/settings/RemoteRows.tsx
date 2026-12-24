@@ -1,6 +1,6 @@
 // Remote-Modus: neue Agenten starten auf einem Server statt auf dem Laptop.
 // `RemoteModeRow` steht bei „Neue Agenten“ und erst, wenn ein Server eingerichtet ist;
-// `RemoteSetupRows` richtet ihn unter „Einrichtung“ ein.
+// `RemoteSetupRows` richtet ihn unter „Einrichtung“ ein und ist danach nur noch eine Zeile.
 
 import { useEffect, useId, useState } from "react";
 import type { KnownServer } from "../../bindings/KnownServer";
@@ -8,7 +8,7 @@ import type { RemoteAction } from "../../bindings/RemoteAction";
 import type { RemoteCheck } from "../../bindings/RemoteCheck";
 import { commands } from "../../ipc";
 import { t, type Lang } from "../../logic/i18n";
-import { remoteNotice, serverLabel, serverSuggestions } from "../../logic/remote";
+import { remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "../../logic/remote";
 import { Row, SegRow, TextRow } from "./controls";
 import type { RemoteState } from "./useRemote";
 
@@ -86,7 +86,13 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
   const [copied, setCopied] = useState<number | null>(null);
   const [copying, setCopying] = useState(false);
   const [servers, setServers] = useState<KnownServer[]>([]);
+  const [open, setOpen] = useState(false);
   const known = view?.host ?? "";
+  const needsSetup = view !== null && serverNeedsSetup(view);
+  // Bleibt nach dem Einrichten offen: „Regeln kopieren“ kommt erst danach.
+  useEffect(() => {
+    if (needsSetup) setOpen(true);
+  }, [needsSetup]);
   useEffect(() => setHost(known), [known]);
   useEffect(() => {
     commands
@@ -95,6 +101,21 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
       .catch((err: unknown) => console.warn("[deck] remote_known fehlgeschlagen:", err));
   }, []);
   if (!view) return null;
+  if (!open && !needsSetup) {
+    return (
+      <Row label={t(lang, "remoteServer")}>
+        <div className="set-path">
+          <span className="set-path-value remote-set">
+            {view.host}
+            {serverReady(view) && <span className="remote-set-mark"> ✓</span>}
+          </span>
+          <button type="button" className="tool-btn" aria-expanded={false} onClick={() => setOpen(true)}>
+            {t(lang, "reposRootChange")}
+          </button>
+        </div>
+      </Row>
+    );
+  }
 
   const check = (name = host.trim()) => {
     if (name && !busy) void run(commands.remoteCheck(name));
@@ -171,6 +192,13 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
               </button>
             </div>
           </Row>
+          {!needsSetup && (
+            <div className="remote-done">
+              <button type="button" className="tool-btn" disabled={busy || copying} onClick={() => setOpen(false)}>
+                {t(lang, "remoteDone")}
+              </button>
+            </div>
+          )}
         </>
       )}
     </>

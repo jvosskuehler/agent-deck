@@ -26,6 +26,17 @@ export function remoteNotice(view: RemoteView, lang: Lang, now: number): RemoteN
   return null;
 }
 
+const LINK_PROBLEMS: RemoteView["link"][] = ["unreachable", "denied", "broken"];
+
+export function serverReady(view: RemoteView): boolean {
+  return view.configured && !LINK_PROBLEMS.includes(view.link);
+}
+
+/** Muss an der Einrichtung etwas getan werden? „Nicht erreichbar“ gehört nicht dazu: das legt sich von selbst. */
+export function serverNeedsSetup(view: RemoteView): boolean {
+  return !view.configured || view.link === "denied" || view.link === "broken" || view.checks.some((c) => c.required && !c.ok);
+}
+
 export const MAX_SUGGESTIONS = 5;
 
 /** Vorschläge zum Text im Feld „Server“; ohne Text nur, was direkt zu erreichen ist. */
