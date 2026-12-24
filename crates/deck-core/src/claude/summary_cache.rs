@@ -9,16 +9,20 @@
 //! überbügelt. Den `claude`-Prozess startet die App: `plan_summary` sagt ihr, ob und mit
 //! welchem Prompt, `finish_summary` nimmt die Antwort entgegen.
 
+use std::collections::HashMap;
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
-use crate::claude::refs::{Refs, find_refs};
+use crate::claude::ref_scan::RefScan;
+use crate::claude::refs::Refs;
 use crate::claude::briefing::{self, BRIEF_VERSION, Briefing};
-use crate::claude::summarize::{enc_cwd, extract_turns_from_values, transcript_lines};
+use crate::claude::summarize::{enc_cwd, turn_of};
 use crate::claude::title::{self, TitleRules, TitleState};
-use crate::claude::worktree_use::active_worktree;
 use crate::paths::{load_json, save_json};
 use crate::field::number;
 
@@ -42,7 +46,8 @@ fn size_of(p: &Path) -> u64 {
 
 /// Transcript einer Session: erst der Direktweg über das kodierte cwd, sonst über die
 /// (eindeutige) Session-ID in allen Projektordnern; das deckt auch ein worktree-cwd ab.
-/// Mehrere Treffer: der zuletzt geänderte.
+/// Mehrere Treffer: der zuletzt geänderte. Das Ergebnis der Suche gilt eine Weile
+/// ([`FOUND_FOR`]): ein Chat, der den Ordner gewechselt hat, verfehlt den Direktweg immer.
 pub fn transcript_path(projects: &Path, session_id: &str, cwd: Option<&str>) -> Option<PathBuf> {
     if session_id.is_empty() {
         return None;
@@ -54,20 +59,45 @@ pub fn transcript_path(projects: &Path, session_id: &str, cwd: Option<&str>) -> 
             return Some(direct);
         }
     }
+    let key = (projects.to_path_buf(), session_id.to_string());
+    let known = FOUND.lock().unwrap_or_else(|e| e.into_inner()).get(&key).filter(|(_, at)| at.elapsed() < FOUND_FOR).map(|(p, _)| p.clone());
+    if let Some(path) = known.filter(|p| p.is_file()) {
+        return Some(path);
+    }
+    let found = search(projects, &file)?;
+    let mut memo = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    memo.retain(|_, (_, at)| at.elapsed() < FOUND_FOR);
+    memo.insert(key, (found.clone(), Instant::now()));
+    Some(found)
+}
+
+/// So lange gilt ein gefundenes Transcript, bevor wieder alle Ordner durchsucht werden.
+const FOUND_FOR: Duration = Duration::from_secs(60);
+type Found = HashMap<(PathBuf, String), (PathBuf, Instant)>;
+static FOUND: std::sync::LazyLock<Mutex<Found>> = std::sync::LazyLock::new(Default::default);
+
+fn search(projects: &Path, file: &str) -> Option<PathBuf> {
     fs::read_dir(projects)
         .ok()?
         .flatten()
         // Wie Pythons glob: `*` trifft keine Namen mit führendem Punkt.
         .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-        .map(|e| e.path().join(&file))
+        .map(|e| e.path().join(file))
         .filter(|p| p.is_file())
         .max_by_key(|p| mtime(p))
 }
 
-fn read_lines_lossy(path: &Path) -> Vec<String> {
-    let Ok(bytes) = fs::read(path) else { return Vec::new() };
-    let text = String::from_utf8_lossy(&bytes);
-    transcript_lines(&text).into_iter().map(String::from).collect()
+/// Die Datensätze, aus denen das Lagebild entsteht: Gesprächszüge und Antworten. Ergebnisse
+/// der Werkzeuge fallen gleich beim Lesen weg, sie machen den Großteil der Datei aus und
+/// belegten geparst ein Vielfaches ihrer Größe im Speicher.
+fn read_talk(path: &Path) -> Vec<Value> {
+    let Ok(file) = fs::File::open(path) else { return Vec::new() };
+    BufReader::with_capacity(1 << 16, file)
+        .split(b'\n')
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str::<Value>(String::from_utf8_lossy(&line).trim()).ok())
+        .filter(|rec| rec.get("type").and_then(Value::as_str) == Some("assistant") || turn_of(rec).is_some())
+        .collect()
 }
 
 fn cache_path(dir: &Path, session_id: &str) -> PathBuf {
@@ -141,8 +171,9 @@ pub fn merge_cache(dir: &Path, session_id: &str, fields: Vec<(&str, Value)>) -> 
 /// neuer Scan nichts findet (ein gekürztes Transcript soll sie nicht löschen). Das gilt
 /// nur für Werte derselben Rechnung: steht im Cache eine andere [`REFS_VERSION`] oder ein
 /// anderes Jira-Projekt, zählt er nicht (sonst hielte sich ein früher falsch geratenes
-/// Ticket für immer).
-pub fn ensure_refs(projects: &Path, dir: &Path, session_id: &str, cwd: Option<&str>, project: Option<&str>) -> Refs {
+/// Ticket für immer). `scan` ist der Stand dieser Session vom letzten Mal: gelesen wird
+/// nur, was dazukam.
+pub fn ensure_refs(scan: &mut RefScan, projects: &Path, dir: &Path, session_id: &str, cwd: Option<&str>, project: Option<&str>) -> Refs {
     if session_id.is_empty() {
         return Refs::default();
     }
@@ -155,16 +186,7 @@ pub fn ensure_refs(projects: &Path, dir: &Path, session_id: &str, cwd: Option<&s
     if same && cache.get("refs_size").and_then(Value::as_u64) == Some(size) {
         return old;
     }
-    // Einmal lesen und parsen, für den Chat-Scan und für den worktree aus den
-    // Werkzeugaufrufen.
-    let records: Vec<Value> = read_lines_lossy(&path)
-        .iter()
-        .map(|l| l.trim())
-        .filter(|l| !l.is_empty())
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
-    let found = find_refs(&extract_turns_from_values(&records), project);
-    let wt = active_worktree(&records);
+    let Ok((found, wt)) = scan.advance(&path, project) else { return old };
     let (worktree, worktree_writes) = match wt {
         Some(w) => (w.dir, w.writes > 0),
         None => (old.worktree, old.worktree_writes),
@@ -283,8 +305,7 @@ pub fn plan_summary(
             return SummaryPlan::Cached(cached);
         }
     }
-    let records: Vec<Value> =
-        read_lines_lossy(&path).iter().map(|l| l.trim()).filter(|l| !l.is_empty()).filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let records = read_talk(&path);
     let digest = briefing::build_digest(&records, gates.max_chars);
     if digest.is_empty() {
         return SummaryPlan::Cached(cached);

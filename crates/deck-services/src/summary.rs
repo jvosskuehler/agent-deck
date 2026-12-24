@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use deck_core::claude::ref_scan::RefScan;
 use deck_core::claude::refs::Refs;
 use deck_core::claude::summary_cache::{
     SummaryGates, SummaryPlan, cached_brief, cached_refs, cached_summary, ensure_refs, finish_summary, finish_title, forgive_failed_runs,
@@ -37,6 +38,12 @@ pub const MAX_CONCURRENT: usize = 2;
 /// So lange gilt eine Anfrage als gestellt: der Takt fragt für wartende Agenten laufend
 /// nach, und jede Anfrage kostet einen Thread und einen Blick auf Cache und Transcript.
 const REQUEST_GAP: Duration = Duration::from_secs(3);
+/// So lange nach der letzten Anfrage bleibt der Lesestand einer Session im Speicher.
+const SCAN_KEEP: Duration = Duration::from_secs(600);
+
+/// Lesestand je Session und wann er zuletzt gebraucht wurde.
+type Scans = HashMap<String, (Arc<Mutex<RefScan>>, Instant)>;
+
 /// Protokollzeile (die App hängt ihr Log an).
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
@@ -157,6 +164,7 @@ pub struct SummaryService {
     /// und seit wann (Unix-Sekunden; 0 = seit dem Start).
     account: Mutex<(Option<PathBuf>, f64)>,
     health: Arc<Health>,
+    scans: Mutex<Scans>,
 }
 
 impl SummaryService {
@@ -171,7 +179,16 @@ impl SummaryService {
             project_key,
             account: Mutex::new((None, 0.0)),
             health: Arc::default(),
+            scans: Mutex::default(),
         }
+    }
+
+    fn scan_of(&self, session_id: &str) -> Arc<Mutex<RefScan>> {
+        let mut scans = self.scans.lock().unwrap_or_else(|e| e.into_inner());
+        scans.retain(|_, (_, used)| used.elapsed() < SCAN_KEEP);
+        let entry = scans.entry(session_id.to_string()).or_insert_with(|| (Arc::default(), Instant::now()));
+        entry.1 = Instant::now();
+        entry.0.clone()
     }
 
     /// Wohin die Protokollzeilen gehen (erster Fehlschlag, Erholung).
@@ -266,6 +283,7 @@ impl SummaryService {
             cwd: cwd.map(String::from),
             account: self.account(),
             health: self.health.clone(),
+            scan: self.scan_of(session_id),
         };
         let spawned = std::thread::Builder::new().name("chat-info".into()).spawn(move || job.run(lang, summarize, &on_info));
         if spawned.is_err() {
@@ -299,6 +317,7 @@ struct Job {
     cwd: Option<String>,
     account: (Option<PathBuf>, f64),
     health: Arc<Health>,
+    scan: Arc<Mutex<RefScan>>,
 }
 
 impl Job {
@@ -308,7 +327,9 @@ impl Job {
         // für diese Session nie wieder eine Zusammenfassung.
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if self.cfg.detect_refs {
-                let refs = ensure_refs(&self.cfg.projects, &self.cfg.cache_dir, &sid, self.cwd.as_deref(), self.cfg.project_key.as_deref());
+                let mut scan = self.scan.lock().unwrap_or_else(|e| e.into_inner());
+                let refs = ensure_refs(&mut scan, &self.cfg.projects, &self.cfg.cache_dir, &sid, self.cwd.as_deref(), self.cfg.project_key.as_deref());
+                drop(scan);
                 on_info(&sid, ChatInfo::Refs(refs));
             }
             let run = Run { runner: self.runner.as_ref(), gate: &self.gate, account: self.account.clone(), health: &self.health };

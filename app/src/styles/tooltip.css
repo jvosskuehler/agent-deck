@@ -97,6 +97,11 @@
   animation: breathe 1.4s ease-in-out infinite;
 }
 
+/* Verborgen heißt nur ausgeblendet: der Punkt soll dann nicht weiterlaufen. */
+.tip-window:not([data-phase="in"]) .tip-pulse {
+  animation-play-state: paused;
+}
+
 /* Nur im Browser: Überlagerung statt eigenem Fenster. */
 .dev-tip {
   position: absolute;

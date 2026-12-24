@@ -48,12 +48,11 @@ impl ResumeTitles {
         for e in rd.flatten() {
             let path = e.path();
             let Some(sid) = session_of(&path) else { continue };
-            let Some(cache_time) = fs::metadata(&path).and_then(|m| m.modified()).ok() else { continue };
+            let Some(cache_time) = e.metadata().and_then(|m| m.modified()).ok() else { continue };
             if now.duration_since(cache_time).is_ok_and(|age| age > KEEP) || running.contains(&sid) {
                 continue;
             }
-            let Some(transcript) = self.transcript(&sid) else { continue };
-            let Ok(size) = fs::metadata(&transcript).map(|m| m.len()) else { continue };
+            let Some((transcript, size)) = self.transcript(&sid) else { continue };
             if self.seen.get(&sid) == Some(&(cache_time, size)) {
                 continue;
             }
@@ -88,13 +87,16 @@ impl ResumeTitles {
         Ok(Some(f.metadata()?.len()))
     }
 
-    fn transcript(&mut self, sid: &str) -> Option<PathBuf> {
-        if let Some(p) = self.transcripts.get(sid).filter(|p| p.is_file()) {
-            return Some(p.clone());
+    /// Das Transcript einer Session und seine Größe.
+    fn transcript(&mut self, sid: &str) -> Option<(PathBuf, u64)> {
+        let size = |p: &Path| fs::metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len());
+        if let Some((p, n)) = self.transcripts.get(sid).and_then(|p| Some((p, size(p)?))) {
+            return Some((p.clone(), n));
         }
         let p = transcript_path(&self.projects, sid, None)?;
+        let n = size(&p)?;
         self.transcripts.insert(sid.to_owned(), p.clone());
-        Some(p)
+        Some((p, n))
     }
 
     fn running(&self) -> HashSet<String> {

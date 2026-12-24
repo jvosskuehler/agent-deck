@@ -21,9 +21,13 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use deck_core::costs::{CostLedger, CostView};
+use deck_core::costs::{CostLedger, CostView, TicketRules};
 
 use crate::fsutil::now_unix;
+
+#[path = "costs_cache.rs"]
+mod cache;
+use cache::Cache;
 
 /// Takt des Dienstes.
 pub const SCAN_SECONDS: u64 = 60;
@@ -60,11 +64,19 @@ pub struct CostScanner {
     ledger: CostLedger,
     offsets: HashMap<PathBuf, u64>,
     gate: Gate,
+    rules: TicketRules,
 }
 
 impl CostScanner {
     pub fn new(roots: Vec<PathBuf>) -> CostScanner {
-        CostScanner { roots, ledger: CostLedger::default(), offsets: HashMap::new(), gate: Arc::new(|_| true) }
+        CostScanner { roots, ledger: CostLedger::default(), offsets: HashMap::new(), gate: Arc::new(|_| true), rules: TicketRules::default() }
+    }
+
+    /// Eigene Regeln, welcher Ordner zu welchem Ticket gehört (Erweiterungen).
+    pub fn with_rules(mut self, rules: TicketRules) -> CostScanner {
+        self.rules = rules;
+        self.ledger = CostLedger::with_rules(rules);
+        self
     }
 
     pub fn with_gate(mut self, gate: Gate) -> CostScanner {
@@ -75,7 +87,7 @@ impl CostScanner {
     /// Alles vergessen, der nächste Lauf liest jede Datei von vorn.
     pub fn restart(&mut self, roots: Vec<PathBuf>) {
         self.roots = roots;
-        self.ledger = CostLedger::default();
+        self.ledger = CostLedger::with_rules(self.rules);
         self.offsets.clear();
     }
 
@@ -99,8 +111,8 @@ impl CostScanner {
         if let (0, Some(e)) = (stats.roots_read, last_err) {
             return Err(e);
         }
-        for path in files {
-            match self.read_new(&path, now - KEEP_S, prefix) {
+        for (path, meta) in files {
+            match self.read_new(&path, &meta, now - KEEP_S, prefix) {
                 Ok(0) => {}
                 Ok(n) => {
                     stats.files_read += 1;
@@ -113,8 +125,7 @@ impl CostScanner {
         Ok(stats)
     }
 
-    fn read_new(&mut self, path: &Path, since: f64, prefix: &str) -> io::Result<u64> {
-        let meta = fs::metadata(path)?;
+    fn read_new(&mut self, path: &Path, meta: &fs::Metadata, since: f64, prefix: &str) -> io::Result<u64> {
         let modified = meta.modified()?.duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         if modified < since {
             return Ok(0);
@@ -175,7 +186,9 @@ pub fn file_key(path: &Path) -> (String, Option<String>) {
     (stem, None)
 }
 
-fn collect_jsonl(dir: &Path, out: &mut Vec<PathBuf>, is_root: bool) -> io::Result<()> {
+/// Größe und Änderungszeit kommen aus dem Ordnereintrag: jede Datei einzeln zu fragen hieß
+/// bei Tausenden Transcripts ebenso viele Zugriffe je Minute.
+fn collect_jsonl(dir: &Path, out: &mut Vec<(PathBuf, fs::Metadata)>, is_root: bool) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if is_root => return Err(e),
@@ -186,8 +199,10 @@ fn collect_jsonl(dir: &Path, out: &mut Vec<PathBuf>, is_root: bool) -> io::Resul
         let path = entry.path();
         if kind.is_dir() {
             collect_jsonl(&path, out, false)?;
-        } else if kind.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jsonl")) {
-            out.push(path);
+        } else if kind.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jsonl"))
+            && let Ok(meta) = entry.metadata()
+        {
+            out.push((path, meta));
         }
     }
     Ok(())
@@ -211,6 +226,7 @@ struct Wanted {
 
 struct State {
     scanner: Mutex<CostScanner>,
+    cache: Mutex<Cache>,
     /// Letzte Ansicht und ihre Nummer (zählt bei jeder Änderung hoch).
     view: Mutex<(u64, Option<CostView>)>,
     wanted: Mutex<Wanted>,
@@ -233,10 +249,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl CostService {
-    pub fn new(log: Log, gate: Gate) -> CostService {
+    /// `cache`: Datei für das Gedächtnis zwischen zwei Starts (Tests: keine).
+    pub fn new(log: Log, gate: Gate, cache: Option<PathBuf>) -> CostService {
+        CostService::with_rules(log, gate, cache, TicketRules::default())
+    }
+
+    /// Wie [`CostService::new`], mit eigenen Ticket-Regeln.
+    pub fn with_rules(log: Log, gate: Gate, cache: Option<PathBuf>, rules: TicketRules) -> CostService {
         CostService {
             state: Arc::new(State {
-                scanner: Mutex::new(CostScanner::new(Vec::new()).with_gate(gate)),
+                scanner: Mutex::new(CostScanner::new(Vec::new()).with_gate(gate).with_rules(rules)),
+                cache: Mutex::new(Cache::at(cache)),
                 view: Mutex::new((0, None)),
                 wanted: Mutex::new(Wanted::default()),
                 reset: Mutex::new(false),
@@ -279,6 +302,11 @@ impl CostService {
         lock(&self.thread).take();
     }
 
+    /// Letzte Ansicht; `None` vor dem ersten Lauf.
+    pub fn view(&self) -> Option<CostView> {
+        lock(&self.state.view).1.clone()
+    }
+
     /// Die Ansicht, wenn sie neuer ist als Nummer `seen`: (neue Nummer, Ansicht).
     pub fn view_since(&self, seen: u64) -> Option<(u64, Option<CostView>)> {
         let v = lock(&self.state.view);
@@ -307,7 +335,15 @@ fn scan(st: &State, now: f64) -> bool {
     if std::mem::take(&mut *lock(&st.reset)) {
         scanner.restart(roots);
     }
+    let mut cache = lock(&st.cache);
+    cache.load(&mut scanner, now, &prefix);
     let result = scanner.scan(now, &prefix);
+    if result.as_ref().is_ok_and(|s| s.bytes_read > 0)
+        && let Err(e) = cache.save(&mut scanner, now, &prefix)
+    {
+        (st.log)(&format!("Kosten: Gedächtnis nicht gespeichert ({:?}), der nächste Start liest alles neu", e.kind()));
+    }
+    drop(cache);
     let view = scanner.ledger().view(now, local_offset_s(now));
     let replies = scanner.ledger().len();
     let unpriced: Vec<String> = scanner.ledger().unpriced.iter().map(|(m, n)| format!("{m} ({n})")).collect();

@@ -24,8 +24,11 @@ describe("Props-Vergleich für memo", () => {
     expect(propsEqual({ handlers: { onClick } }, { handlers: { onClick: () => undefined } })).toBe(false);
   });
 
-  it("schaut nur eine Ebene tief", () => {
-    expect(propsEqual({ a: { b: { c: 1 } } }, { a: { b: { c: 1 } } })).toBe(false);
+  it("vergleicht auch Konto, Ticket und Cache in der Karte nach Inhalt", () => {
+    const tile = (label: string) => ({ slot: "A1", account: { label, movingTo: null }, ticket: { text: "DEMO-1", detected: true } });
+    expect(propsEqual({ tile: tile("Privat") }, { tile: tile("Privat") })).toBe(true);
+    expect(propsEqual({ tile: tile("Privat") }, { tile: tile("Arbeit") })).toBe(false);
+    expect(propsEqual({ list: [{ a: 1 }] }, { list: [{ a: 1 }, { a: 2 }] })).toBe(false);
   });
 
   it("sieht fehlende und zusätzliche Props", () => {

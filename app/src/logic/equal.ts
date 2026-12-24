@@ -2,29 +2,21 @@
 //
 // Jeder Poll schickt die ganze Ansicht neu (frische Objekte, auch für Karten, die sich
 // nicht geändert haben), und eine Verschiebung beim Ziehen ist ein neues {x, y}. Darum
-// reicht der flache Vergleich von memo nicht: Objekte in den Props werden eine Ebene
-// tief verglichen. Das genügt, weil TileView, Verschiebung, Rasterplatz und Handler flach
-// sind.
+// reicht der flache Vergleich von memo nicht: Daten in den Props werden nach Inhalt
+// verglichen, auch verschachtelte (Konto, Ticket, PR und Cache einer Karte). Funktionen
+// zählen nach Identität.
 
-/** Gleiche Schlüssel, Werte gleich nach Object.is. */
-function shallowEqual(a: object, b: object): boolean {
-  const ka = Object.keys(a);
-  if (ka.length !== Object.keys(b).length) return false;
-  return ka.every(
-    (k) => Object.prototype.hasOwnProperty.call(b, k) && Object.is((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
-  );
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+/** Gleicher Inhalt: Objekte und Listen in der Tiefe, alles andere nach Object.is. */
+export function sameContent(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!isObject(a) || !isObject(b) || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameContent(a[k], b[k]));
 }
 
-/** Props gleich, wenn jeder Wert gleich ist oder (bei Objekten) eine Ebene tief gleich. */
+/** Props gleich, wenn jeder Wert gleich ist oder denselben Inhalt hat. */
 export function propsEqual<P extends object>(prev: P, next: P): boolean {
-  const keys = Object.keys(prev);
-  if (keys.length !== Object.keys(next).length) return false;
-  return keys.every((k) => {
-    const a = (prev as Record<string, unknown>)[k];
-    const b = (next as Record<string, unknown>)[k];
-    if (Object.is(a, b)) return true;
-    return (
-      typeof a === "object" && a !== null && typeof b === "object" && b !== null && !Array.isArray(a) && !Array.isArray(b) && shallowEqual(a, b)
-    );
-  });
+  return sameContent(prev, next);
 }

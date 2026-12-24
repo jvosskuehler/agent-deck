@@ -30,16 +30,23 @@ Claude Code ruft dann nicht `Stop` auf, sondern `StopFailure`; `deck-report` sch
 Kachel ist dann ungelesen wie nach jeder Antwort und nennt den Grund („Limit erreicht“
 bzw. „API-Fehler“). Agenten, die den Hook noch nicht kennen (vor dem Update gestartet,
 ältere Fassung von Claude Code), blieben auf `thinking`: für sie liest das Deck das Ende
-des Transcripts (`deck_core::api_stop`, höchstens 256 KB) und zeigt `done` mit
+des Transcripts (`deck_core::api_stop`, erst 24 KB, nur ohne klares Ergebnis 256 KB) und zeigt `done` mit
 `stop_error`, wenn der letzte Eintrag des Gesprächs im Hauptverlauf eine Fehlermeldung
 der API ist (`"type":"assistant"`, `"isApiErrorMessage":true`, `error`) und ihr
 `timestamp` nicht vor dem `ts` der letzten Meldung liegt. Auch das nur in der Anzeige; ein
 Blick auf den Agenten schreibt wie sonst `idle` in die Datei.
 
+Zustandsdateien, die seit 7 Tagen niemand geschrieben hat und zu denen keine `.wtpid`
+gehört, überliest das Deck (`deck_core::slot_state`).
+
 Laufzeitdateien der App (Bindungen, Reihenfolge, Einstellungen, Tickets, WT-Hosts,
 `orphans.json`, `ui-alive.json`, `heartbeat.json` …) liegen in
 `%LOCALAPPDATA%\claude-agent-deck\`, nicht neben dem Code. `heartbeat.json` liest nur
 noch der nächste Start (`instance_guard`, Format in `deck_services::heartbeat`).
+`costs-cache.json`: das Gedächtnis des Kostendienstes (gebuchte Antworten der letzten 31
+Tage als Zahlen und Ticket-Ids, je Transcript die gelesene Länge), damit ein Start nicht
+alle Transcripts neu liest. Gilt nur für dieselben Preise und dasselbe Ticket-Kürzel,
+sonst liest er neu; löschen schadet nicht.
 `statusline.before.wsl.json`: wie `statusline.before.json` (unten), für die
 Claude-Einstellungen in der WSL-Distro (`deck-setup install --wsl`); `deck-statusline`
 führt sie in der Distro aus (`wsl.exe -d <Distro> -e sh -c`), wenn der Agent dort läuft.

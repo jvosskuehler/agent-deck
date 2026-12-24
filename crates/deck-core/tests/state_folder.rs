@@ -125,3 +125,21 @@ fn a_file_changed_just_now_is_read_every_time() {
     File::options().write(true).open(&file).unwrap().set_modified(stamp).unwrap();
     assert_eq!(folder.read(dir.path()).states["A1"]["status"], "waiting");
 }
+
+#[test]
+fn a_week_old_report_counts_only_while_its_shell_is_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let week = SystemTime::now() - Duration::from_secs(8 * 86_400);
+    for slot in ["A1", "A2"] {
+        for name in [format!("{slot}.json"), format!("{slot}.live.json")] {
+            save_json(&d.join(&name), &json!({"status": "idle"})).unwrap();
+            File::options().write(true).open(d.join(&name)).unwrap().set_modified(week).unwrap();
+        }
+    }
+    fs::write(d.join("A1.wtpid"), "{}").unwrap();
+    let files = StateFolder::default().read(d);
+    assert_eq!(files.states.keys().collect::<Vec<_>>(), ["A1"], "eine Woche untätig, aber noch offen");
+    assert_eq!(files.live.keys().collect::<Vec<_>>(), ["A1"]);
+    assert!(d.join("A2.json").is_file(), "gelöscht wird nichts");
+}

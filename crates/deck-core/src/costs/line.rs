@@ -76,6 +76,30 @@ struct CacheCreation {
     ephemeral_1h_input_tokens: Option<u64>,
 }
 
+/// Welches Ticket ein Ordner oder Befehl nennt. Eine Erweiterung bringt eigene Regeln mit,
+/// wenn ihre worktrees anders heißen; alles Übrige (Preise, Buchen, Ansicht) bleibt dasselbe.
+#[derive(Debug, Clone, Copy)]
+pub struct TicketRules {
+    /// Mit anderen Regeln gebuchte Kosten gelten nicht weiter (`ledger_saved.rs`).
+    pub name: &'static str,
+    /// Kann diese rohe Zeile einen Treffer enthalten? Billiger Vorfilter; im JSON ist `\` verdoppelt.
+    pub maybe: fn(&str) -> bool,
+    /// Tickets des Arbeitsordners (`cwd`), mit dem Projektkürzel.
+    pub folder: fn(&str, &str) -> BTreeSet<String>,
+    /// Tickets in einem Text aus einem Werkzeugaufruf, mit dem Projektkürzel.
+    pub text: fn(&str, &str) -> BTreeSet<String>,
+}
+
+impl Default for TicketRules {
+    fn default() -> TicketRules {
+        TicketRules { name: "deck", maybe: maybe_worktree, folder: ticket_in_folder, text: tickets_in_text }
+    }
+}
+
+fn ticket_in_folder(cwd: &str, prefix: &str) -> BTreeSet<String> {
+    ticket_or_number_from_folder(cwd, prefix).into_iter().collect()
+}
+
 /// Höchstens so viele Tickets darf ein Werkzeugaufruf berühren, sonst ist er ein Überblick.
 const OVERVIEW_TICKETS: usize = 3;
 
@@ -110,7 +134,7 @@ fn strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
 }
 
 /// Tickets aus den Werkzeugaufrufen einer Antwortzeile (nur Eingaben der Aufrufe).
-fn tool_hits(line: &str, prefix: &str) -> BTreeSet<String> {
+fn tool_hits(line: &str, prefix: &str, rules: &TicketRules) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let Ok(v) = serde_json::from_str::<Value>(line) else { return out };
     let Some(content) = v.pointer("/message/content").and_then(Value::as_array) else { return out };
@@ -119,7 +143,7 @@ fn tool_hits(line: &str, prefix: &str) -> BTreeSet<String> {
         if let Some(input) = block.get("input") {
             strings(input, &mut texts);
         }
-        let call: BTreeSet<String> = texts.iter().flat_map(|t| tickets_in_text(t, prefix)).collect();
+        let call: BTreeSet<String> = texts.iter().flat_map(|t| (rules.text)(t, prefix)).collect();
         if call.len() <= OVERVIEW_TICKETS {
             out.extend(call);
         }
@@ -129,25 +153,22 @@ fn tool_hits(line: &str, prefix: &str) -> BTreeSet<String> {
 
 /// Eine Transcript-Zeile lesen; `None` = nichts Brauchbares (ohne Antwort und ohne Pfad,
 /// kaputtes JSON, ohne Zeit).
-pub fn read_line(line: &str, prefix: &str) -> Option<LineFacts> {
+pub fn read_line(line: &str, prefix: &str, rules: &TicketRules) -> Option<LineFacts> {
     // Vorfilter: die allermeisten Zeilen sind Ergebnisse und Text ohne beides; die werden
     // gar nicht erst zerlegt. Den Branch tragen die Zeilen, die ohnehin zerlegt werden.
-    let maybe_path = maybe_worktree(line);
+    let maybe_path = (rules.maybe)(line);
     if !maybe_path && !line.contains("\"usage\"") {
         return None;
     }
     let l: Line = serde_json::from_str(line).ok()?;
     let at = parse_iso(l.timestamp.as_deref()?)?;
-    let mut hits = BTreeSet::new();
-    if let Some(t) = l.cwd.as_deref().and_then(|cwd| ticket_or_number_from_folder(cwd, prefix)) {
-        hits.insert(t);
-    }
+    let mut hits = l.cwd.as_deref().map(|cwd| (rules.folder)(cwd, prefix)).unwrap_or_default();
     if let Some(t) = l.git_branch.as_deref().and_then(|b| ticket_from_branch(b, prefix)) {
         hits.insert(t);
     }
     let assistant = l.kind.as_deref() == Some("assistant");
     if assistant && maybe_path {
-        hits.extend(tool_hits(line, prefix));
+        hits.extend(tool_hits(line, prefix, rules));
     }
     let mut facts = LineFacts { at, hits: hits.into_iter().collect(), ..LineFacts::default() };
     let Some(m) = l.message.filter(|_| assistant) else { return Some(facts) };

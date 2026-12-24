@@ -44,7 +44,9 @@ impl Deck {
     /// wieder offen ist, wird übersprungen.
     pub fn reopen_closed(&mut self, now: f64) {
         // An den lebenden Shells gemessen: das Abbild führt einen eben Geschlossenen bis zum nächsten Takt.
-        let alive = self.wt.alive_slots();
+        // Wessen Shell noch einen Moment lebt, weil er gerade zugeht, der ist nicht offen.
+        let mut alive = self.wt.alive_slots();
+        alive.retain(|slot, _| !self.wt.is_closing(slot));
         let snap = self.restore.tracker.snapshot();
         let open: HashSet<String> = snap
             .chats

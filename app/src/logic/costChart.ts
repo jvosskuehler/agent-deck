@@ -170,6 +170,8 @@ const ZERO: CostMix = { input: 0, output: 0, write: 0, read: 0 };
 const addMix = (a: CostMix, b: CostMix): CostMix => ({ input: a.input + b.input, output: a.output + b.output, write: a.write + b.write, read: a.read + b.read });
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const MODEL_NAMES: Record<string, string> = {
+  "claude-opus-5-6": "Opus 5.6",
+  "claude-sonnet-5-6": "Sonnet 5.6",
   "claude-opus-5-5": "Opus 5.5",
   "claude-fable-5-2": "Fable 5.2",
   "claude-sonnet-5-5": "Sonnet 5.5",

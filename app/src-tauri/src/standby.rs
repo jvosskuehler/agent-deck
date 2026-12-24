@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use deck_core::dock::Area;
@@ -142,7 +143,7 @@ impl StandbyCtl {
         let mons = d.monitors();
         // Ein Fenster, das gerade gezogen wird, liegt außerhalb aller Monitore: es zählt nicht.
         let on_screen = |a: &Area| mons.iter().any(|m| m.rect.contains((a.left + a.right) / 2, (a.top + a.bottom) / 2));
-        let anchor = wins.iter().filter(|(_, _, a)| on_screen(a)).min_by_key(|(s, ..)| s.clone()).map(|(_, _, a)| *a);
+        let anchor = wins.iter().filter(|(_, _, a)| on_screen(a)).min_by_key(|(s, ..)| deck_core::wt::split_slot(s)).map(|(_, _, a)| *a);
         let mon = anchor
             .and_then(|a| mons.iter().find(|m| m.rect.contains((a.left + a.right) / 2, (a.top + a.bottom) / 2)))
             .or_else(|| mons.iter().find(|m| m.rect == rect(self.work) || m.work == rect(self.work)))
@@ -253,8 +254,12 @@ pub fn sync_host(app: &AppHandle) {
     crate::poll::nudge(app);
 }
 
+static SHELF_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// Wer liegt, für das Deck. Wird gelesen, bevor das Deck gesperrt wird: nie beide zugleich.
 pub(crate) struct Shelf {
+    /// Laufende Nummer: von zwei Ständen, die sich auf dem Weg zum Deck überholen, gilt der neuere.
+    seq: u64,
     all: BTreeSet<String>,
     resting: std::collections::HashSet<String>,
     sides: BTreeMap<String, Side>,
@@ -264,17 +269,22 @@ impl Shelf {
     pub(crate) fn of(app: &AppHandle) -> Shelf {
         let s = shared(app);
         let c = lock(&s.standby);
+        let seq = SHELF_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
         if !c.enabled {
-            return Shelf { all: BTreeSet::new(), resting: Default::default(), sides: BTreeMap::new() };
+            return Shelf { seq, all: BTreeSet::new(), resting: Default::default(), sides: BTreeMap::new() };
         }
         let sides = Side::BOTH.into_iter().flat_map(|side| c.parked.list(side).iter().map(move |s| (s.clone(), side))).collect();
-        Shelf { all: c.parked.all(), resting: c.parked.list(Side::Right).iter().cloned().collect(), sides }
+        Shelf { seq, all: c.parked.all(), resting: c.parked.list(Side::Right).iter().cloned().collect(), sides }
     }
 
     /// Der Host kachelt sie nicht, und wer rechts liegt, zieht nicht aufs neue Konto um
     /// (sein neues Fenster ginge sonst sichtbar auf, für einen Chat, der nur wartet). Die
     /// Seiten merkt sich das Abbild für das Wiederherstellen.
     pub(crate) fn hand_to(self, deck: &mut crate::deck::Deck) {
+        if self.seq < deck.shelf_seq {
+            return;
+        }
+        deck.shelf_seq = self.seq;
         deck.wt.set_parked(self.all);
         deck.wt.follow_parking();
         deck.acc.resting = self.resting;

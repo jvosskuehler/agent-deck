@@ -4,6 +4,7 @@
 use deck_core::claude::briefing;
 use deck_core::claude::refs::*;
 use deck_core::claude::summarize::*;
+use deck_core::claude::ref_scan::RefScan;
 use deck_core::claude::summary_cache::*;
 use deck_core::paths::save_json;
 use serde_json::json;
@@ -185,11 +186,11 @@ fn refs_are_cached_by_size_and_found_values_survive_an_empty_rescan() {
     let projects = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     let p = write_transcript(projects.path(), "C:/r", "s1", &[("user", "mach PROJ-7 und PR #5"), ("user", "PR #5 bitte")]);
-    let r = ensure_refs(projects.path(), cache.path(), "s1", Some("C:/r"), Some("PROJ"));
+    let r = ensure_refs(&mut RefScan::default(), projects.path(), cache.path(), "s1", Some("C:/r"), Some("PROJ"));
     assert_eq!(r, Refs { ticket: "PROJ-7".into(), pr: "5".into(), ..Refs::default() });
     assert_eq!(cached_refs(cache.path(), "s1", Some("PROJ")), r);
     std::fs::write(&p, json!({"type": "user", "message": {"content": "nichts mehr"}}).to_string()).unwrap();
-    assert_eq!(ensure_refs(projects.path(), cache.path(), "s1", Some("C:/r"), Some("PROJ")), r);
+    assert_eq!(ensure_refs(&mut RefScan::default(), projects.path(), cache.path(), "s1", Some("C:/r"), Some("PROJ")), r);
 }
 
 #[test]
@@ -200,11 +201,11 @@ fn cached_refs_of_an_older_calculation_or_another_project_do_not_count() {
     write_transcript(projects.path(), "C:/r", "s1", &[("user", "nur reden")]);
     save_json(&cache.path().join("s1.json"), &json!({"refs_size": 1, "ticket": "DEMO-1212", "pr": "20068"})).unwrap();
     assert_eq!(cached_refs(cache.path(), "s1", Some("DEMO")), Refs::default());
-    assert_eq!(ensure_refs(projects.path(), cache.path(), "s1", Some("C:/r"), Some("DEMO")), Refs::default());
+    assert_eq!(ensure_refs(&mut RefScan::default(), projects.path(), cache.path(), "s1", Some("C:/r"), Some("DEMO")), Refs::default());
     write_transcript(projects.path(), "C:/r", "s2", &[("user", "Ticket 4116 bitte")]);
-    assert_eq!(ensure_refs(projects.path(), cache.path(), "s2", Some("C:/r"), Some("PROJ")).ticket, "PROJ-4116");
+    assert_eq!(ensure_refs(&mut RefScan::default(), projects.path(), cache.path(), "s2", Some("C:/r"), Some("PROJ")).ticket, "PROJ-4116");
     assert_eq!(cached_refs(cache.path(), "s2", Some("DEMO")), Refs::default(), "anderes Projekt");
-    assert_eq!(ensure_refs(projects.path(), cache.path(), "s2", Some("C:/r"), Some("DEMO")).ticket, "DEMO-4116");
+    assert_eq!(ensure_refs(&mut RefScan::default(), projects.path(), cache.path(), "s2", Some("C:/r"), Some("DEMO")).ticket, "DEMO-4116");
 }
 
 #[test]

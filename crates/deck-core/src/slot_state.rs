@@ -6,7 +6,7 @@
 //! bewusst locker gehalten (`serde_json::Map`): ein neues Feld im Hook darf die App nicht
 //! brechen, und Felder, die die App nicht kennt, müssen beim Zurückschreiben bleiben.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -196,6 +196,15 @@ struct Stamp {
 /// selben Uhrtakt tragen denselben Stempel, und eine halb geschriebene ist gleich fertig.
 const SETTLE: Duration = Duration::from_secs(2);
 
+/// Ohne lebende Shell (`<slot>.wtpid`) zählt eine so alte Meldung nicht mehr: der Agent ist
+/// längst zu, und jede Datei kostet in jedem Takt.
+const FORGET: Duration = Duration::from_secs(7 * 86_400);
+
+/// Der Slot einer Zustands- oder Live-Datei (`A1.json`, `A1.live.json`).
+fn slot_of(name: &str) -> Option<&str> {
+    name.strip_suffix(LIVE_SUFFIX).or_else(|| name.strip_suffix(STATE_SUFFIX))
+}
+
 /// Der Zustandsordner für den Poll-Takt: geöffnet werden nur Dateien, deren Ordnereintrag
 /// sich seit dem letzten Blick geändert hat. Im Ordner bleiben die Dateien längst
 /// geschlossener Agenten liegen; sie jeden Takt neu zu lesen kostete mehr als alles
@@ -208,19 +217,27 @@ pub struct StateFolder {
 impl StateFolder {
     /// Einmal hinschauen. Liefert dasselbe wie die vier `read_*`-Funktionen zusammen.
     pub fn read(&mut self, dir: &Path) -> StateFiles {
+        let mut shells: HashSet<String> = HashSet::new();
         let mut listing: Vec<(String, Option<Stamp>, Parse)> = fs::read_dir(dir)
             .into_iter()
             .flatten()
             .flatten()
             .filter_map(|e| {
                 let name = e.file_name().into_string().ok()?;
+                if let Some(slot) = name.strip_suffix(crate::wt::PID_SUFFIX) {
+                    shells.insert(slot.to_string());
+                }
                 let parse = entry_kind(&name)?;
                 let stamp = e.metadata().ok().and_then(|m| Some(Stamp { len: m.len(), modified: m.modified().ok()? }));
                 Some((name, stamp, parse))
             })
             .collect();
-        listing.sort_by(|a, b| a.0.cmp(&b.0));
         let now = SystemTime::now();
+        listing.retain(|(name, stamp, _)| {
+            let old = stamp.is_some_and(|s| now.duration_since(s.modified).is_ok_and(|age| age > FORGET));
+            !old || slot_of(name).is_none_or(|slot| shells.contains(slot))
+        });
+        listing.sort_by(|a, b| a.0.cmp(&b.0));
         let mut seen = HashMap::with_capacity(listing.len());
         let mut out = StateFiles::default();
         for (name, stamp, parse) in listing {

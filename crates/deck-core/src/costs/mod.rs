@@ -12,5 +12,6 @@ pub mod price;
 pub mod view;
 
 pub use ledger::CostLedger;
+pub use line::TicketRules;
 pub use price::CostMix;
 pub use view::{CostModel, CostRange, CostSeries, CostView};

@@ -64,7 +64,7 @@ fn a_missing_account_folder_is_no_error_but_no_folder_at_all_is() {
 fn a_new_view_has_a_new_number_and_a_new_prefix_reads_everything_again() {
     let d = tempfile::tempdir().unwrap();
     fs::write(d.path().join("s1.jsonl"), format!("{}\n", line("a", r"C:\\R\\wt\\4258-api"))).unwrap();
-    let svc = CostService::new(quiet(), Arc::new(|_| true));
+    let svc = CostService::new(quiet(), Arc::new(|_| true), None);
     assert_eq!(svc.view_since(0), None, "vor dem ersten Lauf nichts Neues");
     svc.set_input(vec![d.path().to_path_buf()], "");
     assert!(svc.scan_now(NOW));

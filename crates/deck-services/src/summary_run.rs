@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use deck_win::which;
@@ -71,12 +72,20 @@ impl ClaudeRunner for WslClaude {
 
 /// Alles lesen, in einem eigenen Thread: ein voller Puffer darf den Prozess nicht
 /// festhalten, während auf ihn gewartet wird.
-fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+pub(crate) fn drain(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (tx, rx) = channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = pipe.read_to_end(&mut buf);
-        buf
-    })
+        let _ = tx.send(buf);
+    });
+    rx
+}
+
+/// Was der beendete Prozess geschrieben hat. Mit Frist: erbt ein Enkelprozess die Pipe und
+/// läuft weiter, kommt ihr Ende nie.
+pub(crate) fn drained(rx: &Receiver<Vec<u8>>) -> Vec<u8> {
+    rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default()
 }
 
 /// Der Grund eines Fehlschlags als feste Art. Der Wortlaut von `claude` bleibt draußen:
@@ -127,7 +136,7 @@ pub(crate) fn run_piped(mut cmd: Command, prompt: &str, timeout: Duration) -> Re
             }
         }
     };
-    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
+    let (out, err) = (drained(&out), drained(&err));
     match status {
         Some(s) if s.success() => Ok(String::from_utf8_lossy(&out).into_owned()),
         Some(s) => Err(reason(s.code(), &err, &out)),

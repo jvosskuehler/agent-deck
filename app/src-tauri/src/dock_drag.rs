@@ -22,8 +22,6 @@ use crate::dock::relayout;
 use crate::native;
 use crate::state::{lock, shared};
 
-/// Takt beim Ziehen (ms): schnell genug, dass das Panel am Zeiger klebt.
-const STEP_MS: u64 = 10;
 /// Notbremse: länger zieht niemand, dann gilt die Taste als losgelassen.
 const MAX_DRAG: Duration = Duration::from_secs(120);
 
@@ -75,13 +73,18 @@ pub fn begin(app: &AppHandle, mode: DragMode, grab: Option<(f64, f64)>) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
+        deck_win::thread_priority::raise_current();
         let t0 = Instant::now();
+        let mut last = None;
         loop {
-            std::thread::sleep(Duration::from_millis(STEP_MS));
+            // Im Takt des Bildschirms: ein Schritt je Bild, keiner doppelt, keiner ausgelassen.
+            deck_win::region::wait_frame();
             let done = !native::primary_button_down() || t0.elapsed() > MAX_DRAG;
             let pointer = native::cursor().unwrap_or(start);
             let delta = (pointer.0 - start.0, pointer.1 - start.1);
-            step(&app, mode, rect, zoom0, delta);
+            if last.replace(delta) != Some(delta) {
+                step(&app, mode, rect, zoom0, delta);
+            }
             if done {
                 break;
             }

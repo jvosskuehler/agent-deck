@@ -37,8 +37,8 @@ if ($Phase -eq 'setup') {
         "setup ${Name}: $((Get-Agents).Keys -join ',') vorn: $([Probe]::ForegroundTitle())"
         return
     }
-    # Zweiter Block und Ablage aus den Burst-Abläufen gelten hier nicht.
-    $restart = (Set-SecondBlock $false) -bor (Set-Shelf $false)
+    # Der zweite Block aus den Burst-Abläufen gilt hier nicht.
+    $restart = Set-SecondBlock $false
     $reachable = try { [bool](Get-PanelTarget) } catch { $false }
     if ($restart -or -not $reachable) { Start-Deck; Start-Sleep 3 }
     # Versteckte (minimierte) Agenten erst holen, dann zählen.

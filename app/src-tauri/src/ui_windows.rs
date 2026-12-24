@@ -22,7 +22,9 @@
 //! dieselbe Seite, eigener Hash.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -37,6 +39,11 @@ pub const COSTS: &str = "costs";
 pub const DICTATION: &str = "dictation";
 
 /// Grundgerüst jedes Fensters. Nur im Messstand (`tools/probe`) gesetzt:
+/// Alle Fenster des Decks teilen sich einen Renderer: es sind lauter kleine Seiten derselben
+/// App, und je Fenster ein eigener Prozess kostete um 25 bis 50 MB. Die drei
+/// abgeschalteten Merkmale sind die Vorgabe von wry, die eigene Argumente ersetzen.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --process-per-site";
+
 /// `AGENT_DECK_DEVTOOLS_PORT` öffnet den DevTools-Port der WebView2, darüber ruft das
 /// Messskript dieselben Befehle wie ein Klick. Die Umgebungsvariable und die Richtlinie
 /// der WebView2 für Zusatzargumente greifen nicht, weil Tauri eigene setzt; die Argumente
@@ -44,10 +51,8 @@ pub const DICTATION: &str = "dictation";
 fn builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("index.html#/{label}").into()));
     match std::env::var("AGENT_DECK_DEVTOOLS_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
-        Some(port) => b.additional_browser_args(&format!(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
-        )),
-        None => b,
+        Some(port) => b.additional_browser_args(&format!("{BROWSER_ARGS} --remote-debugging-port={port}")),
+        None => b.additional_browser_args(BROWSER_ARGS),
     }
 }
 
@@ -132,9 +137,29 @@ fn dialog(app: &AppHandle, label: &str, title: &str, size: (f64, f64)) -> tauri:
     Ok(w)
 }
 
+/// So lange wartet der Start höchstens auf das Ende des alten Browser-Prozesses.
+const OLD_BROWSER_WAIT: Duration = Duration::from_secs(8);
+
+/// Läuft vom Vorgänger (Update, Neustart) noch der Browser-Prozess der WebView2 mit anderen
+/// Startargumenten, lehnt sie jedes neue Fenster ab. Er hält `lockfile` exklusiv offen.
+fn wait_for_old_browser(data_dir: &Path) {
+    let lock = data_dir.join("EBWebView").join("lockfile");
+    let held = || std::fs::OpenOptions::new().write(true).open(&lock).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
+    let t0 = Instant::now();
+    while held() && t0.elapsed() < OLD_BROWSER_WAIT {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if t0.elapsed() > Duration::from_millis(500) {
+        crate::applog::note(format!("Auf das Ende der alten Oberfläche gewartet: {} ms", t0.elapsed().as_millis()));
+    }
+}
+
 /// Alle Fenster anlegen (unsichtbar). Fehlschläge landen im Log; ohne Panel startet die
 /// App nicht.
-pub fn create_all(app: &AppHandle, english: bool) -> tauri::Result<()> {
+pub fn create_all(app: &AppHandle, english: bool, core_costs: bool) -> tauri::Result<()> {
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        wait_for_old_browser(&dir);
+    }
     overlay(app, PANEL, "Agent Deck", (900.0, 300.0))?;
     overlay(app, HANDLE, "Agent Deck Griff", (152.0, 30.0))?;
     let tip = overlay(app, TOOLTIP, "Agent Deck Tooltip", (360.0, 120.0))?;
@@ -149,7 +174,10 @@ pub fn create_all(app: &AppHandle, english: bool) -> tauri::Result<()> {
     dialog(app, SETTINGS, if english { "Settings" } else { "Einstellungen" }, (480.0, 572.0))?;
     dialog(app, TICKET, "Ticket", (380.0, 150.0))?;
     dialog(app, KEYS, if english { "Shortcuts" } else { "Tastenkürzel" }, (500.0, 250.0))?;
-    companion(app, COSTS, if english { "Agent Deck token cost" } else { "Agent Deck Tokenkosten" }, (600.0, 400.0))?;
+    // Hat eine Erweiterung die freie Kachel, bliebe dieses Fenster für immer verborgen.
+    if core_costs {
+        companion(app, COSTS, if english { "Agent Deck token cost" } else { "Agent Deck Tokenkosten" }, (600.0, 400.0))?;
+    }
     companion(app, DICTATION, if english { "Agent Deck dictation" } else { "Agent Deck Diktat" }, (420.0, 44.0))?;
     Ok(())
 }

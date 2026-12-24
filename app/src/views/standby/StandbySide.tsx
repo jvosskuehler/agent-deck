@@ -15,9 +15,9 @@ interface SideProps {
   scheme: Scheme;
 }
 
-/** Lage an der eigenen Kante: links zählt `left`, rechts gespiegelt `right`. */
-function atEdge(side: Side, offset: number): CSSProperties {
-  return side === "left" ? { left: offset } : { right: offset };
+/** Lage an der eigenen Kante, `offset` nach innen (negativ: hinter der Kante), auf Höhe `y`. */
+function atEdge(side: Side, offset: number, y: number): CSSProperties {
+  return side === "left" ? { left: 0, translate: `${offset}px ${y}px` } : { right: 0, translate: `${-offset}px ${y}px` };
 }
 
 function Mark({ mark, out, side, scheme, fresh }: SideProps & { mark: StandbyMark; out: boolean; fresh: boolean }) {
@@ -30,8 +30,7 @@ function Mark({ mark, out, side, scheme, fresh }: SideProps & { mark: StandbyMar
       data-side={side}
       data-arriving={arriving || undefined}
       style={{
-        ...atEdge(side, look.offset),
-        top: mark.y,
+        ...atEdge(side, look.offset, mark.y),
         width: look.width,
         height: MARK.height,
         background: look.background,
@@ -62,8 +61,7 @@ function Ghost({ ghost, side, scheme, lang }: SideProps & { ghost: StandbyGhost;
         className="standby-mark standby-ghost"
         data-side={side}
         style={{
-          ...atEdge(side, 0),
-          top: ghost.y,
+          ...atEdge(side, 0, ghost.y),
           width: look.width,
           height: MARK.height,
           background: look.background,

@@ -24,6 +24,9 @@ use deck_core::wt;
 /// Auch ohne Änderung so oft (s) speichern, solange Agenten leben: der letzte Blick auf
 /// eine Shell ist nach einem Neustart des Decks die beste Schätzung fürs Schließen.
 const SAVE_EVERY_S: f64 = 60.0;
+/// Bei laufender Arbeit ändert sich der Merker mit jedem Befehl eines Agenten: dann
+/// gesammelt. Geht ein Fenster auf oder zu, sofort.
+const SAVE_CHANGES_S: f64 = 15.0;
 /// Fehlertext von [`ProcSource::terminate`] für „kein Zugriff“.
 pub const ACCESS_DENIED: &str = "access-denied";
 /// So lange (s) wartet das Beenden darauf, dass alle Prozesse weg und die Ports frei sind.
@@ -104,6 +107,8 @@ struct Inner {
     /// Lauschende Ports je PID, nur gelesen, solange es Waisen gibt.
     ports: HashMap<u32, Vec<u16>>,
     last_save: f64,
+    /// Geändert, aber noch nicht gespeichert.
+    unsaved: bool,
     /// Wurzeln, deren Beenden gescheitert ist: kein zweiter Versuch, kein zweites Log.
     given_up: HashSet<Key>,
 }
@@ -151,7 +156,7 @@ impl OrphanWatch {
             src,
             state_dir: state_dir.to_path_buf(),
             file,
-            inner: Mutex::new(Inner { tracker: Tracker::from_saved(saved), ports: HashMap::new(), last_save: 0.0, given_up: HashSet::new() }),
+            inner: Mutex::new(Inner { tracker: Tracker::from_saved(saved), ports: HashMap::new(), last_save: 0.0, unsaved: false, given_up: HashSet::new() }),
         }
     }
 
@@ -166,14 +171,17 @@ impl OrphanWatch {
         let mut g = self.lock();
         let src = self.src.clone();
         let marks = self.src.clone();
+        let before = g.tracker.live_shells();
         let changed = g.tracker.observe(now, &shells, &procs, &mut |pid, start| marks.marker(pid, start), &mut |pid, start| src.details(pid, start));
         g.ports = if g.tracker.orphans().is_empty() { HashMap::new() } else { self.ports() };
         let live: HashSet<Key> = g.tracker.orphans().iter().map(|t| t.key()).collect();
         g.given_up.retain(|k| live.contains(k));
-        let has_agents = !g.tracker.live_shells().is_empty();
-        if changed || (has_agents && now - g.last_save >= SAVE_EVERY_S) {
+        let live = g.tracker.live_shells();
+        g.unsaved |= changed;
+        let waited = now - g.last_save;
+        if live != before || (g.unsaved && waited >= SAVE_CHANGES_S) || (!live.is_empty() && waited >= SAVE_EVERY_S) {
             let _ = atomic_write(&self.file, &g.tracker.to_saved(now).to_bytes());
-            g.last_save = now;
+            (g.last_save, g.unsaved) = (now, false);
         }
     }
 

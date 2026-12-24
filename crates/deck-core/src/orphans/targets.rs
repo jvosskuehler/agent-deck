@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::model::{Key, Tracked};
-use super::rules::{is_deck_exe, protected};
+use super::rules::{Protected, is_deck_exe, protected};
 use super::tracker::Tracker;
 
 /// So lange (s) bleiben die Prozesse eines geschlossenen Chats stehen. Ein Kontowechsel
@@ -16,9 +16,13 @@ use super::tracker::Tracker;
 /// läuft der Chat weiter und behält seine Server.
 pub const END_AFTER_S: f64 = 30.0;
 
+fn protection(t: &Tracked) -> Option<Protected> {
+    protected(t.pid, &t.exe, t.image.as_deref(), t.cmdline.as_deref(), t.session)
+}
+
 /// Darf dieser gemerkte Prozess beendet werden?
 fn offerable(t: &Tracked) -> bool {
-    protected(t.pid, &t.exe, t.image.as_deref(), t.cmdline.as_deref(), t.session).is_none()
+    protection(t).is_none()
 }
 
 /// Lebender gemerkter Elter (vor dem Kind gestartet, siehe tracker).
@@ -26,13 +30,15 @@ fn parent<'a>(alive: &HashMap<u32, &'a Tracked>, t: &Tracked) -> Option<&'a Trac
     alive.get(&t.ppid).copied().filter(|p| p.start <= t.start && p.key() != t.key())
 }
 
-/// Beendbare Waisen, je mit ihrer Wurzel (oberster anbietbarer Vorfahr, sonst sie selbst)
+/// Beendbare Waisen ohne die Shells, unter denen noch ein Claude läuft: ein Chat im
+/// Hintergrund (`/bg`) überlebt sein Fenster und braucht seine Befehle und Server. Je mit ihrer Wurzel (oberster anbietbarer Vorfahr, sonst sie selbst)
 /// und ihrer Tiefe unter dieser Wurzel.
 fn grouped(tr: &Tracker) -> Vec<(&Tracked, Key, usize)> {
     let orphans = tr.orphans();
     let alive: HashMap<u32, &Tracked> = orphans.iter().map(|t| (t.pid, *t)).collect();
+    let in_use: HashSet<Key> = orphans.iter().filter(|t| protection(t) == Some(Protected::Claude)).map(|t| t.shell_key()).collect();
     let mut out = Vec::new();
-    for t in orphans.iter().copied().filter(|t| offerable(t)) {
+    for t in orphans.iter().copied().filter(|t| offerable(t) && !in_use.contains(&t.shell_key())) {
         let (mut root, mut depth, mut steps) = (t.key(), 0usize, 0usize);
         let mut cur = t;
         let mut seen = HashSet::new();

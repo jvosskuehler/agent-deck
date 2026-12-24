@@ -122,11 +122,32 @@ fn nothing_is_ended_while_the_window_is_open() {
 }
 
 #[test]
-fn a_protected_orphan_is_never_ended() {
-    let procs = [pr(102, 100, "claude.exe", T0 + 2.0, "claude --resume"), pr(103, 100, "node.exe", T0 + 3.0, "node a.js")];
+fn a_chat_that_outlives_its_window_keeps_its_processes_until_it_ends() {
+    // `/bg`: das Fenster ist zu, der Chat arbeitet weiter und startet Befehle.
+    let procs = [
+        pr(102, 100, "claude.exe", T0 + 2.0, "claude --resume"),
+        pr(103, 102, "bash.exe", T0 + 3.0, "bash -c \"cargo test\""),
+        pr(104, 100, "node.exe", T0 + 4.0, "node server.js"),
+    ];
+    let mut tr = orphaned(&[("A1", 100, T0 + 20.0)], &procs);
+    assert!(abandoned(&tr, T0 + 3600.0).is_empty());
+    assert_eq!(kill_order(&tr, (103, ft(T0 + 3.0))), None);
+
+    let left = vec![ProcRow { pid: 104, ppid: 100, exe: "node.exe".into(), start: Some(ft(T0 + 4.0)) }];
+    tr.observe(T0 + 3601.0, &[], &left, &mut |_, _| None, &mut |_, _| None);
+    assert_eq!(abandoned(&tr, T0 + 3601.0), vec![(104, ft(T0 + 4.0))]);
+}
+
+#[test]
+fn a_worker_started_from_a_chat_keeps_its_commands_after_the_window_closes() {
+    let procs = [
+        pr(102, 100, "deck-worker.exe", T0 + 2.0, "deck-worker supervise w1"),
+        pr(103, 102, "claude.exe", T0 + 3.0, "claude -p"),
+        pr(104, 103, "bash.exe", T0 + 4.0, "bash -c \"cargo test\""),
+    ];
     let tr = orphaned(&[("A1", 100, T0 + 20.0)], &procs);
-    assert_eq!(roots(&tr).iter().map(|k| k.0).collect::<Vec<_>>(), vec![103]);
-    assert_eq!(kill_order(&tr, (102, ft(T0 + 2.0))), None);
+    assert!(tr.tracked().all(|t| t.pid != 104), "gehört dem Arbeiter, nicht dem Chat");
+    assert!(abandoned(&tr, T0 + 3600.0).is_empty());
 }
 
 #[test]

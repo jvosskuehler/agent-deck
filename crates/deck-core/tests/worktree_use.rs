@@ -3,6 +3,7 @@
 //! `assistant`-Zeile mit `tool_use`-Blöcken, dazu `cwd` der Session.
 
 use deck_core::claude::refs::Refs;
+use deck_core::claude::ref_scan::RefScan;
 use deck_core::claude::summary_cache::{cached_refs, ensure_refs};
 use deck_core::claude::summarize::enc_cwd;
 use deck_core::claude::worktree_use::{active_worktree, worktree_uses};
@@ -166,7 +167,7 @@ fn the_scan_caches_the_worktree_next_to_the_chat_refs() {
     let lines = [user, edit(&format!(r"{REPOS}\wt\4116-ui\src\a.ts"))];
     let body: String = lines.iter().map(|l| l.to_string() + "\n").collect();
     std::fs::write(dir.join("s1.jsonl"), body).unwrap();
-    let r = ensure_refs(projects.path(), cache.path(), "s1", Some(REPOS), Some("DEMO"));
+    let r = ensure_refs(&mut RefScan::default(), projects.path(), cache.path(), "s1", Some(REPOS), Some("DEMO"));
     assert_eq!((r.worktree.as_str(), r.worktree_writes), (format!(r"{REPOS}\wt\4116-ui").as_str(), true));
     assert_eq!(cached_refs(cache.path(), "s1", Some("DEMO")), r);
 }

@@ -1,7 +1,6 @@
 //! git aufrufen: unter Windows direkt, für Agenten in WSL durch `wsl.exe` in der Distro,
 //! für Agenten auf dem Server über ssh.
 
-use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
@@ -10,6 +9,7 @@ use std::time::{Duration, Instant};
 use deck_core::worktree_cleanup::Place;
 
 use crate::remote::hub::Hub;
+use crate::summary_run::{drain, drained};
 use crate::wsl_cli::WslCli;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -53,14 +53,7 @@ impl GitCli for RealGit {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("git nicht startbar: {}", e.kind()))?;
-        let mut out = child.stdout.take();
-        let reader = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(o) = out.as_mut() {
-                let _ = o.read_to_end(&mut buf);
-            }
-            buf
-        });
+        let reader = child.stdout.take().map(drain);
         let deadline = Instant::now() + TIMEOUT;
         let status = loop {
             match child.try_wait() {
@@ -73,7 +66,7 @@ impl GitCli for RealGit {
                 }
             }
         };
-        let bytes = reader.join().unwrap_or_default();
+        let bytes = reader.as_ref().map(drained).unwrap_or_default();
         status
             .map(|s| (s.code().unwrap_or(1), String::from_utf8_lossy(&bytes).into_owned()))
             .ok_or_else(|| format!("git: Zeitlimit {} s", TIMEOUT.as_secs()))

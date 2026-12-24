@@ -84,7 +84,11 @@ pub struct Deck {
     pub live: HashMap<String, SlotState>,
     pub found: HashMap<String, String>,
     pub worktrees: HashMap<String, String>,
+    /// Nummer des zuletzt übernommenen Stands der Ablage (`standby::Shelf`).
+    pub(crate) shelf_seq: u64,
     state_folder: StateFolder,
+    /// Gemeldete Auslastung je Konto, einmal je Takt gelesen: ein Takt fragt sechsmal danach.
+    live_usage: std::cell::RefCell<HashMap<String, Option<deck_core::claude::usage_live::Live>>>,
     /// Session-ID → im Chat erkannte Ticket-/PR-Bezüge (vom Hintergrund gefüllt).
     pub detected_refs: HashMap<String, Refs>,
     /// Slot → Ticket und PR, wie die zuletzt gebaute Ansicht sie zeigt (für den Tooltip).
@@ -122,6 +126,9 @@ pub struct Deck {
     mode_cache: DefaultModeCache,
 }
 
+/// So lange nach der letzten Meldung eines Agenten bleibt sein worktree in jedem Fall stehen.
+const LEFT_ALONE_S: f64 = 3600.0;
+
 impl Deck {
     pub fn new(paths: Paths, mut wt: WtHost, desktop: Arc<dyn Desktop>, services: Services) -> Deck {
         let store = BindStore::load(&paths.app_dir);
@@ -151,7 +158,9 @@ impl Deck {
             live: HashMap::new(),
             found: HashMap::new(),
             worktrees: HashMap::new(),
+            shelf_seq: 0,
             state_folder: StateFolder::default(),
+            live_usage: Default::default(),
             detected_refs: HashMap::new(),
             tile_refs: HashMap::new(),
             refs_files,
@@ -248,7 +257,13 @@ impl Deck {
             .collect()
     }
 
+    /// Die zuletzt gemeldete Auslastung eines Kontos, Stand dieses Takts.
+    pub(crate) fn live_usage(&self, name: &str) -> Option<deck_core::claude::usage_live::Live> {
+        *self.live_usage.borrow_mut().entry(name.to_string()).or_insert_with(|| deck_core::claude::usage_live::read(&self.paths.state_dir, name))
+    }
+
     fn read_files(&mut self, now: f64) {
+        self.live_usage.get_mut().clear();
         let files = self.state_folder.read(&self.paths.state_dir);
         self.states = files.states;
         self.acc.gaps.note(self.states.keys(), now);
@@ -259,8 +274,13 @@ impl Deck {
             let p = self.env_of_slot(&s).to_windows(&p);
             (s, p)
         }).collect();
-        let slots: std::collections::BTreeSet<&String> = self.states.keys().chain(self.live.keys()).chain(self.worktrees.keys()).collect();
-        let live_dirs = slots.into_iter().flat_map(|s| deck_core::deck_view::slot_dirs(s, &self.states, &self.live, &self.worktrees)).collect();
+        // Nur offene Agenten (und wer sich eben erst gemeldet hat, etwa mitten im Neustart):
+        // sonst hielte ein längst geschlossener den worktree seines gemergten Branches fest.
+        let mut open: std::collections::BTreeSet<String> = self.wt.alive_slots().into_keys().collect();
+        open.extend(self.held_for_resume());
+        let fresh = |st: &SlotState| deck_core::field::number(st.get("ts")).is_some_and(|ts| now - ts < LEFT_ALONE_S);
+        open.extend(self.states.iter().filter(|(_, st)| fresh(st)).map(|(s, _)| s.clone()));
+        let live_dirs = open.iter().flat_map(|s| deck_core::deck_view::slot_dirs(s, &self.states, &self.live, &self.worktrees)).collect();
         self.services.set_live_dirs(live_dirs);
         let busy = self.shown_slots.iter().filter_map(|s| self.states.get(s)).any(|st| deck_core::prompt_cache::WORKING.contains(&st.get("status").and_then(|v| v.as_str()).unwrap_or("")));
         self.services.set_update_gate(deck_core::update::enabled(&self.store.settings), busy);

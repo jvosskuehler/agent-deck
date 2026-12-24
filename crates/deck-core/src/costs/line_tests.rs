@@ -1,4 +1,8 @@
 use super::*;
+
+fn line_facts(line: &str, prefix: &str) -> Option<LineFacts> {
+    read_line(line, prefix, &TicketRules::default())
+}
 use crate::costs::price::HAIKU_LONG;
 
 /// Eine Antwortzeile; `tool` = Eingabe eines Werkzeugaufrufs (JSON-Text) oder leer.
@@ -17,12 +21,12 @@ const TS: &str = "2026-11-16T08:00:00Z";
 const OPUS: &str = "claude-opus-5-5";
 
 fn hits(line: &str, prefix: &str) -> Vec<String> {
-    read_line(line, prefix).unwrap().hits
+    line_facts(line, prefix).unwrap().hits
 }
 
 #[test]
 fn opus_costs_follow_the_published_prices_in_opus_input_tokens() {
-    let mix = read_line(&reply("m", TS, OPUS, ""), "").unwrap().reply.unwrap().mix;
+    let mix = line_facts(&reply("m", TS, OPUS, ""), "").unwrap().reply.unwrap().mix;
     // Input 1×, Output 5×, Cache schreiben 5 Min. 1,25× und 1 Std. 2×, Cache lesen 0,05×.
     assert_eq!(mix.input, 1000.0);
     assert_eq!(mix.output, 5000.0);
@@ -32,7 +36,7 @@ fn opus_costs_follow_the_published_prices_in_opus_input_tokens() {
 
 #[test]
 fn fable_counts_twice_opus_and_reads_its_cache_at_a_fortieth() {
-    let mix = read_line(&reply("m", TS, "claude-fable-5-2", ""), "").unwrap().reply.unwrap().mix;
+    let mix = line_facts(&reply("m", TS, "claude-fable-5-2", ""), "").unwrap().reply.unwrap().mix;
     assert_eq!(mix.input, 2000.0);
     assert_eq!(mix.output, 10_000.0);
     assert!((mix.read - 50_000.0).abs() < 1e-6, "0,20 $ je Mio. wie Opus: {}", mix.read);
@@ -49,7 +53,7 @@ fn haiku_with_a_long_prompt_costs_five_times_more() {
 #[test]
 fn unknown_models_and_fast_mode_are_not_priced_but_reported() {
     assert_eq!(price_for(OPUS, 10, Some("fast")), None);
-    let f = read_line(&reply("m", TS, "claude-neu-9", ""), "").unwrap();
+    let f = line_facts(&reply("m", TS, "claude-neu-9", ""), "").unwrap();
     assert_eq!(f.reply, None);
     assert_eq!(f.unpriced.as_deref(), Some("claude-neu-9"));
 }
@@ -82,7 +86,7 @@ fn an_overview_call_names_no_ticket() {
 #[test]
 fn paths_in_tool_results_and_prose_do_not_count() {
     let user = r#"{"type":"user","timestamp":"2026-11-16T08:00:00Z","message":{"content":[{"type":"tool_result","content":"wt/4258-api\nwt/4259-api"}]}}"#;
-    assert!(read_line(user, "DEMO").unwrap().hits.is_empty());
+    assert!(line_facts(user, "DEMO").unwrap().hits.is_empty());
     let prose = reply("m", TS, OPUS, "").replace(r#""text":"x""#, r#""text":"siehe wt/4258-api""#);
     assert!(hits(&prose, "DEMO").is_empty());
 }
@@ -97,8 +101,8 @@ fn a_branch_with_a_ticket_key_names_the_ticket() {
 
 #[test]
 fn lines_without_reply_or_path_are_skipped_cheaply() {
-    assert_eq!(read_line(r#"{"type":"user","timestamp":"2026-11-16T08:00:00Z","message":{"content":"hallo"}}"#, ""), None);
-    assert_eq!(read_line("kaputt", ""), None);
+    assert_eq!(line_facts(r#"{"type":"user","timestamp":"2026-11-16T08:00:00Z","message":{"content":"hallo"}}"#, ""), None);
+    assert_eq!(line_facts("kaputt", ""), None);
 }
 
 #[test]

@@ -43,7 +43,7 @@ pub fn park(app: &AppHandle, slot: &str, side: Side) {
         }
         return sync_host(app);
     };
-    let app = app.clone();
+    let (app, slot) = (app.clone(), slot.to_string());
     std::thread::Builder::new()
         .name("standby-park".into())
         .spawn(move || {
@@ -57,7 +57,15 @@ pub fn park(app: &AppHandle, slot: &str, side: Side) {
             let _ = d.place(h, offscreen(d.as_ref(), (frame.width(), frame.height())));
             thumbs.shrink_away(ThumbId::Drag, seed, SHRINK_MS);
             std::thread::sleep(Duration::from_millis(u64::from(SHRINK_MS)));
-            let _ = d.set_visible(h, false);
+            // Während das Bild schrumpfte, kann der Agent schon zurückgeholt worden sein.
+            let resting = {
+                let s = shared(&app);
+                let c = lock(&s.standby);
+                c.parked.side_of(&slot).is_some() && c.returning.as_deref() != Some(slot.as_str())
+            };
+            if resting {
+                let _ = d.set_visible(h, false);
+            }
             sync_host(&app);
         })
         .ok();

@@ -199,27 +199,35 @@ fn call_hits(name: &str, input: &Value, cwd: Option<&str>) -> Vec<(Hit, bool)> {
     }
 }
 
-/// Alle Werkzeugaufrufe eines Transcripts als (Name, Eingabe, cwd), in Reihenfolge.
-fn tool_calls(records: &[Value]) -> Vec<(&str, &Value, Option<&str>)> {
-    let mut out = Vec::new();
-    for rec in records.iter().filter(|r| r.get("type").and_then(Value::as_str) == Some("assistant")) {
+/// Zählt die worktrees Aufruf für Aufruf, damit ein wachsender Chat nicht jedes Mal von
+/// vorn gelesen werden muss.
+#[derive(Debug, Default)]
+pub struct WorktreeTally {
+    calls: usize,
+    by_key: HashMap<String, WorktreeUse>,
+}
+
+impl WorktreeTally {
+    /// Ein Datensatz des Transcripts; nur die Werkzeugaufrufe des Agenten zählen.
+    pub fn add(&mut self, rec: &Value) {
+        if rec.get("type").and_then(Value::as_str) != Some("assistant") {
+            return;
+        }
         let cwd = rec.get("cwd").and_then(Value::as_str);
-        let Some(items) = rec.get("message").and_then(|m| m.get("content")).and_then(Value::as_array) else { continue };
-        for it in items.iter().filter(|i| i.get("type").and_then(Value::as_str) == Some("tool_use")) {
+        let items = rec.get("message").and_then(|m| m.get("content")).and_then(Value::as_array);
+        for it in items.into_iter().flatten().filter(|i| i.get("type").and_then(Value::as_str) == Some("tool_use")) {
             if let (Some(name), Some(input)) = (it.get("name").and_then(Value::as_str), it.get("input")) {
-                out.push((name, input, cwd));
+                self.add_call(name, input, cwd);
             }
         }
     }
-    out
-}
 
-/// Alle worktrees, die der Agent angefasst hat, stärkster zuerst (ohne Mindestmaß).
-pub fn worktree_uses(records: &[Value]) -> Vec<WorktreeUse> {
-    let calls = tool_calls(records);
-    let total = calls.len();
-    let mut by_key: HashMap<String, WorktreeUse> = HashMap::new();
-    for (i, (name, input, cwd)) in calls.into_iter().enumerate() {
+    fn add_call(&mut self, name: &str, input: &Value, cwd: Option<&str>) {
+        let i = self.calls;
+        self.calls += 1;
+        // Jeder Aufruf lässt die früheren verblassen, auch einer ohne Treffer.
+        let decay = 0.5f64.powf(1.0 / HALF_LIFE_CALLS);
+        self.by_key.values_mut().for_each(|e| e.score *= decay);
         let mut hits: Vec<(Hit, bool)> = Vec::new();
         for (h, w) in call_hits(name, input, cwd) {
             match hits.iter_mut().find(|(o, _)| o.key == h.key) {
@@ -233,11 +241,10 @@ pub fn worktree_uses(records: &[Value]) -> Vec<WorktreeUse> {
             }
         }
         if hits.len() > OVERVIEW_DIRS {
-            continue;
+            return;
         }
-        let decay = 0.5f64.powf((total - 1 - i) as f64 / HALF_LIFE_CALLS);
         for (h, write) in hits {
-            let e = by_key.entry(h.key.clone()).or_insert_with(|| WorktreeUse {
+            let e = self.by_key.entry(h.key.clone()).or_insert_with(|| WorktreeUse {
                 dir: h.dir.clone(),
                 writes: 0,
                 reads: 0,
@@ -252,17 +259,37 @@ pub fn worktree_uses(records: &[Value]) -> Vec<WorktreeUse> {
             } else {
                 e.reads += 1;
             }
-            e.score += decay * if write { WRITE_WEIGHT } else { 1.0 };
+            e.score += if write { WRITE_WEIGHT } else { 1.0 };
             e.last_call = i;
         }
     }
-    let mut all: Vec<WorktreeUse> = by_key.into_values().collect();
-    all.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.last_call.cmp(&a.last_call)));
-    all
+
+    /// Alle worktrees, die der Agent angefasst hat, stärkster zuerst (ohne Mindestmaß).
+    pub fn uses(&self) -> Vec<WorktreeUse> {
+        let mut all: Vec<WorktreeUse> = self.by_key.values().cloned().collect();
+        all.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.last_call.cmp(&a.last_call)));
+        all
+    }
+
+    /// Der worktree, in dem der Agent arbeitet: der stärkste, der geschrieben wurde oder
+    /// mindestens [`MIN_READS`]-mal gelesen.
+    pub fn active(&self) -> Option<WorktreeUse> {
+        self.uses().into_iter().find(|w| w.writes > 0 || w.reads >= MIN_READS)
+    }
 }
 
-/// Der worktree, in dem der Agent arbeitet: der stärkste, der geschrieben wurde oder
-/// mindestens [`MIN_READS`]-mal gelesen.
+fn tally(records: &[Value]) -> WorktreeTally {
+    let mut t = WorktreeTally::default();
+    records.iter().for_each(|r| t.add(r));
+    t
+}
+
+/// [`WorktreeTally::uses`] über ein ganzes Transcript.
+pub fn worktree_uses(records: &[Value]) -> Vec<WorktreeUse> {
+    tally(records).uses()
+}
+
+/// [`WorktreeTally::active`] über ein ganzes Transcript.
 pub fn active_worktree(records: &[Value]) -> Option<WorktreeUse> {
-    worktree_uses(records).into_iter().find(|w| w.writes > 0 || w.reads >= MIN_READS)
+    tally(records).active()
 }

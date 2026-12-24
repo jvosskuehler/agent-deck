@@ -1,7 +1,7 @@
 // Ansicht `#/dictation`: die Anzeige beim Diktieren mit ORPHEUS (`dictation_window.rs`).
 // Eine Pille mit Pegel oder Meldung; das Fenster ist nie aktiv und lässt Klicks durch.
 
-import { useDeckView, useDictation } from "../../ipc/hooks";
+import { useDeckPart, useDictation } from "../../ipc/hooks";
 import { langFromView, t, type TextKey } from "../../logic/i18n";
 import "../../styles/dictation.css";
 
@@ -13,7 +13,7 @@ const LABEL: Record<string, TextKey> = {
 const BARS = [0.45, 0.8, 1, 0.7, 0.5];
 
 export function DictationView() {
-  const lang = langFromView(useDeckView()?.lang);
+  const lang = useDeckPart((v) => langFromView(v?.lang));
   const view = useDictation();
   if (!view || view.phase === "idle") return <main className="dict" />;
   const label = LABEL[view.phase];

@@ -273,11 +273,10 @@ pub fn start(app: &AppHandle) {
 fn pointer_tick(app: &AppHandle) {
     let s = shared(app);
     let menu = s.menu_open.load(Ordering::SeqCst);
-    let (work, scale) = primary(s.desktop.as_ref());
     let mut ctl = lock(&s.dock);
+    let p = ctl.place(s.desktop.as_ref());
     if !ctl.dragging {
         // Thema oder Skalierung können sich ohne Zutun des Decks ändern.
-        let p = ctl.place(s.desktop.as_ref());
         panel_skin::place(ctl.look(s.desktop.as_ref(), p, p.rect));
     }
     if ctl.edge == Edge::Off {
@@ -285,7 +284,7 @@ fn pointer_tick(app: &AppHandle) {
     }
     // Auch beim Schieben entlang der Kante (`dock_drag`): der Zeiger darf dabei hinaus.
     let hold = menu || ctl.held_by_drag() || ctl.dragging || crate::account_list::is_open(app);
-    let p = ctl.place(s.desktop.as_ref());
+    let (work, scale) = primary(s.desktop.as_ref());
     let handle = handle_rect(ctl.edge, work, ctl.along, scale);
     // Der Griff wird nur beim Einklappen gelegt, die Zone hier aber jeden Takt vom
     // aktuellen Hauptmonitor gerechnet. Kommt oder geht ein Monitor (KVM), schiebt

@@ -117,7 +117,7 @@ fn has_ctx(text: &str, pos: usize) -> bool {
 }
 
 /// Punkte je Kandidat in Einfüge-Reihenfolge: (Key, Punkte, letzter Zug-Index).
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Hits(Vec<(String, i64, usize)>);
 
 impl Hits {
@@ -133,24 +133,15 @@ impl Hits {
 
     /// Meiste Punkte, bei Gleichstand der zuletzt erwähnte (bei völligem Gleichstand
     /// der zuerst gefundene, wie Pythons `max`). Unter `min_score` → leer.
-    fn best(self, min_score: i64) -> String {
-        let mut best: Option<(String, i64, usize)> = None;
-        for h in self.0 {
-            if best.as_ref().is_none_or(|b| (h.1, h.2) > (b.1, b.2)) {
+    fn best(&self, min_score: i64, counts: impl Fn(&str, i64) -> bool) -> String {
+        let mut best: Option<&(String, i64, usize)> = None;
+        for h in self.0.iter().filter(|(k, score, _)| counts(k, *score)) {
+            if best.is_none_or(|b| (h.1, h.2) > (b.1, b.2)) {
                 best = Some(h);
             }
         }
-        best.filter(|b| b.1 >= min_score).map(|b| b.0).unwrap_or_default()
+        best.filter(|b| b.1 >= min_score).map(|b| b.0.clone()).unwrap_or_default()
     }
-}
-
-/// Züge mit Text; `user` wiegt 2, alles andere 1 (für den PR).
-fn iter_turns(turns: &[Turn]) -> impl Iterator<Item = (&str, i64, usize)> {
-    turns
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, t))| !t.is_empty())
-        .map(|(i, (role, text))| (text.as_str(), if role == "user" { 2 } else { 1 }, i))
 }
 
 /// Gewicht eines Keys im ersten getippten Auftrag.
@@ -162,8 +153,30 @@ const LIST_KEYS: usize = 3;
 /// Nennt nur der Agent einen Key, muss er es in so vielen Antworten tun.
 const ASSISTANT_ONLY_MIN: i64 = 4;
 
+/// Das konfigurierte Jira-Projekt mit seinen Mustern, einmal übersetzt.
+#[derive(Debug)]
+struct Project {
+    key: String,
+    /// `None` ohne Projekt.
+    res: Option<(Regex, Regex)>,
+}
+
+impl Project {
+    fn new(project: Option<&str>) -> Project {
+        let key = project.unwrap_or("").trim().to_uppercase();
+        let res = (!key.is_empty()).then(|| {
+            let esc = regex::escape(&key);
+            let own = Regex::new(&format!(r"(?i){esc}-(\d{{1,6}})")).expect("proj_re");
+            let spoken = Regex::new(&format!(r"(?i){esc}[a-z]*[ \t:]+#?(\d{{2,6}})")).expect("spoken");
+            (own, spoken)
+        });
+        Project { key, res }
+    }
+}
+
 /// Die Keys eines Zuges, je Key einmal: (Key, gehört zum konfigurierten Projekt).
-fn turn_keys(text: &str, proj: &str, user: bool) -> Vec<(String, bool)> {
+fn turn_keys(text: &str, project: &Project, user: bool) -> Vec<(String, bool)> {
+    let proj = project.key.as_str();
     let mut out: Vec<(String, bool)> = Vec::new();
     let mut add = |k: String, own: bool| {
         if !out.iter().any(|(x, _)| *x == k) {
@@ -180,12 +193,8 @@ fn turn_keys(text: &str, proj: &str, user: bool) -> Vec<(String, bool)> {
         }
         add(format!("{pre}-{num}"), pre == proj);
     }
-    if proj.is_empty() {
-        return out;
-    }
-    let esc = regex::escape(proj);
-    let proj_re = Regex::new(&format!(r"(?i){esc}-(\d{{1,6}})")).expect("proj_re");
-    for c in find_with(&proj_re, text, |p| !p.is_some_and(key_boundary), no_digit) {
+    let Some((own_re, spoken)) = &project.res else { return out };
+    for c in find_with(own_re, text, |p| !p.is_some_and(key_boundary), no_digit) {
         add(format!("{proj}-{}", &c[1]), true);
     }
     if user {
@@ -195,59 +204,73 @@ fn turn_keys(text: &str, proj: &str, user: bool) -> Vec<(String, bool)> {
         for c in find_with(&NUM_CTX_RE, text, |_| true, no_digit) {
             add(format!("{proj}-{}", &c[1]), true);
         }
-        let spoken = Regex::new(&format!(r"(?i){esc}[a-z]*[ \t:]+#?(\d{{2,6}})")).expect("spoken");
-        for c in find_with(&spoken, text, |p| !p.is_some_and(char::is_alphanumeric), no_digit) {
+        for c in find_with(spoken, text, |p| !p.is_some_and(char::is_alphanumeric), no_digit) {
             add(format!("{proj}-{}", &c[1]), true);
         }
     }
     out
 }
 
-/// Die Ticket-ID, um die es im Gespräch geht (leer = keine). Der erste getippte
-/// Auftrag wiegt [`FIRST_USER_W`], jede weitere Nachricht des Nutzers [`USER_W`] (ein
-/// Key des konfigurierten Projekts darin doppelt), jede Antwort des Agenten 1 je Key.
-/// Antworten mit [`LIST_KEYS`] oder mehr Keys zählen nicht, ein Key, den nur der Agent
-/// nennt, braucht [`ASSISTANT_ONLY_MIN`] Antworten. Bei Gleichstand gewinnt der zuletzt
-/// erwähnte; unter `min_score` bleibt es leer.
-pub fn find_ticket(turns: &[Turn], project: Option<&str>, min_score: i64) -> String {
-    let proj = project.unwrap_or("").trim().to_uppercase();
-    let mut hits = Hits::default();
-    let mut by_user: Vec<String> = Vec::new();
-    let mut first_user = true;
-    for (idx, (role, text)) in turns.iter().enumerate() {
+/// Ticket und PR eines Gesprächs, Zug für Zug gezählt: so muss ein wachsender Chat nicht
+/// jedes Mal von vorn gelesen werden.
+///
+/// Ticket: der erste getippte Auftrag wiegt [`FIRST_USER_W`], jede weitere Nachricht des
+/// Nutzers [`USER_W`] (ein Key des konfigurierten Projekts darin doppelt), jede Antwort des
+/// Agenten 1 je Key. Antworten mit [`LIST_KEYS`] oder mehr Keys zählen nicht, ein Key, den
+/// nur der Agent nennt, braucht [`ASSISTANT_ONLY_MIN`] Antworten. Bei Gleichstand gewinnt
+/// der zuletzt erwähnte.
+#[derive(Debug)]
+pub struct RefTally {
+    project: Project,
+    tickets: Hits,
+    by_user: Vec<String>,
+    first_user: bool,
+    prs: Hits,
+    turns: usize,
+}
+
+impl RefTally {
+    pub fn new(project: Option<&str>) -> RefTally {
+        RefTally { project: Project::new(project), tickets: Hits::default(), by_user: Vec::new(), first_user: true, prs: Hits::default(), turns: 0 }
+    }
+
+    pub fn add(&mut self, (role, text): &Turn) {
+        let idx = self.turns;
+        self.turns += 1;
         if text.is_empty() {
-            continue;
+            return;
         }
         let user = role == "user";
-        let keys = turn_keys(text, &proj, user);
+        self.add_tickets(text, user, idx);
+        self.add_prs(text, if user { 2 } else { 1 }, idx);
+    }
+
+    fn add_tickets(&mut self, text: &str, user: bool, idx: usize) {
+        let keys = turn_keys(text, &self.project, user);
         if user {
-            let w = if first_user { FIRST_USER_W } else { USER_W };
-            first_user = false;
+            let w = if self.first_user { FIRST_USER_W } else { USER_W };
+            self.first_user = false;
             for (k, own) in keys {
-                hits.bump(k.clone(), if own { w * 2 } else { w }, idx);
-                by_user.push(k);
+                self.tickets.bump(k.clone(), if own { w * 2 } else { w }, idx);
+                if !self.by_user.contains(&k) {
+                    self.by_user.push(k);
+                }
             }
         } else if keys.len() < LIST_KEYS {
             for (k, _) in keys {
-                hits.bump(k, 1, idx);
+                self.tickets.bump(k, 1, idx);
             }
         }
     }
-    hits.0.retain(|(k, score, _)| by_user.contains(k) || *score >= ASSISTANT_ONLY_MIN);
-    hits.best(min_score)
-}
 
-/// Die Pull-/Merge-Request-Nummer als reine Zahl (leer = keine). Härtere Schwelle als
-/// beim Ticket: ein EINZELNES `#62` reicht nicht, „PR #62“ vom Nutzer oder eine PR-URL
-/// schon.
-pub fn find_pr(turns: &[Turn], min_score: i64) -> String {
-    let mut hits = Hits::default();
-    for (text, w, idx) in iter_turns(turns) {
+    /// Härtere Schwelle als beim Ticket: ein EINZELNES `#62` reicht nicht, „PR #62“ vom
+    /// Nutzer oder eine PR-URL schon.
+    fn add_prs(&mut self, text: &str, w: i64, idx: usize) {
         for c in find_with(&PR_URL_RE, text, |_| true, no_digit) {
-            hits.bump(c[1].to_string(), w * 3, idx);
+            self.prs.bump(c[1].to_string(), w * 3, idx);
         }
         for c in find_with(&PR_CTX_RE, text, |_| true, no_digit) {
-            hits.bump(c[1].to_string(), w * 2, idx);
+            self.prs.bump(c[1].to_string(), w * 2, idx);
         }
         let hash_before = |p: Option<char>| !p.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '#');
         let hash_after = |n: Option<char>| !n.is_some_and(|c| c.is_ascii_alphanumeric());
@@ -256,10 +279,39 @@ pub fn find_pr(turns: &[Turn], min_score: i64) -> String {
             if HASH_NOT_PR.iter().any(|w| before.contains(w)) {
                 continue; // „Issue #42“ / „Zeile #42“ ist kein PR
             }
-            hits.bump(c[1].to_string(), w, idx);
+            self.prs.bump(c[1].to_string(), w, idx);
         }
     }
-    hits.best(min_score)
+
+    /// Die Ticket-ID, um die es geht (leer = keine); unter `min_score` bleibt es leer.
+    pub fn ticket(&self, min_score: i64) -> String {
+        self.tickets.best(min_score, |k, score| score >= ASSISTANT_ONLY_MIN || self.by_user.iter().any(|u| u == k))
+    }
+
+    /// Die Pull-/Merge-Request-Nummer als reine Zahl (leer = keine).
+    pub fn pr(&self, min_score: i64) -> String {
+        self.prs.best(min_score, |_, _| true)
+    }
+
+    pub fn refs(&self) -> Refs {
+        Refs { ticket: self.ticket(2), pr: self.pr(3), ..Refs::default() }
+    }
+}
+
+fn tally(turns: &[Turn], project: Option<&str>) -> RefTally {
+    let mut t = RefTally::new(project);
+    turns.iter().for_each(|turn| t.add(turn));
+    t
+}
+
+/// [`RefTally::ticket`] über ein ganzes Gespräch.
+pub fn find_ticket(turns: &[Turn], project: Option<&str>, min_score: i64) -> String {
+    tally(turns, project).ticket(min_score)
+}
+
+/// [`RefTally::pr`] über ein ganzes Gespräch.
+pub fn find_pr(turns: &[Turn], min_score: i64) -> String {
+    tally(turns, None).pr(min_score)
 }
 
 /// Ticket UND PR in einem Durchgang. Beides kann gleichzeitig gelten.
@@ -276,5 +328,5 @@ pub struct Refs {
 }
 
 pub fn find_refs(turns: &[Turn], project: Option<&str>) -> Refs {
-    Refs { ticket: find_ticket(turns, project, 2), pr: find_pr(turns, 3), ..Refs::default() }
+    tally(turns, project).refs()
 }

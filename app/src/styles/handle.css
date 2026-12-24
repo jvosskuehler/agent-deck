@@ -50,6 +50,11 @@
     box-shadow var(--motion-blend) ease;
 }
 
+/* Bei offenem Panel ist der Griff verborgen: nicht unsichtbar weiteratmen. */
+.handle-window[data-native][data-phase="open"] .handle {
+  animation-play-state: paused;
+}
+
 .handle[data-vertical] {
   width: 7px;
   height: 120px;

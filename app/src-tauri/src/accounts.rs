@@ -146,7 +146,7 @@ impl Deck {
         list.iter()
             .map(|a| {
                 let st = self.acc.status.get(&a.id).cloned().unwrap_or_default();
-                let live = deck_core::claude::usage_live::read(&self.paths.state_dir, self.live_name(&a.id));
+                let live = self.live_usage(self.live_name(&a.id));
                 let polled = self.services.account_snapshot(&a.id);
                 let usage = match (&polled, &live) {
                     (Some(p), Some(l)) => Some(deck_core::claude::usage_live::freshen(p, l, now)),

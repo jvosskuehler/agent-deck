@@ -392,7 +392,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         })
         .setup(move |app| {
             let handle = app.handle();
-            ui_windows::create_all(handle, english)?;
+            ui_windows::create_all(handle, english, core_costs)?;
             // Gleich nach den Fenstern: sie gehen schon im eingestellten Thema auf.
             appearance::start(handle);
             if let Some(why) = repos_problem {

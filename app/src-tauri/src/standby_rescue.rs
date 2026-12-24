@@ -38,17 +38,21 @@ pub fn release_all(d: &dyn Desktop, parked: &mut Parked) -> Option<usize> {
     Some(shown)
 }
 
-/// Geparkte Slots ohne lebenden Agenten vergessen. Meldet der Host gar niemanden (der
-/// Zustandsordner war einen Moment nicht lesbar), passiert nichts: sonst leerte ein
+/// Geparkte Slots ohne lebenden Agenten vergessen. War der Zustandsordner einen
+/// Moment nicht lesbar, passiert nichts: sonst leerte ein
 /// Lesefehler die Ablage, und die versteckten Fenster holte nichts mehr zurück. Wer gerade
 /// neu startet (Kontowechsel, Fortsetzen nach Absturz), hat kurz keine Shell und bleibt.
 pub fn reap(app: &AppHandle) {
     let s = shared(app);
     let parked = lock(&s.standby).parked.all();
+    if parked.is_empty() {
+        lock(&s.deck).restore.unpark.clear();
+        return;
+    }
     let (alive, renamed): (BTreeSet<String>, Vec<String>) = {
         let mut deck = lock(&s.deck);
         let mut alive: BTreeSet<String> = deck.wt.alive_slots().into_keys().collect();
-        if alive.is_empty() {
+        if alive.is_empty() && !deck.wt.nobody_alive() {
             return;
         }
         alive.extend(parked.into_iter().filter(|p| deck.wt.is_restarting(p)));

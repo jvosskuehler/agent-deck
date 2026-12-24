@@ -6,7 +6,7 @@
 import { useState } from "react";
 import type { CostView } from "../../bindings/CostView";
 import { commands } from "../../ipc";
-import { useCosts, useCostsPopup, useDeckView } from "../../ipc/hooks";
+import { useCosts, useCostsPopup, useDeckPart } from "../../ipc/hooks";
 import { chartModel, fmtCost, nameOf, rangeLabel, RANGE_KEYS, type Focus, type RangeKey } from "../../logic/costChart";
 import { langFromView, t, type Lang } from "../../logic/i18n";
 import { CostChart } from "./CostChart";
@@ -30,7 +30,7 @@ function standText(stand: number, lang: Lang): string {
 
 export function CostsView() {
   const costs = useCosts();
-  const lang = langFromView(useDeckView()?.lang);
+  const lang = useDeckPart((v) => langFromView(v?.lang));
   const popup = useCostsPopup();
   const [range, setRange] = useState<RangeKey>(storedRange);
   const [focus, setFocus] = useState<Focus>(null);

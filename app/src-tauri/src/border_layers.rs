@@ -21,8 +21,8 @@ use crate::wt_host::{FrameHold, HostMap};
 
 /// So oft wird hingeschaut: ein Blick zählt alle Fenster.
 const WATCH: Duration = Duration::from_millis(60);
-/// Ob ein anderes Fenster vorn ist, kostet nur `GetForegroundWindow` und wird in jedem Bild
-/// gefragt.
+/// Solange sich etwas bewegt, wird in jedem Bild nachgesehen, was vorn ist. In Ruhe genügt
+/// [`WATCH`]: Klicks und Lageänderungen wecken die Schleife ohnehin sofort.
 const FRAME: Duration = Duration::from_millis(16);
 /// So lange nach einer Änderung wird in jedem Bild nachgeschaut: ein Terminal, das auf einen
 /// Monitor mit anderer Skalierung zieht, setzt seine Größe danach noch ein paarmal selbst,
@@ -93,7 +93,7 @@ pub fn start(desktop: Arc<dyn Desktop>, hosts: HostMap, hold: FrameHold) {
         mark_following();
         loop {
             deck_win::frame_window::pump_messages();
-            let fg = desktop.foreground().map(|w| w.hwnd);
+            let fg = deck_win::focus::foreground_hwnd();
             let mut now_seen = false;
             if std::mem::take(&mut raised) || fg != seen_fg {
                 seen_fg = fg;
@@ -115,6 +115,10 @@ pub fn start(desktop: Arc<dyn Desktop>, hosts: HostMap, hold: FrameHold) {
             let moved_now = std::mem::take(&mut moved);
             if !held && (released || now_seen || moved_now || Instant::now() < follow_until || seen_at.elapsed() >= WATCH) {
                 seen_at = Instant::now();
+                if released {
+                    // Wer unter dem Vorhang wartet ([`catch_up`]), braucht gleich den nächsten Durchgang.
+                    follow_until = follow_until.max(seen_at + WATCH * 2);
+                }
                 let sudden = SUDDEN.load(Ordering::SeqCst);
                 if watch.step() {
                     // Erst alles weg, was neu gemalt werden muss, dann malen: der alte Rand
@@ -148,7 +152,12 @@ pub fn start(desktop: Arc<dyn Desktop>, hosts: HostMap, hold: FrameHold) {
                     if fading {
                         deck_win::region::wait_frame();
                     }
-                    let got = w.wait(if fading { Duration::ZERO } else { FRAME });
+                    let quiet = !held && !glows.any_lifted() && Instant::now() >= follow_until;
+                    let got = w.wait(match (fading, quiet) {
+                        (true, _) => Duration::ZERO,
+                        (_, true) => WATCH,
+                        _ => FRAME,
+                    });
                     (raised, moved) = (got.foreground, got.moved);
                     glows.take_lift();
                 }
@@ -295,6 +304,12 @@ impl RingLayer {
     pub fn hide_stale(&mut self, rings: &[Ring]) {
         for ring in rings {
             let Some((window, shown)) = self.windows.get_mut(&ring.hwnd) else { continue };
+            if let Some(carried) = shown.as_ref().filter(|old| old.rect != ring.rect).and_then(|old| old.carried_to(ring))
+                && window.move_to(ring.area(), ring.hwnd).is_ok()
+            {
+                *shown = Some(carried);
+                continue;
+            }
             if shown.as_ref().is_some_and(|old| old.rect != ring.rect && !old.moves_to(ring) && !mostly_overlaps(old.rect, ring.rect)) {
                 window.hide();
                 // Ohne Bild kann er nicht mehr nur verschoben werden.

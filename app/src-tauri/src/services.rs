@@ -53,6 +53,8 @@ pub struct Services {
     remote_summary: Option<Arc<SummaryService>>,
     other_sessions: HashMap<String, Env>,
     refs: Arc<Mutex<HashMap<String, Refs>>>,
+    /// Zuletzt gemeldete Zusammenfassung je Session: dieselbe noch einmal weckt den Takt nicht.
+    told_summaries: Arc<Mutex<HashMap<String, Option<String>>>>,
     wake: Wake,
     /// Zusammenfassungen vorab erzeugen (kostet `claude`-Läufe).
     prefetch_summaries: bool,
@@ -82,6 +84,7 @@ impl Services {
             remote_summary: None,
             other_sessions: Default::default(),
             refs: Arc::default(),
+            told_summaries: Arc::default(),
             wake: Arc::new(|| {}),
             prefetch_summaries: false,
             last_prefetch: f64::NEG_INFINITY,
@@ -143,6 +146,7 @@ impl Services {
             remote_summary: None,
             other_sessions: Default::default(),
             refs: Arc::default(),
+            told_summaries: Arc::default(),
             wake,
             prefetch_summaries: HOVER_SUMMARY && HOVER_SUMMARY_PREFETCH,
             last_prefetch: f64::NEG_INFINITY,
@@ -315,20 +319,21 @@ impl Services {
     }
 
     /// Bezüge und (mit `summarize`) die Zusammenfassung im Hintergrund sicherstellen.
-    /// Was ankommt, weckt den Takt (Karte und Tooltip ziehen nach).
+    /// Was sich dabei ändert, weckt den Takt (Karte und Tooltip ziehen nach).
     pub fn request_info(&self, session_id: &str, cwd: &str, lang: Lang, summarize: bool) {
         let Some(s) = self.summary_for(session_id) else { return };
         if !(TICKET_AUTODETECT || summarize) {
             return;
         }
-        let (refs, wake) = (self.refs.clone(), self.wake.clone());
+        let (refs, told, wake) = (self.refs.clone(), self.told_summaries.clone(), self.wake.clone());
         let cb: InfoCallback = Arc::new(move |sid: &str, info: ChatInfo| {
-            if let ChatInfo::Refs(r) = info
-                && let Ok(mut m) = refs.lock()
-            {
-                m.insert(sid.to_string(), r);
+            let news = match info {
+                ChatInfo::Refs(r) => refs.lock().is_ok_and(|mut m| m.insert(sid.to_string(), r.clone()) != Some(r)),
+                ChatInfo::Summary(s) => told.lock().is_ok_and(|mut m| m.insert(sid.to_string(), s.clone()) != Some(s)),
+            };
+            if news {
+                wake();
             }
-            wake();
         });
         s.request(session_id, Some(cwd).filter(|c| !c.is_empty()), lang, summarize && HOVER_SUMMARY, cb);
     }
@@ -341,6 +346,10 @@ impl Services {
             return;
         }
         self.last_prefetch = now;
+        // Nur die offenen Sessions merken: sonst wüchsen beide Listen, solange das Deck läuft.
+        let open = |sid: &String| sessions.iter().any(|(s, _)| s == sid);
+        let _ = self.refs.lock().map(|mut m| m.retain(|sid, _| open(sid)));
+        let _ = self.told_summaries.lock().map(|mut m| m.retain(|sid, _| open(sid)));
         for (sid, cwd) in sessions {
             self.request_info(sid, cwd, lang, self.prefetch_summaries && settled.contains(sid));
         }

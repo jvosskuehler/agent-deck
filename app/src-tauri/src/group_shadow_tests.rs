@@ -164,3 +164,13 @@ fn a_done_agent_brought_to_the_front_glows_as_seen_until_the_deck_takes_over() {
     assert!(w.step(), "wieder fertig, nachdem das Deck es übernommen hat: wieder grün");
     assert_eq!(w.glows[0].strength, strength(Status::Done));
 }
+
+#[test]
+fn a_ring_travels_with_its_window_until_its_new_seam_is_painted() {
+    let paper = RingPaint::Solid(1);
+    let old = Ring { hwnd: Hwnd(1), rect: (0, 0, 640, 1040), width: 2, paint: paper };
+    let next = Ring { rect: (640, 0, 1280, 1040), paint: RingPaint::Solid(2), ..old.clone() };
+    assert!(!old.moves_to(&next), "die Naht muss neu gemalt werden");
+    assert_eq!(old.carried_to(&next), Some(Ring { rect: next.rect, ..old.clone() }));
+    assert_eq!(old.carried_to(&Ring { rect: (640, 0, 1300, 1040), ..next }), None, "andere Größe passt nicht");
+}

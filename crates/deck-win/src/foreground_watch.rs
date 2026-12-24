@@ -6,7 +6,7 @@
 
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -22,6 +22,7 @@ use crate::types::{Error, Result};
 
 static CHANGED: AtomicBool = AtomicBool::new(false);
 static MOVED: AtomicBool = AtomicBool::new(false);
+static WAKE: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// Die Fensterklasse, deren Lageänderungen wecken (UTF-16, ohne Null).
@@ -60,6 +61,7 @@ pub struct Waker(u32);
 
 impl Waker {
     pub fn wake(self) {
+        WAKE.store(true, Ordering::SeqCst);
         // SAFETY: eine leere Nachricht an einen Thread; ist er weg, scheitert sie still.
         let _ = unsafe { PostThreadMessageW(self.0, WM_NULL, WPARAM(0), LPARAM(0)) };
     }
@@ -98,13 +100,23 @@ impl ForegroundWatch {
         Waker(unsafe { GetCurrentThreadId() })
     }
 
-    /// Höchstens `timeout` auf Nachrichten warten und sie abarbeiten; sagt, was seit dem
-    /// letzten Aufruf geschehen ist.
+    /// Höchstens `timeout` warten und dabei Nachrichten abarbeiten; sagt, was seit dem letzten
+    /// Aufruf geschehen ist. Kehrt nur früher zurück, wenn etwas davon geschah oder ein
+    /// [`Waker`] rief: jede Mausbewegung im System stellt hier Ereignisse zu, die nichts bedeuten.
     pub fn wait(&self, timeout: Duration) -> Woken {
-        let ms = timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32;
-        // SAFETY: keine Handles, nur auf Nachrichten oder die Zeit warten.
-        unsafe { MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
-        pump_messages();
+        let until = Instant::now() + timeout;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            // Aufgerundet: ein Rest unter 1 ms liefe sonst als Warten ohne Pause im Kreis.
+            let ms = left.as_micros().div_ceil(1000).min(u128::from(u32::MAX - 1)) as u32;
+            // SAFETY: keine Handles, nur auf Nachrichten oder die Zeit warten.
+            unsafe { MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+            pump_messages();
+            let called = WAKE.swap(false, Ordering::SeqCst);
+            if called || ms == 0 || CHANGED.load(Ordering::SeqCst) || MOVED.load(Ordering::SeqCst) {
+                break;
+            }
+        }
         Woken { foreground: CHANGED.swap(false, Ordering::SeqCst), moved: MOVED.swap(false, Ordering::SeqCst) }
     }
 }

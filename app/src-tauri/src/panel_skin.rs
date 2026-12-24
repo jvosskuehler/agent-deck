@@ -83,6 +83,7 @@ pub fn start(panel: isize) {
 }
 
 fn run(panel: Hwnd, rx: &Receiver<Cmd>) {
+    deck_win::thread_priority::raise_current();
     let mut stage = Stage::new(panel);
     let t0 = Instant::now();
     let ms = || t0.elapsed().as_secs_f64() * 1000.0;
@@ -135,6 +136,8 @@ struct Stage {
     look: Option<Look>,
     image: Vec<u8>,
     spans: Vec<Span>,
+    /// Für welches Aussehen Bild und Ausschnitt gerechnet sind.
+    drawn: Option<Skin>,
     slide: Slide,
     painted: Option<Painted>,
     gone: bool,
@@ -151,6 +154,7 @@ impl Stage {
             look: None,
             image: Vec::new(),
             spans: Vec::new(),
+            drawn: None,
             slide: Slide::closed(),
             painted: None,
             gone: false,
@@ -161,13 +165,7 @@ impl Stage {
 
     fn take(&mut self, cmd: Cmd, now: f64) {
         match cmd {
-            Cmd::Place(look) => {
-                if self.look.map(|l| l.skin) != Some(look.skin) {
-                    self.image = render(&look.skin);
-                    self.spans = interior(&look.skin);
-                }
-                self.look = Some(look);
-            }
+            Cmd::Place(look) => self.look = Some(look),
             Cmd::Open { animate } => self.aim(0.0, animate, now),
             Cmd::Close { animate } => self.aim(1.0, animate, now),
         }
@@ -180,6 +178,12 @@ impl Stage {
 
     fn paint(&mut self) -> Option<Paint> {
         let look = self.look?;
+        // Erst hier: beim Zoomen stehen mehrere Größen an, gezeigt wird nur die letzte.
+        if self.drawn != Some(look.skin) {
+            self.image = render(&look.skin);
+            self.spans = interior(&look.skin);
+            self.drawn = Some(look.skin);
+        }
         if self.slide.closed >= 1.0 {
             self.painted = None;
             return (!std::mem::replace(&mut self.gone, true)).then_some(Paint::Gone);

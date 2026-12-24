@@ -12,6 +12,7 @@ import type { StandbyView } from "../bindings/StandbyView";
 import type { TicketView } from "../bindings/TicketView";
 import type { TooltipView } from "../bindings/TooltipView";
 import type { DictationState, EventName, EventPayloads } from "./contract";
+import { sameContent } from "../logic/equal";
 import { commands, getBackend } from "./index";
 
 type Live<E extends EventName> = [EventPayloads[E] | null, (value: EventPayloads[E]) => void];
@@ -73,6 +74,39 @@ function useLive<E extends EventName>(event: E, initial: () => Promise<EventPayl
 
 export function useDeckView(): DeckView | null {
   return useLive("deck://view", commands.getView)[0];
+}
+
+/**
+ * Nur ein Teil der Ansicht: gezeichnet wird, wenn er sich ändert, nicht bei jeder Meldung
+ * irgendeiner Karte. Für die kleinen Fenster neben dem Panel. `pick` ist je Ansicht fest.
+ */
+export function useDeckPart<T>(pick: (view: DeckView | null) => T): T {
+  const [part, setPart] = useState<T>(() => pick(null));
+  useEffect(() => {
+    let gotEvent = false;
+    let alive = true;
+    const take = (view: DeckView | null) =>
+      setPart((old) => {
+        const next = pick(view);
+        return sameContent(old, next) ? old : next;
+      });
+    const off = getBackend().listen("deck://view", (view) => {
+      gotEvent = true;
+      take(view);
+    });
+    commands
+      .getView()
+      .then((view) => {
+        if (alive && !gotEvent) take(view);
+      })
+      .catch((err) => console.warn("[deck] Startwert für deck://view fehlt:", err));
+    return () => {
+      alive = false;
+      off();
+    };
+    // pick ist je Ansicht fest, siehe oben.
+  }, []);
+  return part;
 }
 
 export function useDock(): DockView | null {

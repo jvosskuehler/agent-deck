@@ -4,7 +4,7 @@
 //! Antwort das ganze Gespräch noch einmal mitschickt; die Summe sagt über die Kosten
 //! nichts. Jede Antwort zählt darum mit den API-Preisen ihres Modells ([`PRICES`], von
 //! platform.claude.com/docs/en/about-claude/pricing, abgerufen 16.11.2026, geprüft
-//! 15.12.2026), umgerechnet in Input-Tokens von Opus 5.5 ([`UNIT_USD_PER_MTOK`]). So
+//! 24.12.2026), umgerechnet in Input-Tokens von Opus 5.5 ([`UNIT_USD_PER_MTOK`]). So
 //! lassen sich Modelle zusammenzählen, und eine Fable-Antwort zählt doppelt so viel wie
 //! dieselbe mit Opus.
 
@@ -28,7 +28,9 @@ const fn p(input: f64, write_5m: f64, write_1h: f64, read: f64, output: f64) -> 
 /// API-Preise je Modell (Standard-Tempo). Haiku 5.5 kostet ab 100 000 Tokens im Prompt das
 /// Fünffache ([`HAIKU_LONG`]). Ein Modell, das hier fehlt, zählt nicht mit (das
 /// Protokoll nennt es).
-pub const PRICES: [(&str, Price); 5] = [
+pub const PRICES: [(&str, Price); 7] = [
+    ("claude-opus-5-6", p(4.0, 5.0, 8.0, 0.20, 20.0)),
+    ("claude-sonnet-5-6", p(2.0, 2.50, 4.0, 0.10, 10.0)),
     ("claude-opus-5-5", p(4.0, 5.0, 8.0, 0.20, 20.0)),
     ("claude-fable-5-2", p(8.0, 10.0, 16.0, 0.20, 40.0)),
     ("claude-sonnet-5-5", p(2.0, 2.50, 4.0, 0.10, 10.0)),

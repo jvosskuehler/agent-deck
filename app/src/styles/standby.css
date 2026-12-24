@@ -11,15 +11,17 @@
   pointer-events: none;
 }
 
-/* Umriss des Landeplatzes im Raster. */
+/* Umriss des Landeplatzes im Raster. Lage hier und bei den Marken über `translate`: das
+ * Gleiten übernimmt der Compositor, statt die Bühne in jedem Bild neu zu setzen. */
 .standby-outline {
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 2;
   border: 2px dashed;
   border-radius: 8px;
   transition:
-    left 200ms ease,
-    top 200ms ease,
+    translate 200ms ease,
     width 200ms ease,
     height 200ms ease,
     opacity 160ms ease;
@@ -54,13 +56,12 @@
 
 .standby-mark {
   position: absolute;
+  top: 0;
   z-index: 27;
   cursor: grab;
   touch-action: none;
   transition:
-    left 260ms ease,
-    right 260ms ease,
-    top 260ms ease,
+    translate 260ms ease,
     width 260ms ease,
     opacity 200ms ease,
     box-shadow 260ms ease,
@@ -389,6 +390,11 @@
 
 .standby-card-bar i[data-running] {
   animation: standby-light 2.2s linear infinite;
+}
+
+/* Die geschlossene Karte bleibt unsichtbar stehen, das Licht soll dann nicht laufen. */
+.standby-card:not([data-open]) .standby-card-bar i[data-running] {
+  animation-play-state: paused;
 }
 
 .standby-card-notes {

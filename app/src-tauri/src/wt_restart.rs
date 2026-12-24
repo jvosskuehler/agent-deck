@@ -131,7 +131,7 @@ impl WtHost {
                 return false;
             }
         };
-        let folder = cwd.filter(|c| std::path::Path::new(c).is_dir()).map_or(block, String::from);
+        let folder = self.reopen_folder(self.env_of(slot), cwd).unwrap_or(block);
         // Der Block in seiner jetzigen Reihenfolge: der neue bekommt den Platz des alten.
         let lying: Vec<String> = self.screen_rows(&win).0.concat();
         let in_block = |s: &&String| s.chars().take(1).collect::<String>() == win;

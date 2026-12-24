@@ -21,12 +21,15 @@ import "../../styles/standby.css";
 
 function Outline({ outline, scheme }: { outline: StandbyOutline; scheme: Scheme }) {
   const tone = toneOf(outline.status, scheme);
+  const box = outlineBox(outline);
   return (
     <div
       className="standby-outline"
       aria-hidden="true"
       style={{
-        ...outlineBox(outline),
+        width: box.width,
+        height: box.height,
+        translate: `${box.left}px ${box.top}px`,
         borderColor: tone.pig,
         background: `color-mix(in srgb, ${tone.fill} 45%, transparent)`,
       }}

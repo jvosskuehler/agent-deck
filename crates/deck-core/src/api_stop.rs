@@ -38,6 +38,8 @@ pub const RATE_LIMIT: &str = "rate_limit";
 /// So viel vom Ende des Transcripts wird gelesen. Nach der Fehlermeldung schreibt Claude
 /// nur noch kleine Einträge; die großen (Protokoll der Anfrage) stehen davor.
 pub const TAIL_BYTES: u64 = 256 * 1024;
+/// Meist steht der letzte Eintrag des Gesprächs schon hier; nur sonst wird mehr gelesen.
+const SHORT_TAIL_BYTES: u64 = 24 * 1024;
 
 /// Eine Antwort, die mit einem API-Fehler endete.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +62,11 @@ fn local_command(rec: &Value) -> bool {
 /// letzte Eintrag des Gesprächs im Hauptverlauf; kaputte Zeilen (auch eine halb
 /// geschriebene letzte) und Unteragenten zählen nicht.
 pub fn last_stop(chunk: &str) -> Option<ApiStop> {
+    decided(chunk).flatten()
+}
+
+/// Wie [`last_stop`]; `None`, wenn in diesem Stück kein Eintrag des Gesprächs steht.
+fn decided(chunk: &str) -> Option<Option<ApiStop>> {
     for rec in chunk.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
         if rec.get("isSidechain").and_then(Value::as_bool) == Some(true) {
             continue;
@@ -67,12 +74,12 @@ pub fn last_stop(chunk: &str) -> Option<ApiStop> {
         match rec.get("type").and_then(Value::as_str) {
             Some("assistant") => {
                 if rec.get("isApiErrorMessage").and_then(Value::as_bool) != Some(true) {
-                    return None;
+                    return Some(None);
                 }
-                let at = parse_iso(text(rec.get("timestamp"))?)?;
-                return Some(ApiStop { at, error: text(rec.get("error")).unwrap_or("unknown").to_string() });
+                let at = text(rec.get("timestamp")).and_then(parse_iso);
+                return Some(at.map(|at| ApiStop { at, error: text(rec.get("error")).unwrap_or("unknown").to_string() }));
             }
-            Some("user") if !local_command(&rec) => return None,
+            Some("user") if !local_command(&rec) => return Some(None),
             _ => {}
         }
     }
@@ -220,7 +227,8 @@ impl ApiStopWatch {
             let seen = self.slots.entry(slot.clone()).or_insert_with(|| Seen { path: path.clone(), len: None, stop: None, told: None });
             let len = std::fs::metadata(&path).ok().map(|m| m.len());
             if seen.path != path || seen.len != len || len.is_none() {
-                seen.stop = len.and_then(|_| read_tail(&path, TAIL_BYTES)).and_then(|t| last_stop(&t));
+                let look = |max| read_tail(&path, max).and_then(|t| decided(&t));
+                seen.stop = len.and_then(|_| look(SHORT_TAIL_BYTES).or_else(|| look(TAIL_BYTES))).flatten();
                 seen.len = len;
                 seen.path = path;
             }

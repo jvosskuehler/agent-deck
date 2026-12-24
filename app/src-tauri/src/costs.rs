@@ -40,12 +40,17 @@ fn state_of(app: &AppHandle) -> Option<Arc<CostsState>> {
     app.try_state::<Arc<CostsState>>().map(|s| s.inner().clone())
 }
 
+/// Läuft der Dienst? Nicht, wenn eine Erweiterung die freie Kachel besitzt.
+pub fn active(app: &AppHandle) -> bool {
+    app.try_state::<Arc<CostsState>>().is_some()
+}
+
 /// Dienst anlegen und starten; der erste Lauf liest schon mit den Ordnern aller Konten.
 pub fn start(app: &AppHandle) {
     let s = shared(app);
     let service = {
         let d = lock(&s.deck);
-        let service = CostService::new(Arc::new(|msg: &str| crate::applog::note(msg)), gate(d.other.clone()));
+        let service = CostService::new(Arc::new(|msg: &str| crate::applog::note(msg)), gate(d.other.clone()), Some(d.paths.app_dir.join("costs-cache.json")));
         service.set_input(roots(&d), &d.ticket_prefix());
         service
     };

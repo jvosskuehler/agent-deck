@@ -41,3 +41,18 @@ fn a_linked_file_is_written_through_and_stays_a_link() {
     assert_eq!(std::fs::read(&real).unwrap(), b"neu");
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
 }
+
+#[test]
+fn several_writers_of_one_file_all_get_through_and_leave_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("A1.json");
+    let failed: usize = std::thread::scope(|s| {
+        let writers: Vec<_> = (0..4).map(|n| s.spawn({
+            let path = &path;
+            move || (0..50).filter(|_| atomic_write(path, format!("{n}").as_bytes()).is_err()).count()
+        })).collect();
+        writers.into_iter().map(|w| w.join().unwrap()).sum()
+    });
+    assert_eq!(failed, 0);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "keine Zwischendatei bleibt liegen");
+}

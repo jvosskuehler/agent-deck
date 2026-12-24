@@ -15,9 +15,10 @@ use tauri::{AppHandle, Emitter};
 
 use deck_services::heartbeat::Beater;
 
+use crate::native;
 use crate::state::{lock, shared};
 use crate::tooltip;
-use crate::ui_windows::{SETTINGS, TICKET, get};
+use crate::ui_windows::{SETTINGS, TICKET, raw_hwnd};
 
 static NUDGE: OnceLock<Mutex<Sender<()>>> = OnceLock::new();
 
@@ -35,8 +36,9 @@ pub fn wake() {
 
 /// Hat ein Dialog des Decks den Fokus? Dann fokussiert das Deck keinen neuen Agenten.
 fn modal(app: &AppHandle) -> bool {
-    let visible = |label| get(app, label).is_some_and(|w| w.is_visible().unwrap_or(false));
-    let focused = |label| get(app, label).is_some_and(|w| w.is_focused().unwrap_or(false));
+    // Win32 statt Tauri: dessen Abfragen laufen über den Hauptthread, dreimal je Takt.
+    let visible = |label| native::is_visible(raw_hwnd(app, label));
+    let focused = |label| deck_win::focus::foreground_hwnd().is_some_and(|h| h.0 == raw_hwnd(app, label));
     visible(TICKET) || (visible(SETTINGS) && focused(SETTINGS))
 }
 
@@ -46,6 +48,7 @@ pub fn tick(app: &AppHandle, beater: &mut Beater) {
     let modal = modal(app);
     let now = crate::now();
     let parked = crate::standby::parked_set(app);
+    let costs_on = crate::costs::active(app);
     let (mut view, app_dir, ext, notes, settings, costs) = {
         let mut d = lock(&s.deck);
         d.modal = modal;
@@ -73,7 +76,7 @@ pub fn tick(app: &AppHandle, beater: &mut Beater) {
             })
             .collect();
         // Kostenfenster: Ordner der Konten, Projektkürzel und die freie Kachel daneben.
-        let costs = crate::costs::tick_input(&mut d, &v);
+        let costs = costs_on.then(|| crate::costs::tick_input(&mut d, &v));
         (v, d.paths.app_dir.clone(), d.ext.clone(), notes, settings, costs)
     };
     if let Some(settings) = settings {
@@ -99,7 +102,9 @@ pub fn tick(app: &AppHandle, beater: &mut Beater) {
     if changed {
         let _ = app.emit("deck://view", &view);
     }
-    crate::costs::after_tick(app, costs);
+    if let Some(costs) = costs {
+        crate::costs::after_tick(app, costs);
+    }
     for e in ext.iter() {
         e.after_tick(app);
     }

@@ -77,7 +77,15 @@ impl Ring {
 
     /// Ist `next` derselbe Ring, nur verschoben? Dann zieht das Bild mit.
     pub fn moves_to(&self, next: &Ring) -> bool {
-        self.width == next.width && self.paint == next.paint && shifted(&[self.rect], &[next.rect]).is_some()
+        self.paint == next.paint && self.carried_to(next).is_some()
+    }
+
+    /// Der alte Ring am Platz von `next`, wenn er dort passt (gleiche Größe). Beim Tauschen
+    /// zweier Kacheln ändert sich nur die Naht: bis sie neu gemalt ist, zieht der alte mit,
+    /// statt zu fehlen (gemessen 24.12.2026, tools/probe, `reorder`: 31 ms ohne Ring).
+    pub fn carried_to(&self, next: &Ring) -> Option<Ring> {
+        let same_size = self.width == next.width && shifted(&[self.rect], &[next.rect]).is_some();
+        same_size.then(|| Ring { rect: next.rect, ..self.clone() })
     }
 }
 

@@ -56,7 +56,7 @@ impl WtHost {
 
     /// Der Arbeitsordner für den Start: unter Windows nur, wenn es ihn gibt. In WSL zählt,
     /// dass er in der Distro liegt; nachsehen ginge erst, wenn die Distro läuft.
-    fn reopen_folder(&self, env: Env, cwd: Option<&str>) -> Option<String> {
+    pub(super) fn reopen_folder(&self, env: Env, cwd: Option<&str>) -> Option<String> {
         let cwd = cwd.filter(|c| !c.trim().is_empty())?;
         if let Some(l) = self.setup.remote.as_ref().filter(|_| env == Env::Remote) {
             return l.remote.to_linux(cwd).map(|_| cwd.to_string());
@@ -75,9 +75,10 @@ impl WtHost {
         let (spot, _, _) = self.next_spot(win);
         let target = spot.as_ref().map(|(_, r)| *r);
         self.pending.insert(name.to_string(), (self.clock)());
+        self.closing.remove(name);
         self.remember_env(name, env);
         let line = self.window_line(env, name, folder, argv, spot.as_ref().map(|(sp, _)| sp), account);
-        let (launcher, d, hold) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone());
+        let (launcher, d, hold, shelf) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone(), self.parked_now.clone());
         let name = name.to_string();
         self.worker.run(move || {
             let d = d.as_ref();
@@ -91,7 +92,15 @@ impl WtHost {
                     Some(w) => w(t),
                     None => std::thread::sleep(t),
                 };
-                restart::hide_when_open(d, &name, front, &pause, &|| true);
+                // Vom Nutzer inzwischen zurückgeholt? Dann bleibt es zu sehen. Beim Start kann
+                // die Ablage ihren Bestand noch nicht gemeldet haben: das heißt nicht zurückgeholt.
+                let was_parked = std::cell::Cell::new(false);
+                let still_parked = || {
+                    let parked = shelf.read().is_ok_and(|p| p.contains(&name));
+                    was_parked.set(was_parked.get() || parked);
+                    parked || !was_parked.get()
+                };
+                restart::hide_when_open(d, &name, front, &pause, &still_parked);
             });
         });
     }

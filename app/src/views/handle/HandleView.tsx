@@ -8,23 +8,28 @@
 
 import { useState } from "react";
 import { isNative } from "../../ipc";
-import { useDeckView, useDock } from "../../ipc/hooks";
-import { normalizeEdge } from "../../logic/dock";
+import { useDeckPart, useDock } from "../../ipc/hooks";
+import { normalizeEdge, normalizePhase } from "../../logic/dock";
 import { handleLook, syncedDelay } from "../../logic/status";
 import { useScheme } from "../useScheme";
 import "../../styles/handle.css";
 
 export function HandleView() {
-  const view = useDeckView();
+  const urgent = useDeckPart((v) => v?.urgent ?? null);
   const dock = useDock();
   const edge = normalizeEdge(dock?.edge ?? "top");
   const scheme = useScheme();
-  const look = handleLook(view?.urgent ?? null, scheme);
+  const look = handleLook(urgent, scheme);
   const [delay] = useState(() => syncedDelay(performance.now()));
   const vertical = edge === "left" || edge === "right";
 
   const handle = (
-    <div className="handle-window" data-edge={edge} data-native={isNative() || undefined}>
+    <div
+      className="handle-window"
+      data-edge={edge}
+      data-phase={normalizePhase(edge, dock?.phase ?? "closed")}
+      data-native={isNative() || undefined}
+    >
       <div
         className={`handle${look.breathe ? " breathe" : ""}`}
         data-vertical={vertical || undefined}

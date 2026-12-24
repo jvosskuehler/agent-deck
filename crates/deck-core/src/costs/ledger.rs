@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::line::read_line;
+use super::line::{TicketRules, read_line};
 use super::price::CostMix;
 use super::view::{CostModel, CostRange, CostSeries, CostView, RANGES, RangeSpec};
 
@@ -22,6 +22,8 @@ struct Booked {
     current: Option<u32>,
     model: u16,
     mix: CostMix,
+    /// Kennung der Antwort ([`id_of`]).
+    id: u64,
 }
 
 /// Was der Ledger je Transcript-Datei weiß.
@@ -31,7 +33,7 @@ struct Track {
     parent: Option<String>,
     current: Option<u32>,
     tickets: BTreeSet<u32>,
-    /// (Zeit, Ticket) je Treffer, für Subagenten.
+    /// (Zeit, Ticket) je Wechsel, für Subagenten.
     timeline: Vec<(f64, u32)>,
     replies: Vec<Booked>,
 }
@@ -52,8 +54,12 @@ type Attributed = (f64, Option<u32>, u16, CostMix);
 /// Alle Antworten der letzten Wochen mit Kosten und Ticket-Hinweisen.
 #[derive(Debug, Clone, Default)]
 pub struct CostLedger {
+    rules: TicketRules,
     tracks: HashMap<String, Track>,
-    seen: HashSet<String>,
+    /// Seit wann dieses Gedächtnis wächst (Unix-Sekunden, 0 = noch nie gespeichert).
+    pub born: f64,
+    /// Kennungen aller gemerkten Antworten.
+    seen: HashSet<u64>,
     tickets: Vec<String>,
     ticket_ix: HashMap<String, u32>,
     models: Vec<String>,
@@ -61,7 +67,18 @@ pub struct CostLedger {
     pub unpriced: HashMap<String, u64>,
 }
 
+/// Kennung einer Antwort als Zahl (FNV-1a, 64 Bit): bei hunderttausend Antworten im
+/// Gedächtnis ein Zehntel des Platzes. Fest, weil sie gespeichert wird.
+fn id_of(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
 impl CostLedger {
+    /// Leer, mit eigenen Regeln für die Tickets (sonst [`CostLedger::default`]).
+    pub fn with_rules(rules: TicketRules) -> CostLedger {
+        CostLedger { rules, ..CostLedger::default() }
+    }
+
     fn ticket(&mut self, name: &str) -> u32 {
         if let Some(i) = self.ticket_ix.get(name) {
             return *i;
@@ -85,10 +102,10 @@ impl CostLedger {
     /// Eine Zeile der Datei `key` verbuchen. `parent` = Sitzung eines Subagenten
     /// (Schlüssel ihrer Datei). Gibt zurück, ob eine neue Antwort dazukam.
     pub fn add_line(&mut self, key: &str, parent: Option<&str>, line: &str, prefix: &str) -> bool {
-        let Some(f) = read_line(line, prefix) else { return false };
+        let Some(f) = read_line(line, prefix, &self.rules) else { return false };
         let hits: Vec<u32> = f.hits.iter().map(|h| self.ticket(h)).collect();
         let model = f.reply.as_ref().map(|r| self.model(&r.model));
-        let new_id = f.reply.as_ref().is_some_and(|r| self.seen.insert(r.id.clone()));
+        let new_id = f.reply.as_ref().is_some_and(|r| self.seen.insert(id_of(&r.id)));
         let track = self.tracks.entry(key.to_string()).or_default();
         if track.parent.is_none() {
             track.parent = parent.map(String::from);
@@ -96,14 +113,18 @@ impl CostLedger {
         for h in hits {
             track.current = Some(h);
             track.tickets.insert(h);
-            track.timeline.push((f.at, h));
+        }
+        if let Some(now) = track.current.filter(|_| !f.hits.is_empty())
+            && track.timeline.last().is_none_or(|(_, before)| *before != now)
+        {
+            track.timeline.push((f.at, now));
         }
         if let Some(name) = f.unpriced {
             *self.unpriced.entry(name).or_default() += 1;
         }
         match (f.reply, model) {
             (Some(r), Some(m)) if new_id => {
-                track.replies.push(Booked { at: f.at, current: track.current, model: m, mix: r.mix });
+                track.replies.push(Booked { at: f.at, current: track.current, model: m, mix: r.mix, id: id_of(&r.id) });
                 true
             }
             _ => false,
@@ -113,7 +134,13 @@ impl CostLedger {
     /// Antworten vor `before` vergessen (die Ansicht reicht 30 Tage zurück).
     pub fn prune(&mut self, before: f64) {
         for t in self.tracks.values_mut() {
-            t.replies.retain(|r| r.at >= before);
+            t.replies.retain(|r| {
+                let keep = r.at >= before;
+                if !keep {
+                    self.seen.remove(&r.id);
+                }
+                keep
+            });
         }
     }
 
@@ -214,6 +241,9 @@ impl CostLedger {
         }
     }
 }
+
+#[path = "ledger_saved.rs"]
+mod saved;
 
 #[cfg(test)]
 #[path = "ledger_tests.rs"]

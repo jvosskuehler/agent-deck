@@ -27,6 +27,9 @@ Das Panel misst seinen natürlichen Inhalt und meldet ihn mit `panel_content_siz
 setzt daraufhin die Fenstergröße. Ein- und Ausklappen entscheidet Rust (Zeigerposition)
 und meldet es mit `deck://dock`.
 
+Alle Fenster teilen sich einen Seitenprozess der WebView2 (`--process-per-site` in
+`ui_windows.rs`): rund 27 MB je Fenster weniger. Stürzt er ab, startet `ui_watch` das Deck neu.
+
 Das Panel-Fenster ist deckend: eine durchsichtige WebView2 glättet Schrift nur in
 Graustufen, ClearType braucht deckenden Grund (und keine Ebene mit `position: fixed`,
 `transform` oder `will-change` um die Schrift). Runde Ecken, Randlinie, Schatten und das
@@ -176,7 +179,8 @@ Deck die Prozesse, die aus ihr stammen, samt Nachkommen von oben nach unten, wen
 selben Slot keine neue Shell läuft (`deck_core::orphans::abandoned`). Nie Claude, das
 Deck, Docker, Konsolenwirte oder Prozesse in Sitzung 0; danach prüft es, dass Prozesse
 weg und Ports frei sind, und schreibt das Ergebnis ins Protokoll. Was nicht zu beenden
-war, versucht es kein zweites Mal.
+war, versucht es kein zweites Mal. Verschont bleiben Hintergrund-Agenten samt ihren
+Befehlen: Chats, die Claude vom Fenster löst, und `deck-worker` (`orphans/targets.rs`).
 - Zugeordnet wird über die Eltern-Kette aus Schnappschüssen und, wo die gerissen ist, über
   die Herkunftsmarke `AGENT_DECK_SHELL` in der Umgebung (`docs/DATEIEN.md`).
 - Gemerkt wird in `%LOCALAPPDATA%\claude-agent-deck\orphans.json`, damit ein Neustart
@@ -189,7 +193,8 @@ war, versucht es kein zweites Mal.
   `projects/**/*.jsonl` aller Konten (Hauptkonto und weitere, gleiche Ordner nur einmal)
   und rechnet daraus Tokenkosten je Ticket (`deck_core::costs`). Er schickt die Ansicht nur,
   wenn sie sich geändert hat. Aus den Transcripts verlassen nur Ticket-Ids, Zeiten und
-  Zahlen den Dienst.
+  Zahlen den Dienst. Sein Gedächtnis liegt in `costs-cache.json` (alle 10 min gespeichert);
+  ein Neustart liest nur nach, was danach kam.
 - Ticket einer Antwort: der worktree, in dem die Sitzung zuletzt gearbeitet hat
   (`<repo>.wt/<slug>` aus dem Ticket-Dialog, `wt/<nummer>-<kürzel>`, Branch mit Ticket),
   erkannt wie auf den Karten (`ref_sources`) mit dem Projektkürzel des Decks

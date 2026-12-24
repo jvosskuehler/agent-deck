@@ -12,6 +12,8 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use serde_json::Value;
 /// Name des Ordners unter `%LOCALAPPDATA%`, gemeinsam mit der Python-Fassung.
@@ -132,10 +134,26 @@ pub fn strip_bom(text: &str) -> &str {
     text.strip_prefix('\u{FEFF}').unwrap_or(text)
 }
 
-/// Atomar schreiben: erst `<path>.tmp`, dann ersetzen, nie halbe Dateien. Legt den
-/// Zielordner bei Bedarf an.
+static WRITES: AtomicU32 = AtomicU32::new(0);
+
+/// Atomar schreiben: erst eine Zwischendatei daneben, dann ersetzen, nie halbe Dateien.
+/// Legt den Zielordner bei Bedarf an. Die Zwischendatei heißt je Prozess und Aufruf anders:
+/// zwei Hooks desselben Agenten schreiben sonst in dieselbe und verlieren eine Meldung.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    atomic_write_with(path, bytes, ".tmp")
+    let n = WRITES.fetch_add(1, Ordering::Relaxed);
+    atomic_write_with(path, bytes, &format!(".{}-{n}.tmp", std::process::id()))
+}
+
+/// Ersetzen, auch wenn ein anderer die Zieldatei in diesem Moment liest oder selbst ersetzt:
+/// Windows meldet dann kurz „kein Zugriff“.
+fn replace(tmp: &Path, path: &Path) -> io::Result<()> {
+    for wait_ms in [1, 2, 4, 8, 16] {
+        match fs::rename(tmp, path) {
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => std::thread::sleep(Duration::from_millis(wait_ms)),
+            done => return done,
+        }
+    }
+    fs::rename(tmp, path)
 }
 
 /// Wie [`atomic_write`], aber über die Zwischendatei `<path><suffix>`. Ein eigenes
@@ -153,7 +171,7 @@ pub fn atomic_write_with(path: &Path, bytes: &[u8], suffix: &str) -> io::Result<
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(suffix);
     let tmp = PathBuf::from(tmp);
-    let written = fs::File::create(&tmp).and_then(|mut f| f.write_all(bytes)).and_then(|()| fs::rename(&tmp, path));
+    let written = fs::File::create(&tmp).and_then(|mut f| f.write_all(bytes)).and_then(|()| replace(&tmp, path));
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }

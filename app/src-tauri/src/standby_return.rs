@@ -67,6 +67,8 @@ pub(crate) fn land(app: &AppHandle, d: &dyn Desktop, thumbs: &Thumbs, hwnd: Hwnd
 /// Das Abbild steht auf `cell`: Fenster darunter, Slot aus der Ablage, Block neu kacheln.
 fn arrive(app: &AppHandle, d: &dyn Desktop, thumbs: &Thumbs, hwnd: Hwnd, slot: &str, cell: Area, order: Vec<String>) {
     let _ = d.place(hwnd, rect(cell));
+    // Ein Weglegen kurz davor kann es eben noch versteckt haben.
+    let _ = d.set_visible(hwnd, true);
     let s = shared(app);
     {
         let mut c = lock(&s.standby);

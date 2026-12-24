@@ -27,7 +27,8 @@ pub enum Protected {
 
 /// Programme des Decks (Kleinschreibung, ohne `.exe`); `deck-watchdog` gab es bis
 /// 24.11.2026 und kann auf alten Installationen noch laufen.
-const DECK_EXES: [&str; 8] = ["agent-deck", "deck-console", "deck-report", "deck-statusline", "deck-watchdog", "deck-setup", "deck-wsl", "deck-remote"];
+const DECK_EXES: [&str; 9] =
+    ["agent-deck", "deck-console", "deck-report", "deck-statusline", "deck-watchdog", "deck-setup", "deck-wsl", "deck-remote", "deck-worker"];
 /// Programmordner des Decks unter `%LOCALAPPDATA%`.
 const DECK_DIR: &str = "\\claude-agent-deck\\";
 const CONSOLE_EXES: [&str; 2] = ["conhost", "openconsole"];

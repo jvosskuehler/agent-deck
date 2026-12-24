@@ -62,6 +62,11 @@ pub struct Thumbs {
     rects: Rects,
 }
 
+/// Wer in Windows Animationen abgestellt hat, bekommt das Bild sofort am Ziel.
+fn motion_ms(ms: u32) -> u32 {
+    if crate::glide::animations_enabled() { ms } else { 0 }
+}
+
 impl Thumbs {
     /// Startet den besitzenden Thread („standby-thumbs“). In Tests oder wenn Eingriffe
     /// gesperrt sind ([`crate::forbid_effects`]), kommt ein Griff zurück, dessen Methoden
@@ -93,7 +98,7 @@ impl Thumbs {
     pub fn grow(&self, id: ThumbId, src: Hwnd, from: Rect, to: Rect, ring: (u32, i32), ms: u32) {
         let (ring_rgb, ring_px) = ring;
         self.send(Cmd::Show { id, src, rect: from, ring_rgb, ring_px, alpha: 0 });
-        self.send(Cmd::Glide { id, rect: to, ms, hide: false, fade: Fade::In });
+        self.send(Cmd::Glide { id, rect: to, ms: motion_ms(ms), hide: false, fade: Fade::In });
     }
 
     /// Ab jetzt folgt das Bild in jedem Bildschirmbild dem Mauszeiger: obere linke Ecke
@@ -107,18 +112,18 @@ impl Thumbs {
     /// Nicht mehr folgen und in `ms` Millisekunden weich nach `rect` ziehen (Lage und
     /// Größe, kubisch auslaufend). `ms == 0` springt.
     pub fn glide(&self, id: ThumbId, rect: Rect, ms: u32) {
-        self.send(Cmd::Glide { id, rect, ms, hide: false, fade: Fade::None });
+        self.send(Cmd::Glide { id, rect, ms: motion_ms(ms), hide: false, fade: Fade::None });
     }
 
     /// Wie [`Thumbs::glide`], am Ziel wird das Bild versteckt.
     pub fn glide_and_hide(&self, id: ThumbId, rect: Rect, ms: u32) {
-        self.send(Cmd::Glide { id, rect, ms, hide: true, fade: Fade::None });
+        self.send(Cmd::Glide { id, rect, ms: motion_ms(ms), hide: true, fade: Fade::None });
     }
 
     /// Wie [`Thumbs::glide_and_hide`], dabei blendet das Bild in der zweiten Hälfte aus
     /// ([`Fade::Out`]). So schrumpft ein Fenster in eine Marke.
     pub fn shrink_away(&self, id: ThumbId, rect: Rect, ms: u32) {
-        self.send(Cmd::Glide { id, rect, ms, hide: true, fade: Fade::Out });
+        self.send(Cmd::Glide { id, rect, ms: motion_ms(ms), hide: true, fade: Fade::Out });
     }
 
     /// Das Bild sofort verstecken und bei DWM abmelden.

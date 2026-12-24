@@ -17,6 +17,10 @@ export function useTileTip(enabled: boolean, onShown?: (slot: string, el: HTMLEl
   const hovering = useRef<string | null>(null);
   const shown = useRef<string | null>(null);
   const hiddenAt = useRef(0);
+  // Über Refs, damit `enter` dieselbe Funktion bleibt: sonst zeichneten sich beim Auf- und
+  // Einklappen, mitten im Gleiten, alle Karten neu.
+  const live = useRef({ enabled, onShown });
+  live.current = { enabled, onShown };
 
   const clearTimer = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -34,7 +38,7 @@ export function useTileTip(enabled: boolean, onShown?: (slot: string, el: HTMLEl
 
   const enter = useCallback(
     (slot: string, el: HTMLElement) => {
-      if (!enabled) return;
+      if (!live.current.enabled) return;
       hovering.current = slot;
       clearTimer();
       const warm = performance.now() - hiddenAt.current < WARM_WINDOW_MS;
@@ -44,12 +48,12 @@ export function useTileTip(enabled: boolean, onShown?: (slot: string, el: HTMLEl
           if (hovering.current !== slot || !el.isConnected) return;
           shown.current = slot;
           void commands.hoverTile(slot, el);
-          onShown?.(slot, el);
+          live.current.onShown?.(slot, el);
         },
         warm ? WARM_MS : SHOW_MS,
       );
     },
-    [enabled, onShown],
+    [],
   );
 
   const leave = useCallback(
