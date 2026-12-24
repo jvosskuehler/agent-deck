@@ -25,8 +25,8 @@ name = "deck-worker"
 path = "src/bin/deck-worker.rs"
 
 [dependencies]
-deck-core = { version = "0.7.0", path = "../deck-core" }
-deck-win = { version = "0.7.0", path = "../deck-win" }
+deck-core = { version = "0.8.0", path = "../deck-core" }
+deck-win = { version = "0.8.0", path = "../deck-win" }
 # AES-256-GCM für das Token von Claude Desktop (Chromium-„v10“-Blob). Die Python-
 # Fassung nahm Windows CNG; eine reine Rust-Crate ist hier kürzer und testbar.
 aes-gcm = "0.10.3"
