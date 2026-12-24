@@ -269,6 +269,15 @@ fn a_pinned_account_that_is_not_signed_in_fails_without_starting_claude() {
 }
 
 #[test]
+fn a_resumed_worker_no_longer_insists_on_the_account_it_was_started_with() {
+    let r = rig(vec![vec![INIT, OK]], vec![account("main", 95, 50), account("a2", 10, 100)]);
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &r.clock, alive: &|_| true };
+    let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), account: Some("main".into()), resume: Some("s1".into()), ..Spec::default() };
+    assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
+    assert_eq!(read_record(&r.places, "w1").unwrap().account, "a2");
+}
+
+#[test]
 fn a_manual_switch_request_is_carried_out_between_lines() {
     let r = rig(vec![vec![INIT, r#"{"type":"assistant"}"#, OK]], vec![account("main", 10, 50), account("uke", 10, 100)]);
     deck_core::paths::save_json(&r.places.switch_request("w1"), &serde_json::json!({"to": "uke"})).unwrap();

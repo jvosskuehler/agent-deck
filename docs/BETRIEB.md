@@ -386,7 +386,8 @@ Platz. `--after a,b` wartet, bis diese Arbeiter `done` sind; ein gescheiterter o
 gestoppter Vorgänger hält auf, bis er fortgesetzt und fertig ist. Einen Verteiler gibt es
 nicht: jeder Aufseher fragt selbst, alle unter derselben Sperre (`workers\.lock`), und wählt
 sein Konto mit Blick auf die anderen: erst Konten mit weniger als 4 Arbeitern
-(`--per-account`), darunter das, dessen Woche zuerst endet.
+(`--per-account`), darunter das, dessen Woche zuerst endet. `--account` gilt nur für den ersten
+Start; fortgesetzt wählt auch dieser Arbeiter nach den Grenzen.
 
 `start` kehrt sofort zurück. Der Aufseher läuft losgelöst (eigene Prozessgruppe, keine
 Konsole, nach Möglichkeit außerhalb des Job-Objekts); `taskkill /F /T` auf den Aufrufer

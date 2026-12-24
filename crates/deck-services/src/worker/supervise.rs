@@ -95,7 +95,8 @@ impl Supervisor<'_> {
     }
 
     fn run(&mut self) -> Phase {
-        let mut pinned = self.spec.account.clone();
+        // Nur für den ersten Start: fortgesetzt führte der alte Wunsch an allen Grenzen vorbei.
+        let mut pinned = self.spec.account.clone().filter(|_| self.spec.resume.is_none());
         loop {
             let account = match self.choose(pinned.take()) {
                 Ok(a) => a,
