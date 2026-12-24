@@ -346,7 +346,8 @@ unterbrochene Unteragenten danach per SendMessage fortsetzen.
 | `workers\<name>.events.jsonl` | Ereignisprotokoll: je Zeile `t`, `type` und nur Zahlen oder Ids (`five_hour`, `five_hour_reset`, `week`, `week_reset`, `running`, `pid`, `from`/`to` beim Wechsel). Nie Prompt- oder Antworttext. Über 2 MB fängt es neu an. |
 | `workers\<name>.spec.json` | Auftrag samt Argumenten für den Aufseher; weg, sobald der Arbeiter `done` ist (sonst braucht ihn `resume`). |
 | `workers\.lock` | Leer; unter dieser Dateisperre vergeben die Aufseher Plätze und Konten. |
-| `worker_limits.json` | `max_workers`, `per_account`, `week` (Konto-Id → `{"percent", "until"}`, `until` in Unix-Sekunden oder weggelassen). Schreibt nur `deck-worker limit`; bewusst nicht in `deck_settings.json`, die das Deck ganz überschreibt. |
+| `mod\arbeiter-zeile\` | Mod für Claude Code (Zeile unter der Eingabe), von der App bei jedem Start auf Stand gebracht; liest `workers\*.json`. |
+| `worker_limits.json` | `max_workers`, `per_account`, `week` (Konto-Id → `{"percent", "until"}`, `until` in Unix-Sekunden oder weggelassen; fehlt `week`, gilt `worker_week_limit` aus `deck_settings.json`). Schreibt nur `deck-worker limit`; bewusst nicht in `deck_settings.json`, die das Deck ganz überschreibt. |
 | `workers\<name>.inbox\*.json`, `workers\<name>.switch` | Aufträge von `send` und `switch`; der Aufseher nimmt sie binnen einer Sekunde und löscht sie. |
 
 Jede `rate_limit_event` schreibt der Aufseher nach `state\usage-live\<konto>.json` für

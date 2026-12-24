@@ -1,0 +1,7 @@
+{
+  "name": "arbeiter-zeile",
+  "version": "1.0.0",
+  "description": "Agent Deck: Arbeiter und Subagents dieses Chats in einer Zeile unter der Eingabe, zum Ausklappen",
+  "author": { "name": "Agent Deck" },
+  "types": "./types/index.d.ts"
+}

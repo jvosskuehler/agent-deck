@@ -13,8 +13,9 @@ use super::rules::SWITCH_AT;
 use crate::account_choice::Standing;
 
 pub const LIMITS_FILE: &str = "worker_limits.json";
-/// Früherer Ort der Wochengrenzen in `deck_settings.json`; gilt, bis es die Datei gibt.
+/// Früherer Ort der Wochengrenzen in `deck_settings.json`; gilt, bis die Datei selbst welche nennt.
 pub const OLD_KEY: &str = "worker_week_limit";
+const WEEK_KEY: &str = "week";
 pub const MAX_WORKERS: usize = 8;
 /// Mehr Arbeiter auf einem Konto leeren sein 5-Stunden-Fenster in Minuten.
 pub const PER_ACCOUNT: usize = 4;
@@ -45,12 +46,22 @@ impl Default for Limits {
 impl Limits {
     /// Aus der Datei; fehlt sie oder ist sie unlesbar, aus den alten Einstellungen.
     pub fn read(file: Option<&Value>, settings: &Map<String, Value>) -> Limits {
-        if let Some(l) = file.and_then(|v| serde_json::from_value::<Limits>(v.clone()).ok()) {
-            return l;
+        let own = file.and_then(|v| serde_json::from_value::<Limits>(v.clone()).ok());
+        if own.is_some() && file.is_some_and(|v| v.get(WEEK_KEY).is_some()) {
+            return own.unwrap_or_default();
         }
         let old = settings.get(OLD_KEY).and_then(Value::as_object);
         let week = old.into_iter().flatten().filter_map(|(id, p)| Some((id.clone(), WeekLimit { percent: p.as_i64().filter(|p| (1..=100).contains(p))?, until: None })));
-        Limits { week: week.collect(), ..Limits::default() }
+        Limits { week: week.collect(), ..own.unwrap_or_default() }
+    }
+
+    /// Für die Datei; ohne eigene Wochengrenzen (`own_week` = nein) bleiben die alten Einstellungen maßgeblich.
+    pub fn to_file(&self, own_week: bool) -> Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if !own_week && let Some(m) = v.as_object_mut() {
+            m.remove(WEEK_KEY);
+        }
+        v
     }
 
     pub fn week_percent(&self, account: &str, now: f64) -> i64 {
@@ -97,6 +108,15 @@ mod tests {
         assert!(!l.apply("a", week(70), 0.0).has_room() && l.apply("a", week(69), 0.0).has_room());
         assert!(!l.apply("b", week(95), 0.0).has_room() && l.apply("b", week(92), 0.0).has_room());
         assert_eq!(l.apply("c", week(92), 0.0), week(92));
+    }
+
+    #[test]
+    fn a_file_without_weeks_of_its_own_leaves_them_to_the_old_setting() {
+        let old = json!({"worker_week_limit": {"main": 1}});
+        let l = Limits::read(Some(&Limits { max_workers: 20, ..Limits::default() }.to_file(false)), old.as_object().unwrap());
+        assert_eq!((l.max_workers, l.week_percent("main", 0.0)), (20, 1));
+        let l = Limits::read(Some(&Limits::default().to_file(true)), old.as_object().unwrap());
+        assert_eq!(l.week_percent("main", 0.0), 90, "eigene Wochen, auch keine, gehen vor");
     }
 
     #[test]

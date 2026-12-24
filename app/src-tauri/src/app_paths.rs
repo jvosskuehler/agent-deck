@@ -22,6 +22,17 @@ pub const WT_LOGIN_FILE: &str = "wt_login.ps1";
 /// Dasselbe für Agenten in WSL (`deck-wsl.exe` startet es in der Distro über `/mnt/c/…`).
 pub const WT_AGENT_SH: &str = include_str!("../../../resources/wt_agent.sh");
 pub const WT_AGENT_SH_FILE: &str = "wt_agent.sh";
+/// Claude-Code-Mod „arbeiter-zeile“: Arbeiter und Subagents eines Chats unter der Eingabe.
+/// `wt_agent.ps1` nennt den Ordner in `CLAUDE_CODE_PLUGIN_DIRS`.
+pub const MOD_DIR: &str = "mod/arbeiter-zeile";
+const MOD_FILES: [(&str, &str); 5] = [
+    ("types/index.d.ts", include_str!("../../../resources/mod/arbeiter-zeile/types/index.d.ts")),
+    ("hooks/lines.ts", include_str!("../../../resources/mod/arbeiter-zeile/hooks/lines.ts")),
+    ("hooks/register.tsx", include_str!("../../../resources/mod/arbeiter-zeile/hooks/register.tsx")),
+    ("hooks/hooks.json", include_str!("../../../resources/mod/arbeiter-zeile/hooks/hooks.json")),
+    // Zuletzt: erst mit dem Manifest gilt der Ordner als Mod.
+    (".claude-plugin/plugin.json", include_str!("../../../resources/mod/arbeiter-zeile/.claude-plugin/plugin.json")),
+];
 /// Taskleisten-Symbol der Terminal-Agenten (`tools/make_icons.py`), ebenso eingebaut.
 /// Windows liest es aus einer Datei, darum muss es auf der Platte liegen.
 pub const AGENT_ICON: &[u8] = include_bytes!("../../../resources/agent-taskbar.ico");
@@ -116,13 +127,18 @@ pub fn prepare(p: &Paths) {
     let _ = fs::create_dir_all(&p.state_dir);
     // Das Shell-Skript immer mit LF: ein CR am Zeilenende verstünde bash als Teil des Befehls.
     let sh = WT_AGENT_SH.replace('\r', "");
+    let mod_dir = p.app_dir.join(MOD_DIR);
+    let mods = MOD_FILES.map(|(name, text)| (mod_dir.join(name), text.as_bytes()));
     let built_in: [(PathBuf, &[u8]); 4] = [
         (p.wt_agent_script(), WT_AGENT_SCRIPT.as_bytes()),
         (p.wt_login_script(), WT_LOGIN_SCRIPT.as_bytes()),
         (p.wt_agent_sh(), sh.as_bytes()),
         (p.agent_icon(), AGENT_ICON),
     ];
-    for (path, bytes) in built_in {
+    for (path, bytes) in built_in.into_iter().chain(mods) {
+        if let Some(dir) = path.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
         if fs::read(&path).ok().as_deref() != Some(bytes)
             && let Err(e) = paths::atomic_write(&path, bytes)
         {
@@ -147,6 +163,10 @@ mod tests {
         assert_eq!(fs::read_to_string(p.wt_agent_script()).unwrap(), WT_AGENT_SCRIPT);
         assert_eq!(fs::read_to_string(p.wt_login_script()).unwrap(), WT_LOGIN_SCRIPT);
         assert_eq!(fs::read(p.agent_icon()).unwrap(), AGENT_ICON);
+        for (name, text) in MOD_FILES {
+            assert_eq!(fs::read_to_string(p.app_dir.join(MOD_DIR).join(name)).unwrap(), text);
+        }
+        assert!(WT_AGENT_SCRIPT.contains(&MOD_DIR.replace('/', "\\")), "das Startskript nennt denselben Ordner");
         assert!(!fs::read(p.wt_agent_sh()).unwrap().contains(&b'\r'), "Shell-Skript mit LF");
     }
 }

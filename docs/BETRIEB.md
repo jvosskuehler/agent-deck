@@ -408,8 +408,18 @@ Wochenstand startet kein Arbeiter auf dem Konto und wechselt keiner dorthin; wer
 wechselt weg oder wartet. `0` sperrt das Konto für Arbeiter, mit `--until` nur bis dahin;
 danach und ohne Eintrag gilt 90 %. Wer schon auf `waiting` schläft, sieht eine Änderung erst
 beim Aufwachen (höchstens 30 Minuten). Chats mit Fenster beachten die Grenze nicht. Die
-Grenzen liegen in `worker_limits.json`; solange es die Datei nicht gibt, gilt der frühere
-Eintrag `worker_week_limit` aus `deck_settings.json`.
+Grenzen liegen in `worker_limits.json`; solange die Datei keine Wochengrenze nennt, gilt der
+frühere Eintrag `worker_week_limit` aus `deck_settings.json`.
+
+**Unter der Eingabe** zeigt jeder Chat eine Zeile mit seinen Arbeitern und Subagents; ein
+Klick klappt die Liste auf. Das ist eine Mod von Claude Code (`resources/mod/arbeiter-zeile`),
+in die App eingebaut, beim Start nach `mod\arbeiter-zeile` geschrieben und von `wt_agent.ps1`
+über `CLAUDE_CODE_PLUGIN_DIRS` geladen. Offene Chats laden sie erst, wenn sie neu starten.
+Sie zeigt nur Arbeiter, deren `owner` dieser Chat ist (wer sie gestartet oder fortgesetzt
+hat), liest alle 3 Sekunden die Zustandsdateien und blendet Claudes eigene Subagent-Zeilen
+aus. Bricht ein Arbeiter ab, schickt sie dem Chat eine Nachricht mit Grund und Befehl zum
+Fortsetzen, einmal je Abbruch. Prüfen: `claude plugin validate` und `claude plugin test`
+auf den Ordner. Zeichnen kann sie nur in `PromptHint`: `StatusLine` nimmt keine Knöpfe.
 
 Beobachten: `workers\<name>.json` und `workers\<name>.events.jsonl` (`docs/DATEIEN.md`).
 
@@ -421,7 +431,8 @@ Beobachten: `workers\<name>.json` und `workers\<name>.events.jsonl` (`docs/DATEI
   unberührt.
 - **`failed`, „Aufseher lebt nicht mehr“:** der Aufseher wurde beendet (Abmelden, Neustart
   des Rechners). `list` beendet dann das claude des Arbeiters und nimmt den Slot weg;
-  `deck-worker resume --lost` setzt alle so verlorenen fort.
+  `deck-worker resume --lost` setzt alle so verlorenen fort, das Deck ruft es bei jedem Start
+  selbst auf (`deck_services::worker::lost`).
 - **`failed`, „Am Ort des Slots liegt ein echter Ordner“:** dort ist keine Junction, der
   Aufseher fasst ihn nicht an. Prüfen, dass es kein Kontoordner ist, dann von Hand weg.
 - **Steht lange auf `waiting`:** alle Konten über 80 % (5 Stunden) bzw. 90 % (Woche);

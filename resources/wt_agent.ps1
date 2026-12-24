@@ -51,6 +51,14 @@ if ($s.account_id) { $env:AGENT_DECK_ACCOUNT_ID = $s.account_id }
 # Claude seine Farben auf 256 herunter.
 $env:COLORTERM = 'truecolor'
 
+# Die Zeile mit Arbeitern und Subagents unter der Eingabe (app_paths.rs MOD_DIR). Eigene
+# Ordner des Nutzers bleiben davor stehen.
+$mod = Join-Path $PSScriptRoot 'mod\arbeiter-zeile'
+if (Test-Path -LiteralPath $mod) {
+    $dirs = @("$env:CLAUDE_CODE_PLUGIN_DIRS" -split ';' | Where-Object { $_ -and $_ -ne $mod }) + $mod
+    $env:CLAUDE_CODE_PLUGIN_DIRS = $dirs -join ';'
+}
+
 # 4) claude mit den Argumenten aus dem Deck (Modell, beim Neustart --resume). Gibt es
 #    auf diesem Rechner eine Settings-Datei nur fuer die Terminal-Agenten (etwa ein Theme
 #    passend zum Profil "Agent Deck"), kommt sie per --settings dazu. Der Installer legt

@@ -132,12 +132,12 @@ impl Control<'_> {
         let now = self.clock.now();
         let mut limits = read_limits(self.places, settings);
         if change != LimitChange::default() {
+            let own_week = change.week.is_some() || load_json(&self.places.limits).is_some_and(|v| v.get("week").is_some());
             limits.week.retain(|_, l| l.until.is_none_or(|u| now < u));
             limits.week.extend(change.week);
             limits.max_workers = change.max_workers.unwrap_or(limits.max_workers);
             limits.per_account = change.per_account.unwrap_or(limits.per_account);
-            let saved = serde_json::to_value(&limits).map_err(io::Error::other).and_then(|v| save_json(&self.places.limits, &v));
-            if let Err(e) = saved {
+            if let Err(e) = save_json(&self.places.limits, &limits.to_file(own_week)) {
                 return (1, e.to_string());
             }
         }

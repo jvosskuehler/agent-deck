@@ -227,6 +227,8 @@ fn limits_take_over_the_old_setting_and_drop_what_has_expired() {
         let week = |id: &str, percent, until| LimitChange { week: Some((id.into(), WeekLimit { percent, until })), ..LimitChange::default() };
         assert_eq!(c.limit(LimitChange::default(), old).0, 0);
         assert!(!places.limits.exists(), "Ansehen schreibt nichts");
+        c.limit(LimitChange { max_workers: Some(20), ..LimitChange::default() }, old);
+        assert!(deck_core::paths::load_json(&places.limits).unwrap().get("week").is_none(), "wer nur die Anzahl ändert, friert die alten Wochengrenzen nicht ein");
         c.limit(week("weg", 0, Some(999.0)), old);
         c.limit(week("uke", 0, Some(2000.0)), old);
         let out = c.limit(LimitChange { max_workers: Some(5), ..LimitChange::default() }, old).1;

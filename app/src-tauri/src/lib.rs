@@ -219,6 +219,12 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         note(format!("App-Kennung nicht gesetzt: {e}"));
     }
     app_paths::prepare(&paths);
+    let bin = paths.exe_dir.clone();
+    std::thread::spawn(move || match deck_services::worker::lost::resume_after_start(&bin) {
+        Ok(None) => {}
+        Ok(Some(all)) => note(format!("Arbeiter nach dem Start geprüft, verlorene fortgesetzt: {}", if all { "ja" } else { "nicht alle, siehe deck-worker list" })),
+        Err(e) => note(format!("Verlorene Arbeiter nicht fortgesetzt: {e}")),
+    });
     let desktop: Arc<dyn Desktop> = Arc::new(Win32Desktop);
     let procs: Arc<dyn Processes> = Arc::new(Win32Processes);
     let fx = WtEffects {

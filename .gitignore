@@ -6,3 +6,5 @@ node_modules/
 .claude/
 /dist/
 __pycache__/
+/resources/mod/**/.claude-plugin/types/
+/resources/mod/**/tsconfig.json
