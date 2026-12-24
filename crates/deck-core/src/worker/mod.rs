@@ -7,11 +7,15 @@
 //! Sitzungen mit Fenster sperrt Claude Code das; darum gibt es den Weg nur für `-p`.
 //!
 //! Hier steht nur die Rechnung: Ereignisse lesen ([`event`]), Stand der Runde
-//! ([`progress`]), Regeln für Wechsel, Neustart und Warten ([`rules`]), Zustandsdatei
-//! ([`record`]) und Befehlszeile ([`args`]).
+//! ([`progress`]), Regeln für Wechsel, Neustart und Warten ([`rules`]), Grenzen ([`limits`]),
+//! Reihenfolge und Kontenwahl über alle Arbeiter ([`admission`]), Zustandsdatei
+//! ([`record`]), Tätigkeit ([`doing`]) und Befehlszeile ([`args`]).
 
+pub mod admission;
 pub mod args;
+pub mod doing;
 pub mod event;
+pub mod limits;
 pub mod progress;
 pub mod record;
 pub mod rules;

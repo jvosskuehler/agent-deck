@@ -1,16 +1,18 @@
 //! Die Befehle von `deck-worker` außer dem Aufseher selbst: start, wait, status, list,
-//! stop, switch, send. Prozesse werden nur über gemerkte PID samt Startzeit angefasst.
+//! stop, resume, limit, switch, send. Prozesse werden nur über gemerkte PID samt Startzeit angefasst.
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
-use deck_core::paths::save_json;
-use deck_core::worker::args::Spec;
-use deck_core::worker::record::{Phase, Proc, WorkerRecord};
-use serde_json::{Value, json};
+use deck_core::isotime::utc_stamp;
+use deck_core::paths::{load_json, save_json};
+use deck_core::worker::args::{LimitChange, Spec};
+use deck_core::worker::record::{Owner, Phase, Proc, WorkerRecord};
+use deck_core::worker::rules::SWITCH_AT;
+use serde_json::{Map, Value, json};
 
-use super::files::{all_records, read_record, remove_run_files, write_record};
+use super::files::{all_records, read_limits, read_record, remove_run_files, write_record};
 use super::places::Places;
 use super::sys::{Clock, Links};
 
@@ -35,8 +37,13 @@ pub type Reply = (i32, String);
 
 fn line(rec: &WorkerRecord, now: f64) -> String {
     let age = rec.last_event_at.map_or("-".into(), |t| format!("{:.0}s", now - t));
+    let queue = match (rec.phase, &rec.queued_for) {
+        (Phase::Queued, Some(name)) => format!(" wartet auf {name}"),
+        (Phase::Queued, None) => " wartet auf einen Platz".into(),
+        _ => String::new(),
+    };
     format!(
-        "{:<20} {:<8} konto={:<6} neustarts={} wechsel={} letztes={} vor {}",
+        "{:<20} {:<8} konto={:<6} neustarts={} wechsel={} letztes={} vor {}{queue}",
         rec.name,
         rec.phase.name(),
         rec.account,
@@ -59,18 +66,87 @@ impl Control<'_> {
         let cwd = fs::canonicalize(&spec.cwd).map_err(|e| io::Error::other(format!("--cwd: {e}")))?;
         spec.cwd = cwd.to_string_lossy().trim_start_matches(r"\\?\").to_string();
         spec.prompt = prompt;
-        remove_run_files(self.places, &spec.name);
         for stale in [self.places.result(&spec.name), self.places.events(&spec.name)] {
             let _ = fs::remove_file(stale);
         }
-        save_json(&self.places.spec(&spec.name), &serde_json::to_value(&spec).map_err(io::Error::other)?)?;
+        self.launch(&spec)
+    }
+
+    fn launch(&self, spec: &Spec) -> io::Result<String> {
+        remove_run_files(self.places, &spec.name);
+        save_json(&self.places.spec(&spec.name), &serde_json::to_value(spec).map_err(io::Error::other)?)?;
         let sup = self.procs.spawn_supervisor(&spec.name)?;
         let now = self.clock.now();
-        let rec = WorkerRecord { name: spec.name.clone(), supervisor: Some(sup), cwd: spec.cwd.clone(), started_at: now, updated_at: now, ..WorkerRecord::default() };
+        let rec = WorkerRecord {
+            name: spec.name.clone(),
+            supervisor: Some(sup),
+            cwd: spec.cwd.clone(),
+            session_id: spec.resume.clone(),
+            after: spec.after.clone(),
+            priority: spec.priority,
+            owner: spec.owner.clone(),
+            started_at: now,
+            updated_at: now,
+            ..WorkerRecord::default()
+        };
         if read_record(self.places, &spec.name).is_none_or(|r| r.supervisor != Some(sup)) {
             write_record(self.places, &rec)?;
         }
         Ok(format!("{}\n{}", spec.name, self.places.record(&spec.name).display()))
+    }
+
+    /// Einen gestoppten oder gescheiterten Arbeiter in seiner Sitzung fortsetzen; hatte er
+    /// noch keine, beginnt er mit seinem Auftrag. Er gehört dann dem Chat, der ihn fortsetzt.
+    pub fn resume(&self, name: &str, by: &Owner) -> io::Result<String> {
+        let fail = |why: String| Err(io::Error::other(why));
+        let Some(rec) = read_record(self.places, name) else { return fail(format!("Arbeiter {name} unbekannt")) };
+        let rec = match rec.phase {
+            Phase::Done => return fail(format!("Arbeiter {name} ist fertig")),
+            Phase::Failed | Phase::Stopped => rec,
+            _ if self.live(&rec) => return fail(format!("Arbeiter {name} läuft schon ({})", rec.phase.name())),
+            _ => self.orphaned(rec),
+        };
+        let spec = load_json(&self.places.spec(name)).and_then(|v| serde_json::from_value::<Spec>(v).ok());
+        let Some(spec) = spec else { return fail(format!("Der Auftrag von {name} liegt nicht mehr vor, neu beginnen mit start")) };
+        let owner = if by.session.is_some() { by.clone() } else { spec.owner.clone() };
+        self.launch(&Spec { resume: rec.session_id, owner, ..spec })
+    }
+
+    /// Alle fortsetzen, deren Aufseher starb (Abmelden, Neustart des Rechners).
+    pub fn resume_lost(&self) -> Reply {
+        self.sweep();
+        let lost: Vec<String> = all_records(self.places).into_iter().filter(|r| r.phase == Phase::Failed && r.lost).map(|r| r.name).collect();
+        let lines: Vec<(bool, String)> = lost
+            .iter()
+            .map(|n| match self.resume(n, &Owner::default()) {
+                Ok(_) => (true, format!("{n}: fortgesetzt")),
+                Err(e) => (false, format!("{n}: {e}")),
+            })
+            .collect();
+        let code = i32::from(lines.iter().any(|(ok, _)| !ok));
+        (code, if lines.is_empty() { "kein verlorener Arbeiter".into() } else { lines.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("\n") })
+    }
+
+    /// Grenzen ändern und zeigen; `settings` = `deck_settings.json` (früherer Ort).
+    pub fn limit(&self, change: LimitChange, settings: &Map<String, Value>) -> Reply {
+        let now = self.clock.now();
+        let mut limits = read_limits(self.places, settings);
+        if change != LimitChange::default() {
+            limits.week.retain(|_, l| l.until.is_none_or(|u| now < u));
+            limits.week.extend(change.week);
+            limits.max_workers = change.max_workers.unwrap_or(limits.max_workers);
+            limits.per_account = change.per_account.unwrap_or(limits.per_account);
+            let saved = serde_json::to_value(&limits).map_err(io::Error::other).and_then(|v| save_json(&self.places.limits, &v));
+            if let Err(e) = saved {
+                return (1, e.to_string());
+            }
+        }
+        let mut out = vec![format!("zugleich {}, je Konto {}, Woche ohne eigene Grenze {SWITCH_AT} %", limits.max_workers, limits.per_account)];
+        out.extend(limits.week.iter().map(|(id, l)| {
+            let until = l.until.map(|u| format!(" bis {}", utc_stamp(u as i64))).unwrap_or_default();
+            format!("{id}: Woche {} %{until}", l.percent)
+        }));
+        (0, out.join("\n"))
     }
 
     pub fn wait(&self, name: &str, timeout: Option<f64>) -> Reply {
@@ -135,6 +211,7 @@ impl Control<'_> {
         if let Some(claude) = rec.claude.filter(|p| self.procs.alive(*p)) {
             let _ = self.procs.kill(claude);
         }
+        rec.lost = true;
         self.end(&mut rec, Phase::Failed, Some("Aufseher lebt nicht mehr"));
         rec
     }
@@ -145,6 +222,7 @@ impl Control<'_> {
         rec.phase = phase;
         rec.error = why.map(String::from).or(rec.error.take());
         rec.claude = None;
+        rec.queued_for = None;
         rec.ended_at = Some(self.clock.now());
         rec.updated_at = self.clock.now();
         let _ = write_record(self.places, rec);

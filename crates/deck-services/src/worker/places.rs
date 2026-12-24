@@ -9,6 +9,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use deck_core::worker::limits::LIMITS_FILE;
 use deck_win::junction::{self, Entry};
 
 pub const HOME_ENV: &str = "AGENT_DECK_WORKER_HOME";
@@ -17,6 +18,8 @@ pub const HOME_ENV: &str = "AGENT_DECK_WORKER_HOME";
 pub struct Places {
     pub slots: PathBuf,
     pub workers: PathBuf,
+    /// Grenzen für alle Arbeiter (`deck_core::worker::limits`).
+    pub limits: PathBuf,
 }
 
 impl Places {
@@ -26,7 +29,7 @@ impl Places {
     }
 
     pub fn under(root: &Path) -> Places {
-        Places { slots: root.join("slots"), workers: root.join("workers") }
+        Places { slots: root.join("slots"), workers: root.join("workers"), limits: root.join(LIMITS_FILE) }
     }
 
     pub fn slot(&self, name: &str) -> PathBuf {
@@ -47,6 +50,11 @@ impl Places {
 
     pub fn spec(&self, name: &str) -> PathBuf {
         self.workers.join(format!("{name}.spec.json"))
+    }
+
+    /// Sperre, unter der alle Aufseher Platz und Konto vergeben.
+    pub fn lock(&self) -> PathBuf {
+        self.workers.join(".lock")
     }
 
     /// Weitere Nachrichten von `deck-worker send`, je eine Datei.

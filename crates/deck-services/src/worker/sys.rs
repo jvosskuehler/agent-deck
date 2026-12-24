@@ -9,6 +9,7 @@ use std::time::Duration;
 use deck_core::account_choice::Standing;
 use deck_core::model_limit::ModelLimits;
 use deck_core::claude::usage_live::Live;
+use deck_core::worker::limits::Limits;
 use deck_core::worker::record::Proc;
 
 pub trait Links {
@@ -47,15 +48,17 @@ pub struct AccountInfo {
     pub id: String,
     pub dir: PathBuf,
     pub signed_in: bool,
+    /// Mit der Wochengrenze für Arbeiter verrechnet (`Limits::apply`).
     pub standing: Standing,
     /// Wochenlimits einzelner Modelle (`deck_core::model_limit`).
     pub models: ModelLimits,
-    /// Alle bekannten Resets (5 Stunden und Woche), Unix-Sekunden.
+    /// Alle bekannten Resets (5 Stunden, Woche, Ablauf einer eigenen Grenze), Unix-Sekunden.
     pub resets: Vec<f64>,
 }
 
 pub trait Ledger {
     fn accounts(&self, now: f64) -> Vec<AccountInfo>;
+    fn limits(&self) -> Limits;
     fn write_live(&self, account: &str, live: Live);
 }
 

@@ -10,6 +10,7 @@ pub mod account_commands;
 pub mod account_list;
 pub mod account_menu;
 pub mod account_moves;
+pub mod background_chats;
 pub mod accounts;
 pub mod summary_account;
 pub mod actions;
@@ -91,6 +92,8 @@ mod testing;
 mod tests;
 #[cfg(test)]
 mod tests_account_close;
+#[cfg(test)]
+mod tests_background_chats;
 #[cfg(test)]
 mod tests_account_due;
 #[cfg(test)]

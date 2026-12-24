@@ -274,7 +274,9 @@ impl Deck {
     /// dann einen frischen Zeitstempel und den Status des neuen claude: es steht an der
     /// Eingabezeile, also idle (auch nach „Jetzt wechseln“ mitten in einer Antwort oder
     /// Rückfrage, die sonst stehen bliebe); eine ungelesene Antwort bleibt ungelesen.
-    /// `live.json` verfällt wie sonst, die Statuszeile schreibt sie gleich wieder.
+    /// `live.json` verfällt wie sonst, die Statuszeile schreibt sie gleich wieder. Zog er als
+    /// Kopie um, nennt die Datei noch die alte Session: ein zweiter Neustart vor der nächsten
+    /// Frage setzte sonst die des verlassenen Kontos fort.
     fn drop_inherited(&mut self, now: f64) {
         let ts = |st: Option<&SlotState>| st.and_then(|s| deck_core::field::number(s.get("ts")));
         for (slot, start) in self.wt.started() {
@@ -283,6 +285,9 @@ impl Deck {
             if stale && self.acc.carry.remove(&slot) {
                 if let Some(st) = self.states.get_mut(&slot) {
                     st.insert("ts".into(), start.max(now).into());
+                    if let Some(sid) = self.acc.sessions.get(&slot) {
+                        name_session(st, sid);
+                    }
                     if st.get("status").and_then(|v| v.as_str()) != Some("done") {
                         st.insert("status".into(), "idle".into());
                     }
@@ -440,4 +445,16 @@ impl Deck {
     pub fn letter(slot: &str) -> String {
         slot.chars().take(1).collect()
     }
+}
+
+/// Session und Transcript einer Zustandsdatei auf `sid` umstellen (die Kopie liegt daneben).
+fn name_session(st: &mut SlotState, sid: &str) {
+    if st.get("session_id").and_then(|v| v.as_str()) == Some(sid) {
+        return;
+    }
+    let copy = st.get("transcript").and_then(|v| v.as_str()).map(|t| std::path::Path::new(t).with_file_name(format!("{sid}.jsonl")).to_string_lossy().into_owned());
+    if let Some(t) = copy {
+        st.insert("transcript".into(), t.into());
+    }
+    st.insert("session_id".into(), sid.into());
 }

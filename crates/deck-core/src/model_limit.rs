@@ -9,36 +9,17 @@
 //!   diesem Limit stehenblieb (`api_stop::model_limit_hit`); Luft hat es unter
 //!   [`WEEK_ROOM`] oder ohne solches Limit. Der Abstand zwischen beiden hält das Hin und Her fern.
 //! * Hat kein Konto Luft für das Modell, weicht der Chat am selben Konto auf Opus aus
-//!   ([`fallback_model`]) und merkt sich sein gewünschtes Modell ([`SlotModel`]); sobald
-//!   ein Konto wieder Luft hat (Umzug oder Reset), bekommt er es zurück.
+//!   ([`fallback`]) und bleibt dort. Zurück stellt ihn nur der Nutzer.
 //! * Opus selbst weicht nie aus: es gibt nichts dahinter.
-
-use serde::{Deserialize, Serialize};
 
 use crate::account_choice::{SWITCH_AT, WEEK_ROOM};
 use crate::claude::usage::{UsageSnapshot, expire_limits};
-
-/// Datei im App-Ordner: Slot → [`SlotModel`].
-pub const SLOT_MODEL_FILE: &str = "slot_model.json";
 
 /// Ab dieser Kontextgröße (Tokens) braucht das Ausweichmodell das große Fenster.
 pub const BIG_CONTEXT: f64 = 200_000.0;
 
 /// Das Modell, auf das ausgewichen wird.
 pub const FALLBACK: &str = "opus";
-
-/// Was ein ausweichender Slot sich merkt (`slot_model.json`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SlotModel {
-    /// Der `--model`-Wert vor dem Ausweichen (`model_id` der Statuszeile).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_id: Option<String>,
-    /// Anzeigename vor dem Ausweichen, zum Abgleich mit dem Limit.
-    pub name: String,
-    /// Seit wann (Unix-Sekunden): erst eine jüngere Meldung der Statuszeile zählt.
-    #[serde(default)]
-    pub at: f64,
-}
 
 /// Fährt ein Chat mit diesem Anzeigenamen das Modell dieses Limits?
 pub fn drives(chat: &str, limit_model: &str) -> bool {
@@ -112,125 +93,30 @@ pub struct ChatModel {
     /// `--model`-Wert (`model_id`, mit `[1m]` bei großem Fenster).
     pub model_id: Option<String>,
     pub ctx_tokens: Option<f64>,
-    /// Zeit der Meldung.
-    pub ts: f64,
 }
 
 impl ChatModel {
-    /// Das Modell, das der Chat haben will: das gemerkte, solange er ausweicht.
-    pub fn wanted<'a>(&'a self, memo: Option<&'a SlotModel>) -> Option<&'a str> {
-        memo.map(|m| m.name.as_str()).or(self.name.as_deref())
-    }
-
     fn opus(&self) -> bool {
         self.name.as_deref().is_some_and(is_opus) || self.model_id.as_deref().is_some_and(is_opus)
     }
 }
 
-/// Was mit dem Modell eines Chats geschieht.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ModelStep {
-    Stay,
-    /// Auf `model` ausweichen und `memo` merken; `limit` ist das volle Modell.
-    Fallback { model: String, limit: String, memo: SlotModel },
-    /// Zurück auf das gemerkte Modell (`None` = es war unbekannt: Vorgabe neuer Agenten).
-    Return { model: Option<String> },
-    /// Der Chat fährt längst etwas anderes (etwa per `/model`): der Merker gilt nicht mehr.
-    Forget,
+/// Mit welchem Modell ein Chat fortsetzt, dessen eigenes voll ist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fallback {
+    /// Der `--model`-Wert.
+    pub model: String,
+    /// Das volle Modell.
+    pub limit: String,
 }
 
-/// Am Konto, unter dem der Chat läuft (`here`), um `now`.
-pub fn in_place(chat: &ChatModel, memo: Option<&SlotModel>, here: &ModelLimits, now: f64) -> ModelStep {
-    if let Some(m) = memo
-        && (chat.opus() || chat.name.is_none())
-    {
-        return if here.room_for(&m.name) { ModelStep::Return { model: m.model_id.clone() } } else { ModelStep::Stay };
-    }
-    if let Some(step) = fallback(chat, here, now) {
-        return step;
-    }
-    // Erst eine Meldung nach dem Ausweichen zeigt das Modell des neuen Prozesses.
-    match memo {
-        Some(m) if chat.ts > m.at => ModelStep::Forget,
-        _ => ModelStep::Stay,
-    }
-}
-
-/// Beim Umzug auf ein Konto mit diesen Limits (`there`): gleich mit dem passenden Modell
-/// fortsetzen, statt danach noch einmal neu zu starten.
-pub fn on_move(chat: &ChatModel, memo: Option<&SlotModel>, there: &ModelLimits, now: f64) -> ModelStep {
-    match memo {
-        Some(m) if chat.opus() || chat.name.is_none() => {
-            if there.room_for(&m.name) { ModelStep::Return { model: m.model_id.clone() } } else { ModelStep::Stay }
-        }
-        _ => fallback(chat, there, now).unwrap_or(ModelStep::Stay),
-    }
-}
-
-fn fallback(chat: &ChatModel, limits: &ModelLimits, now: f64) -> Option<ModelStep> {
+/// Muss der Chat unter einem Konto mit diesen Limits ausweichen?
+pub fn fallback(chat: &ChatModel, limits: &ModelLimits) -> Option<Fallback> {
     let name = chat.name.as_deref().filter(|_| !chat.opus())?;
     let limit = limits.due_for(name).filter(|l| !is_opus(l))?;
-    Some(ModelStep::Fallback {
-        model: fallback_model(chat.model_id.as_deref(), chat.ctx_tokens),
-        limit: limit.to_string(),
-        memo: SlotModel { model_id: chat.model_id.clone(), name: name.to_string(), at: now },
-    })
+    Some(Fallback { model: fallback_model(chat.model_id.as_deref(), chat.ctx_tokens), limit: limit.to_string() })
 }
 
 #[cfg(test)]
 #[path = "model_limit_tests.rs"]
 mod tests;
-
-/// Kürzester Abstand zweier Neustarts eines Slots am selben Konto wegen des Modells.
-pub const RESTART_GAP_S: f64 = 600.0;
-/// Zwei Neustarts in diesem Fenster, dann gibt die Regel für den Slot auf.
-pub const GIVE_UP_WINDOW_S: f64 = 1800.0;
-
-/// Was die Bremse zu einem Neustart am selben Konto sagt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Brake {
-    Go,
-    /// Der letzte Neustart ist keine [`RESTART_GAP_S`] her.
-    Wait,
-    /// Eben aufgegeben (einmal ins Protokoll).
-    GaveUp,
-    /// Schon aufgegeben, Konto und Zahlen sind dieselben.
-    Held,
-}
-
-/// Bremse gegen Neustart-Schleifen eines Slots: meldet die Statuszeile nach dem Ausweichen
-/// weiter das volle Modell (etwa nach `/model` von Hand), startete das Deck sonst je Takt neu.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct RestartBrake {
-    at: Vec<f64>,
-    gave_up: Option<String>,
-}
-
-impl RestartBrake {
-    /// `key` beschreibt Konto und Auslastung ([`brake_key`]); ändert er sich, gilt die Bremse neu.
-    pub fn check(&mut self, key: &str, now: f64) -> Brake {
-        match &self.gave_up {
-            Some(k) if k == key => return Brake::Held,
-            Some(_) => *self = RestartBrake::default(),
-            None => {}
-        }
-        self.at.retain(|t| now - t < GIVE_UP_WINDOW_S);
-        if self.at.len() >= 2 {
-            self.gave_up = Some(key.to_string());
-            return Brake::GaveUp;
-        }
-        if self.at.last().is_some_and(|t| now - t < RESTART_GAP_S) {
-            return Brake::Wait;
-        }
-        Brake::Go
-    }
-
-    pub fn note(&mut self, now: f64) {
-        self.at.push(now);
-    }
-}
-
-/// Konto und Modell-Limits als Schlüssel der Bremse.
-pub fn brake_key(account: &str, limits: &ModelLimits) -> String {
-    format!("{account}|{:?}|{:?}", limits.limits, limits.hits)
-}

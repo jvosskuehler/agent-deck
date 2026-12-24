@@ -1,6 +1,7 @@
 //! Was Claude Code betrifft: settings.json, Hook-Einträge, Usage, Ticket/PR-Erkennung
 //! (Chat und worktree aus den Werkzeugaufrufen) und die Hover-Zusammenfassung.
 
+pub mod background;
 pub mod hook_setup;
 pub mod briefing;
 pub mod refs;

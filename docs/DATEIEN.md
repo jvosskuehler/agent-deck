@@ -271,16 +271,6 @@ Kein Eintrag = `main`, nicht festgelegt. Der Eintrag entsteht beim Anlegen des A
 übersteht Absturz-Fortsetzen und Umzug und verschwindet beim Schließen. In der
 Zustandsdatei des Hooks kann das nicht stehen: der Hook baut sie bei jeder Meldung neu.
 
-`slot_model.json` (App-Ordner, nur die App schreibt, atomar, tolerant gelesen):
-`{"<slot>": {"model_id": "<--model-Wert>", "name": "<Anzeigename>", "at": <unix>}}`, solange
-ein Chat wegen des Wochenlimits seines Modells auf Opus ausweicht (`deck_core::model_limit`,
-`model_fallback.rs`). `model_id` ist das Modell, mit dem er zurückkehrt (fehlt es, die
-Vorgabe neuer Agenten), `name` dient dem Abgleich mit dem Limit, `at` ist der Zeitpunkt des
-Ausweichens: erst eine jüngere Meldung der Statuszeile mit einem anderen Modell als Opus
-löscht den Merker (der Chat fährt inzwischen etwas anderes). Der Eintrag verschwindet bei
-der Rückkehr und beim Schließen des Slots und zieht bei einem neuen Slot-Namen (Fortsetzen,
-Wiederherstellen) mit.
-
 `state\<slot>.restart` (nur die App, atomar): `{"launched": false|true, "old_pid": <pid>,
 "old_account": "<id>"}`, solange ein Umzug läuft (`WtHost::restart_agent`); `launched`
 wird wahr, sobald das neue Fenster gestartet ist. Weg, sobald die neue Shell lebt, der
@@ -331,7 +321,8 @@ Stand hat (`api_stop::model_limit_hit`). Ist der Standard fällig für ein Model
 ihm folgender Chat haben will, wechselt der Standard nur auf ein Konto mit Luft dafür; ein
 normaler Wechsel bevorzugt solche Konten. Ohne Konto mit Luft startet der Chat am selben
 Konto mit `--model opus` (`opus[1m]`, wenn `model_id` `[1m]` trägt oder `ctx_tokens` über
-200 000 liegt) neu und merkt sich sein Modell in `slot_model.json`.
+200 000 liegt) neu und bleibt dabei. Eine `slot_model.json` im App-Ordner stammt von einer
+älteren Fassung, niemand liest sie mehr.
 
 Umzug eines Agenten mit Fenster (`account_moves.rs`): er wartet auf das Ende der Antwort,
 auf einem fälligen Konto aber nicht auf Unteragenten und auf die Hauptantwort höchstens
@@ -350,10 +341,12 @@ unterbrochene Unteragenten danach per SendMessage fortsetzen.
 | Datei | Inhalt |
 |---|---|
 | `slots\<name>` | Junction auf den Kontoordner (`~/.claude` oder `accounts\<id>`); claude läuft mit `CLAUDE_CONFIG_DIR` = dieser Pfad. Liegt bewusst nicht unter `accounts\`. Weggenommen nur mit `remove_dir` auf die Junction selbst, nie rekursiv, und nur wenn `junction::entry` sie als Verknüpfung zeigt. |
-| `workers\<name>.json` | Zustand, atomar, nur der Aufseher schreibt (verwaist: `list`/`wait`, gestoppt: `stop`). Felder: `name`, `phase` (`starting`, `running`, `waiting`, `done`, `failed`, `stopped`), `supervisor`/`claude` (`{pid, started}` mit Startzeit als FILETIME), `session_id`, `account` (aktuelles Junction-Ziel), `slot`, `cwd`, `model`, `started_at`, `updated_at`, `ended_at`, `restarts`, `switches`, `last_switch_at`, `last_event`, `last_event_at`, `wait_until`, `result_file`, `error` (kurzer Grund, nie Verlaufstext), `exit_code`. Zeiten in Unix-Sekunden. |
+| `workers\<name>.json` | Zustand, atomar, nur der Aufseher schreibt (verwaist: `list`/`wait`, gestoppt: `stop`). Felder: `name`, `phase` (`queued`, `starting`, `running`, `waiting`, `done`, `failed`, `stopped`), `supervisor`/`claude` (`{pid, started}` mit Startzeit als FILETIME), `session_id`, `owner` (`{session, shell}`: Chat, der ihn gestartet oder fortgesetzt hat, und die Herkunftsmarke seines Fensters; leer = von Hand gestartet), `doing` (Tätigkeit in Worten, nie Verlaufstext), `account` (aktuelles Junction-Ziel), `slot`, `cwd`, `model`, `started_at`, `updated_at`, `ended_at`, `restarts`, `switches`, `last_switch_at`, `last_event`, `last_event_at`, `wait_until`, `after` (Vorgänger), `priority`, `queued_for` (auf wen ein `queued` wartet; leer = auf einen Platz), `lost` (Aufseher gestorben), `result_file`, `error` (kurzer Grund, nie Verlaufstext), `exit_code`. Zeiten in Unix-Sekunden. |
 | `workers\<name>.result.md` | Text des letzten `result`. |
 | `workers\<name>.events.jsonl` | Ereignisprotokoll: je Zeile `t`, `type` und nur Zahlen oder Ids (`five_hour`, `five_hour_reset`, `week`, `week_reset`, `running`, `pid`, `from`/`to` beim Wechsel). Nie Prompt- oder Antworttext. Über 2 MB fängt es neu an. |
-| `workers\<name>.spec.json` | Auftrag samt Argumenten für den Aufseher; weg, sobald der Arbeiter endet. |
+| `workers\<name>.spec.json` | Auftrag samt Argumenten für den Aufseher; weg, sobald der Arbeiter `done` ist (sonst braucht ihn `resume`). |
+| `workers\.lock` | Leer; unter dieser Dateisperre vergeben die Aufseher Plätze und Konten. |
+| `worker_limits.json` | `max_workers`, `per_account`, `week` (Konto-Id → `{"percent", "until"}`, `until` in Unix-Sekunden oder weggelassen). Schreibt nur `deck-worker limit`; bewusst nicht in `deck_settings.json`, die das Deck ganz überschreibt. |
 | `workers\<name>.inbox\*.json`, `workers\<name>.switch` | Aufträge von `send` und `switch`; der Aufseher nimmt sie binnen einer Sekunde und löscht sie. |
 
 Jede `rate_limit_event` schreibt der Aufseher nach `state\usage-live\<konto>.json` für

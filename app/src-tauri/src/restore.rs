@@ -225,10 +225,6 @@ impl Deck {
                 self.store.set_slot_account(&c.slot, None);
             }
             self.store.set_slot_account(n, c.account.clone());
-            if let Some(memo) = self.store.slot_models.get(&c.slot).cloned().filter(|_| !self.wt.name_in_use(&c.slot)) {
-                self.store.set_slot_model(&c.slot, None);
-                self.store.set_slot_model(n, Some(memo));
-            }
             // Unter neuem Namen geht er sichtbar auf (`reopen_agent`): raus aus der Ablage.
             if p.hidden {
                 self.restore.unpark.push(c.slot.clone());

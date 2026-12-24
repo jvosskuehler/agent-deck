@@ -8,7 +8,9 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Phase {
+    /// Wartet auf einen Platz oder einen Vorgänger (`queued_for`).
     #[default]
+    Queued,
     Starting,
     Running,
     /// Kein Konto hat Luft; der Aufseher schläft bis `wait_until`.
@@ -25,6 +27,7 @@ impl Phase {
 
     pub fn name(self) -> &'static str {
         match self {
+            Phase::Queued => "queued",
             Phase::Starting => "starting",
             Phase::Running => "running",
             Phase::Waiting => "waiting",
@@ -51,6 +54,23 @@ pub struct Proc {
     pub started: u64,
 }
 
+/// Der Chat, der den Arbeiter gestartet hat; nur dort steht er unter der Eingabe. Die
+/// Sitzung überlebt einen Neustart des Fensters, das Fenster ein `/clear` und einen Umzug als Kopie.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Owner {
+    pub session: Option<String>,
+    /// Herkunftsmarke des Fensters (`orphans::marker`).
+    pub shell: Option<String>,
+}
+
+impl Owner {
+    pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Owner {
+        let set = |k: &str| get(k).filter(|v| !v.is_empty());
+        Owner { session: set("CLAUDE_CODE_SESSION_ID"), shell: set(crate::orphans::marker::MARKER_VAR) }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorkerRecord {
@@ -59,6 +79,9 @@ pub struct WorkerRecord {
     pub supervisor: Option<Proc>,
     pub claude: Option<Proc>,
     pub session_id: Option<String>,
+    pub owner: Owner,
+    /// Tätigkeit in Worten, solange er läuft (`worker::doing`).
+    pub doing: Option<String>,
     /// Konto, auf das die Slot-Junction gerade zeigt.
     pub account: String,
     pub slot: String,
@@ -73,6 +96,14 @@ pub struct WorkerRecord {
     pub last_event: Option<String>,
     pub last_event_at: Option<f64>,
     pub wait_until: Option<f64>,
+    /// Diese Arbeiter müssen erst `done` sein.
+    pub after: Vec<String>,
+    /// Höher kommt früher dran.
+    pub priority: i64,
+    /// Name dessen, auf den ein `queued` wartet; leer = auf einen freien Platz.
+    pub queued_for: Option<String>,
+    /// Der Aufseher starb (Abmelden, Neustart): `resume --lost` setzt fort.
+    pub lost: bool,
     pub result_file: String,
     /// Kurzer Grund eines Scheiterns, nie Text aus dem Verlauf.
     pub error: Option<String>,

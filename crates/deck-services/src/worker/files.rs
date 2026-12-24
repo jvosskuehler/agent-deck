@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 
 use deck_core::paths::{atomic_write, load_json, save_json};
+use deck_core::worker::limits::Limits;
 use deck_core::worker::record::WorkerRecord;
 use serde_json::{Map, Value, json};
 
@@ -78,9 +79,18 @@ pub fn take_switch_request(places: &Places, name: &str) -> Option<Option<String>
     Some(v.and_then(|v| v.get("to").and_then(Value::as_str).map(String::from)))
 }
 
-/// Dateien, die nur während des Laufs gebraucht werden.
-pub fn remove_run_files(places: &Places, name: &str) {
+/// Der Auftrag; nach einem fertigen Lauf braucht ihn niemand mehr, sonst setzt `resume` damit fort.
+pub fn remove_spec(places: &Places, name: &str) {
     let _ = fs::remove_file(places.spec(name));
+}
+
+/// Die geltenden Grenzen; `settings` = `deck_settings.json` (früherer Ort).
+pub fn read_limits(places: &Places, settings: &Map<String, Value>) -> Limits {
+    Limits::read(load_json(&places.limits).as_ref(), settings)
+}
+
+/// Aufträge an einen laufenden Arbeiter.
+pub fn remove_run_files(places: &Places, name: &str) {
     let _ = fs::remove_file(places.switch_request(name));
     if let Ok(dir) = fs::read_dir(places.inbox(name)) {
         for e in dir.flatten() {

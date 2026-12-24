@@ -4,17 +4,18 @@
 
 use std::time::Duration;
 
-use deck_core::account_choice::{Choice, target_with_models};
+use deck_core::worker::admission::{account, loads, switch_to};
 use deck_core::worker::args::{Spec, claude_args, user_line};
 use deck_core::worker::event::{Event, parse};
 use deck_core::worker::progress::{Ending, Progress};
 use deck_core::worker::record::{Phase, Proc, WorkerRecord};
 use deck_core::claude::usage_live::Live;
-use deck_core::worker::rules::{RESUME_PROMPT, Restarts, due, from_left_account, hold, switch_to_with, wait_seconds};
+use deck_core::worker::rules::{RESUME_PROMPT, Restarts, due, from_left_account, hold};
 use serde_json::json;
 
-use super::files::{log_event, remove_run_files, take_inbox, take_switch_request, write_record, write_result};
+use super::files::{log_event, remove_run_files, remove_spec, take_inbox, take_switch_request, write_record, write_result};
 use super::places::Places;
+use super::seat::{choices, lock};
 use super::sys::{AccountInfo, ClaudeProc, Clock, Launcher, Ledger, Line, Links};
 
 const TICK: Duration = Duration::from_secs(1);
@@ -30,6 +31,8 @@ pub struct World<'a> {
     pub launcher: &'a dyn Launcher,
     pub ledger: &'a dyn Ledger,
     pub clock: &'a dyn Clock,
+    /// Lebt dieser Prozess noch? Ein verwaister Arbeiter belegt keinen Platz.
+    pub alive: &'a dyn Fn(Proc) -> bool,
 }
 
 /// Den Arbeiter `spec` bis zum Ende führen; `me` ist der Aufseher selbst.
@@ -41,43 +44,48 @@ pub fn supervise(world: &World, spec: &Spec, me: Proc) -> Phase {
         slot: world.places.slot(&spec.name).to_string_lossy().into_owned(),
         cwd: spec.cwd.clone(),
         model: spec.model.clone(),
+        session_id: spec.resume.clone(),
+        after: spec.after.clone(),
+        priority: spec.priority,
+        owner: spec.owner.clone(),
         started_at: now,
         updated_at: now,
         result_file: world.places.result(&spec.name).to_string_lossy().into_owned(),
         ..WorkerRecord::default()
     };
-    let mut sv = Supervisor { world, spec, rec, progress: Progress::default(), restarts: Restarts::default(), checked_at: now, last_live: None, left: None, hold: false };
+    let progress = Progress { session_id: spec.resume.clone(), ..Progress::default() };
+    let mut sv = Supervisor { world, spec, rec, progress, restarts: Restarts::default(), checked_at: now, last_live: None, left: None, hold: false };
     sv.save();
     let phase = sv.run();
     sv.finish(phase)
 }
 
-struct Supervisor<'a> {
-    world: &'a World<'a>,
-    spec: &'a Spec,
-    rec: WorkerRecord,
+pub(super) struct Supervisor<'a> {
+    pub(super) world: &'a World<'a>,
+    pub(super) spec: &'a Spec,
+    pub(super) rec: WorkerRecord,
     progress: Progress,
     restarts: Restarts,
     checked_at: f64,
     /// Letzter Stand des jetzigen Kontos aus einer Antwort.
-    last_live: Option<Live>,
+    pub(super) last_live: Option<Live>,
     /// Letzter Stand des verlassenen Kontos und wann es verlassen wurde.
-    left: Option<(Live, f64)>,
+    pub(super) left: Option<(Live, f64)>,
     /// Fällig ohne Ziel: keine neue Runde, nach der Antwort auf den Reset warten.
     hold: bool,
 }
 
 impl Supervisor<'_> {
-    fn now(&self) -> f64 {
+    pub(super) fn now(&self) -> f64 {
         self.world.clock.now()
     }
 
-    fn save(&mut self) {
+    pub(super) fn save(&mut self) {
         self.rec.updated_at = self.now();
         let _ = write_record(self.world.places, &self.rec);
     }
 
-    fn log(&self, kind: &str, fields: serde_json::Value) {
+    pub(super) fn log(&self, kind: &str, fields: serde_json::Value) {
         log_event(self.world.places, &self.spec.name, self.now(), kind, fields);
     }
 
@@ -135,31 +143,6 @@ impl Supervisor<'_> {
         }
     }
 
-    /// Das Konto für einen (Neu-)Start; hat keines Luft, schlafen bis zum nächsten Reset.
-    fn choose(&mut self, pinned: Option<String>) -> Result<AccountInfo, String> {
-        loop {
-            let now = self.now();
-            let infos = self.world.ledger.accounts(now);
-            if let Some(id) = pinned {
-                return infos.into_iter().find(|a| a.id == id && a.signed_in).ok_or(format!("Konto {id} unbekannt oder nicht angemeldet"));
-            }
-            let choices: Vec<Choice> = infos.iter().map(|a| Choice { id: &a.id, signed_in: a.signed_in, standing: a.standing }).collect();
-            let room = |id: &str| model_room(&infos, id, self.spec.model.as_deref());
-            if let Some(id) = target_with_models(&choices, None, room, false) {
-                let id = id.to_string();
-                self.rec.wait_until = None;
-                return Ok(infos.into_iter().find(|a| a.id == id).expect("Ziel stammt aus der Liste"));
-            }
-            let resets: Vec<f64> = infos.iter().flat_map(|a| a.resets.iter().copied()).collect();
-            let secs = wait_seconds(&resets, now);
-            self.rec.phase = Phase::Waiting;
-            self.rec.wait_until = Some(now + secs);
-            self.save();
-            self.log("waiting", json!({"seconds": secs.round()}));
-            self.world.clock.sleep(secs);
-        }
-    }
-
     fn point_slot(&mut self, account: &AccountInfo) -> Result<(), String> {
         let slot = self.world.places.slot(&self.spec.name);
         let done = match self.world.links.target(&slot) {
@@ -168,13 +151,7 @@ impl Supervisor<'_> {
             None if std::fs::symlink_metadata(&slot).is_ok() => return Err("Am Ort des Slots liegt ein echter Ordner; er bleibt unberührt".into()),
             None => self.world.links.create(&slot, &account.dir),
         };
-        done.map_err(|e| format!("Slot-Junction nicht gesetzt: {e}"))?;
-        if self.rec.account != account.id {
-            self.log("account", json!({"from": self.rec.account, "to": account.id}));
-            self.rec.account = account.id.clone();
-            (self.last_live, self.left) = (None, None);
-        }
-        Ok(())
+        done.map_err(|e| format!("Slot-Junction nicht gesetzt: {e}"))
     }
 
     fn watch(&mut self, proc: &mut dyn ClaudeProc) {
@@ -206,6 +183,7 @@ impl Supervisor<'_> {
         self.rec.last_event = Some(kind.clone());
         self.rec.last_event_at = Some(now);
         match event {
+            Event::Assistant { doing: Some(doing) } => self.rec.doing = Some(doing.clone()),
             Event::Init { session_id } => {
                 self.rec.session_id = Some(session_id.clone());
                 self.log(&kind, json!({}));
@@ -256,12 +234,16 @@ impl Supervisor<'_> {
         let now = self.now();
         self.checked_at = now;
         let infos = self.world.ledger.accounts(now);
-        let choices: Vec<Choice> = infos.iter().map(|a| Choice { id: &a.id, signed_in: a.signed_in, standing: a.standing }).collect();
+        let limits = self.world.ledger.limits();
+        let choices = choices(&infos);
         let model = self.spec.model.clone();
         let room = |id: &str| model_room(&infos, id, model.as_deref());
+        // Bis `rec.account` geschrieben ist: sonst wählten alle, die zugleich fällig sind, dasselbe Konto.
+        let _lock = lock(self.world.places);
+        let loads = loads(&self.rec.name, &self.peers());
         let to = match &manual {
-            None => switch_to_with(&self.rec.account, &choices, self.rec.last_switch_at, now, room),
-            Some(None) => target_with_models(&choices, Some(&self.rec.account), room, false),
+            None => switch_to(&self.rec.account, &choices, self.rec.last_switch_at, now, &loads, &limits, room),
+            Some(None) => account(&choices, Some(&self.rec.account), &loads, &limits, room),
             Some(Some(id)) => infos.iter().find(|a| &a.id == id && a.signed_in).map(|a| a.id.as_str()),
         };
         let held = manual.is_none() && hold(&self.rec.account, &choices, room);
@@ -299,9 +281,12 @@ impl Supervisor<'_> {
         let removed = self.world.links.remove(&slot);
         self.log("end", json!({"phase": phase.name(), "slot_removed": removed.as_ref().is_ok_and(|r| *r)}));
         remove_run_files(self.world.places, &self.spec.name);
+        if phase == Phase::Done {
+            remove_spec(self.world.places, &self.spec.name);
+        }
         self.rec.phase = phase;
-        self.rec.claude = None;
-        self.rec.wait_until = None;
+        (self.rec.claude, self.rec.doing) = (None, None);
+        (self.rec.wait_until, self.rec.queued_for) = (None, None);
         self.rec.ended_at = Some(self.now());
         self.save();
         phase
@@ -309,7 +294,7 @@ impl Supervisor<'_> {
 }
 
 /// Hat das Konto `id` Luft für das Modell des Arbeiters? Ohne `--model` immer.
-fn model_room(infos: &[AccountInfo], id: &str, model: Option<&str>) -> bool {
+pub(super) fn model_room(infos: &[AccountInfo], id: &str, model: Option<&str>) -> bool {
     let Some(model) = model else { return true };
     infos.iter().find(|a| a.id == id).is_none_or(|a| a.models.room_by(|l| deck_core::model_limit::matches_either(model, l)))
 }

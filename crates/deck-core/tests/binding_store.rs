@@ -147,16 +147,3 @@ fn marker_files_yield_their_first_line_trimmed_and_capped() {
     assert_eq!(read_found_worktrees(d)["A1"], "C:/Repos/wt 1");
 }
 
-#[test]
-fn the_model_memo_of_a_slot_survives_a_reload_and_broken_entries_drop_out() {
-    use deck_core::model_limit::{SLOT_MODEL_FILE, SlotModel};
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = BindStore::load(dir.path());
-    let memo = SlotModel { model_id: Some("claude-fable-5-2".into()), name: "Fable 5.2".into(), at: 10.0 };
-    s.set_slot_model("B3", Some(memo.clone()));
-    assert_eq!(BindStore::load(dir.path()).slot_models.get("B3"), Some(&memo));
-    s.set_slot_model("B3", None);
-    assert!(BindStore::load(dir.path()).slot_models.is_empty());
-    save_json(&dir.path().join(SLOT_MODEL_FILE), &json!({"B1": {"name": "Fable 5.2"}, "B2": 7, "B4": {"model_id": "x"}})).unwrap();
-    assert_eq!(BindStore::load(dir.path()).slot_models.keys().collect::<Vec<_>>(), ["B1"]);
-}

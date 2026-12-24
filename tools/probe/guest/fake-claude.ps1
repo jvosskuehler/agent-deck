@@ -35,6 +35,23 @@ if ($args.Count -ge 2 -and $args[0] -eq 'auth' -and $args[1] -eq 'login') {
     for ($i = 0; $i -lt 1200 -and -not (Test-Path (Join-Path $dir '.credentials.json')); $i++) { Start-Sleep -Milliseconds 500 }
     if (Test-Path (Join-Path $dir '.credentials.json')) { exit 0 } else { exit 1 }
 }
+# Hintergrund-Chats (`/bg`): eine Datei wie die echte unter ~\.claude\sessions, deren Prozess
+# lebt. `claude stop <job>` beendet ihn, vorher scheitert ein `--resume` seiner Session.
+function Get-Background([scriptblock]$Match) {
+    foreach ($f in Get-ChildItem (Join-Path $HOME '.claude\sessions\*.json') -ErrorAction SilentlyContinue) {
+        $s = Get-Content $f.FullName -Raw | ConvertFrom-Json
+        if ($s.kind -eq 'bg' -and (Get-Process -Id $s.pid -ErrorAction SilentlyContinue) -and (& $Match $s)) { return $s }
+    }
+}
+if ($args[0] -eq 'stop') {
+    Write-Launch 'stop'
+    $job = [string]$args[1]
+    $s = Get-Background { param($x) $x.jobId -eq $job }
+    if (-not $s) { "No job $job (Attrappe)"; exit 1 }
+    Stop-Process -Id $s.pid -Force
+    Remove-Item (Join-Path $HOME ".claude\sessions\$($s.pid).json") -ErrorAction SilentlyContinue
+    exit 0
+}
 $slot = $env:AGENT_SLOT
 if (-not $slot) { $slot = 'X0' }
 Write-Launch $slot
@@ -44,6 +61,10 @@ $resume = [Array]::IndexOf($args, '--resume')
 if ($resume -ge 0 -and (Test-Path "C:\probe\fail\$slot.txt")) {
     "No conversation found with session ID: $($args[$resume + 1]) (Attrappe)"
     exit 1
+}
+if ($resume -ge 0) {
+    $sid = [string]$args[$resume + 1]
+    if (Get-Background { param($x) $x.sessionId -eq $sid }) { 'That session is running in the background (Attrappe)'; exit 1 }
 }
 function Start-Quiet { Start-Process ping -ArgumentList '-n', '100000', '127.0.0.1' -WindowStyle Hidden }
 Start-Quiet

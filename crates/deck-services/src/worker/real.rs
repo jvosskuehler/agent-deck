@@ -10,16 +10,17 @@ use std::time::Duration;
 use deck_core::account_choice::Standing;
 use deck_core::accounts::{self, MAIN};
 use deck_core::claude::usage::{self, UsageSnapshot};
-use deck_core::worker::rules::{week_limit, with_week_limit};
 use deck_core::claude::usage_live::{self, Live};
 use deck_core::i18n::Lang;
 use deck_core::isotime::parse_iso;
 use deck_core::paths::{SETTINGS_FILE, load_json};
 use deck_core::worker::args::CLEARED_ENV;
+use deck_core::worker::limits::Limits;
 use deck_core::worker::record::Proc;
 use deck_win::junction;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
+use super::files::read_limits;
 use super::places::{Places, remove_slot};
 use super::sys::{AccountInfo, ClaudeProc, Clock, Launcher, Ledger, Line, Links};
 use crate::guard;
@@ -141,6 +142,7 @@ pub struct DiskLedger {
     pub claude_dir: PathBuf,
     pub home: PathBuf,
     pub usage_dir: PathBuf,
+    pub places: Places,
 }
 
 impl DiskLedger {
@@ -149,7 +151,11 @@ impl DiskLedger {
         let inherited = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !places.holds(Path::new(d)));
         let app_dir = deck_core::paths::app_dir();
         let inherited = inherited.filter(|d| !accounts::is_account_dir(Path::new(d), &app_dir));
-        DiskLedger { claude_dir: deck_core::paths::claude_dir_in(inherited.as_deref(), &home), app_dir, home, usage_dir: default_dir() }
+        DiskLedger { claude_dir: deck_core::paths::claude_dir_in(inherited.as_deref(), &home), app_dir, home, usage_dir: default_dir(), places: places.clone() }
+    }
+
+    fn settings(&self) -> Map<String, Value> {
+        load_json(&self.app_dir.join(SETTINGS_FILE)).and_then(|v| v.as_object().cloned()).unwrap_or_default()
     }
 
     fn state_dir(&self) -> PathBuf {
@@ -168,7 +174,8 @@ impl DiskLedger {
 
 impl Ledger for DiskLedger {
     fn accounts(&self, now: f64) -> Vec<AccountInfo> {
-        let settings = load_json(&self.app_dir.join(SETTINGS_FILE)).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+        let settings = self.settings();
+        let limits = read_limits(&self.places, &settings);
         accounts::list(&settings, &self.claude_dir, Lang::German)
             .into_iter()
             .map(|a| {
@@ -179,10 +186,15 @@ impl Ledger for DiskLedger {
                 let live = usage_live::read(&self.state_dir(), &a.id);
                 let mut resets: Vec<f64> = snap.iter().flat_map(|s| &s.limits).filter_map(|l| l.resets_at.as_deref().and_then(parse_iso)).collect();
                 resets.extend(live.iter().flat_map(|l| [l.session, l.week]).flatten().filter_map(|w| w.resets_at));
-                let standing = with_week_limit(Standing::of(snap.as_ref(), live.as_ref(), now), week_limit(&settings, &a.id));
+                resets.extend(limits.week.get(&a.id).and_then(|l| l.until));
+                let standing = limits.apply(&a.id, Standing::of(snap.as_ref(), live.as_ref(), now), now);
                 AccountInfo { standing, models: deck_core::model_limit::ModelLimits::of(snap.as_ref(), &[], now), id: a.id, dir: a.dir, signed_in, resets }
             })
             .collect()
+    }
+
+    fn limits(&self) -> Limits {
+        read_limits(&self.places, &self.settings())
     }
 
     fn write_live(&self, account: &str, live: Live) {

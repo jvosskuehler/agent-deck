@@ -17,6 +17,7 @@ use deck_win::procs::ProcessInfo;
 use deck_win::{Hwnd, Rect, Result, WindowInfo};
 
 use deck_services::account_dirs::{AccountDirs, LinkReport, SignIn};
+use deck_services::background::{BackgroundChats, Done, Job};
 
 use crate::wt_setup::Launcher;
 
@@ -417,6 +418,28 @@ impl AccountDirs for FakeAccountDirs {
             Some(mail) => SignIn { signed_in: true, mail: Some(mail.clone()) },
             None => SignIn::default(),
         }
+    }
+}
+
+/// Hintergrund-Chats nach Vorgabe des Tests; `stop` antwortet sofort.
+#[derive(Default)]
+pub struct FakeBackground {
+    pub running: Mutex<BTreeMap<String, String>>,
+    pub stopped: Mutex<Vec<String>>,
+    pub refuse: AtomicBool,
+}
+
+impl BackgroundChats for FakeBackground {
+    fn find(&self, _: &Path, session_id: &str) -> Option<Job> {
+        self.running.lock().unwrap().get(session_id).map(|j| Job { id: j.clone(), config_dir: None })
+    }
+    fn stop(&self, job: Job, done: Done) {
+        if self.refuse.load(Ordering::SeqCst) {
+            return done(Err("Zeitlimit".into()));
+        }
+        self.running.lock().unwrap().retain(|_, j| *j != job.id);
+        self.stopped.lock().unwrap().push(job.id);
+        done(Ok(()));
     }
 }
 

@@ -11,7 +11,8 @@ use crate::field::{flag, text};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Init { session_id: String },
-    Assistant,
+    /// `doing` = Tätigkeit in Worten ([`super::doing`]), wenn ein Werkzeug darin steht.
+    Assistant { doing: Option<String> },
     Result { is_error: bool, subtype: String, text: String },
     RateLimit(Live),
     /// Wie viele Hintergrundaufgaben gerade laufen (`background_tasks_changed`).
@@ -26,7 +27,7 @@ impl Event {
     pub fn kind(&self) -> String {
         match self {
             Event::Init { .. } => "init".into(),
-            Event::Assistant => "assistant".into(),
+            Event::Assistant { .. } => "assistant".into(),
             Event::Result { .. } => "result".into(),
             Event::RateLimit(_) => "rate_limit".into(),
             Event::Background { .. } => "background_tasks_changed".into(),
@@ -43,7 +44,7 @@ pub fn parse(line: &str, now: f64) -> Option<Event> {
     let subtype = text(v.get("subtype")).unwrap_or("");
     Some(match (kind, subtype) {
         ("system", "init") => Event::Init { session_id: text(v.get("session_id"))?.to_string() },
-        ("assistant", _) => Event::Assistant,
+        ("assistant", _) => Event::Assistant { doing: super::doing::doing(&v) },
         ("result", _) => Event::Result {
             is_error: flag(v.get("is_error")),
             subtype: subtype.to_string(),

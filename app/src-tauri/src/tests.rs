@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::app_paths::Paths;
 use crate::deck::Deck;
 use crate::services::Services;
-use crate::testing::{FakeAccountDirs, FakeConsole, FakeDesktop, FakeLauncher, FakeProcesses, FakeSession};
+use crate::testing::{FakeAccountDirs, FakeBackground, FakeConsole, FakeDesktop, FakeLauncher, FakeProcesses, FakeSession};
 use crate::worker::Worker;
 use crate::wt_host::WtHost;
 use crate::wt_setup::{WtEffects, WtSetup};
@@ -42,6 +42,7 @@ pub(crate) struct Rig {
     pub(crate) launcher: Arc<FakeLauncher>,
     pub(crate) accounts: Arc<FakeAccountDirs>,
     pub(crate) session: Arc<FakeSession>,
+    pub(crate) background: Arc<FakeBackground>,
 }
 
 pub(crate) fn rig() -> Rig {
@@ -69,7 +70,9 @@ pub(crate) fn rig() -> Rig {
     deck.acc.dirs = accounts.clone();
     let session = Arc::new(FakeSession::default());
     deck.restore.session = session.clone();
-    Rig { _tmp: tmp, deck, desk, procs, console, launcher, accounts, session }
+    let background = Arc::new(FakeBackground::default());
+    deck.acc.background = background.clone();
+    Rig { _tmp: tmp, deck, desk, procs, console, launcher, accounts, session, background }
 }
 
 impl Rig {

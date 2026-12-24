@@ -1,12 +1,13 @@
-//! Das Wochenlimit eines einzelnen Modells: ausweichen auf Opus und zurück. Die Regeln
+//! Das Wochenlimit eines einzelnen Modells: einmal auf Opus ausweichen, zurück stellt nur
+//! der Nutzer (`/model` oder das Menü der Kachel). Die Regeln
 //! rechnet `deck_core::model_limit`; neu gestartet wird über den Umzug (`account_moves.rs`),
 //! bei gleichem Konto ohne Sitzungskopie.
 //!
 //! Ausgewichen wird erst, wenn das Deck das Konto nicht selbst verlässt: hat ein anderes
 //! Konto Luft für das Modell, setzt `account_auto.rs` vorher den Standard dorthin, und der
-//! Chat zieht mit seinem Modell um. Zurück geht es ohne Eile, nie mitten in einer Antwort.
+//! Chat zieht mit seinem Modell um.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use deck_core::account_rules::agent_account;
 use deck_core::account_settle::{DUE_REPLY_WAIT_S, TargetSettle};
@@ -16,9 +17,8 @@ use deck_core::accounts_view::{AccountsInput, MODEL_RESTART};
 use deck_core::agent_flags::flags;
 use deck_core::api_stop::{RATE_LIMIT, STOP_ERROR, model_limit_hit};
 use deck_core::claude::usage::UsageSnapshot;
-use deck_core::deck_view::short_model;
 use deck_core::field::{number, text};
-use deck_core::model_limit::{Brake, ChatModel, ModelStep, RestartBrake, SlotModel, brake_key, drives, in_place, is_opus, on_move};
+use deck_core::model_limit::{ChatModel, Fallback, drives, fallback, is_opus};
 use deck_core::view::DeckView;
 
 use crate::account_moves::Move;
@@ -39,9 +39,10 @@ pub struct ModelWatch {
     /// der Poller jünger ist: sonst wiche der Chat aus, und sein Anstoß hebt den Beleg auf.
     hits: Vec<(String, String, f64)>,
     /// Slots, deren Warten schon im Protokoll steht.
-    told: std::collections::HashSet<String>,
-    /// Neustarts je Slot gegen Schleifen (`model_limit::RestartBrake`).
-    brakes: HashMap<String, RestartBrake>,
+    told: HashSet<String>,
+    /// Slots, die ausgewichen sind und noch kein anderes Modell meldeten: kein zweites Mal,
+    /// sonst startete ein Chat, dessen Statuszeile beim vollen Modell bleibt, je Takt neu.
+    fallen: HashSet<String>,
 }
 
 impl ModelWatch {
@@ -51,10 +52,21 @@ impl ModelWatch {
         self.hits.iter().filter(|(a, _, at)| a == account && polled <= *at).map(|(_, m, _)| m.clone()).collect()
     }
 
-    /// Ein Slot wurde geschlossen: seine Bremse gilt für den nächsten Chat dort nicht.
+    /// `slot` setzt mit `model` fort; liefert den Namen für die Kachel.
+    pub(crate) fn fell(&mut self, slot: &str, model: &str) -> String {
+        self.fallen.insert(slot.to_string());
+        model_label(model)
+    }
+
+    /// Der Neustart scheiterte, der alte Prozess läuft weiter.
+    pub(crate) fn undo_fall(&mut self, slot: &str) {
+        self.fallen.remove(slot);
+    }
+
+    /// Ein Slot wurde geschlossen: der nächste Chat dort darf wieder ausweichen.
     pub fn drop_slot(&mut self, slot: &str) {
         self.forget(slot);
-        self.brakes.remove(slot);
+        self.fallen.remove(slot);
     }
 
     fn forget(&mut self, slot: &str) {
@@ -68,7 +80,7 @@ impl Move {
     /// Der Wert für die Ansicht (`AccountsInput::in_flight`).
     pub fn in_flight(&self) -> String {
         match &self.model {
-            Some((label, _)) if self.from == self.to => format!("{MODEL_RESTART}{label}"),
+            Some(label) if self.from == self.to => format!("{MODEL_RESTART}{label}"),
             _ => self.to.clone(),
         }
     }
@@ -93,11 +105,10 @@ impl Deck {
             name: field("model"),
             model_id: field("model_id"),
             ctx_tokens: live.and_then(|l| number(l.get("ctx_tokens"))),
-            ts: live.and_then(|l| number(l.get("ts"))).unwrap_or(0.0),
         }
     }
 
-    /// Die gewünschten Modelle der Chats in `alive`, die dem Standard folgen (`account_auto.rs`).
+    /// Die Modelle der Chats in `alive`, die dem Standard folgen (`account_auto.rs`).
     pub(crate) fn following_models(&self, list: &[Account], default: &str, alive: &[String]) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         // Die lebenden Fenster, nicht die gezeigten Kacheln: die gibt es erst nach dem ersten Takt.
@@ -106,8 +117,8 @@ impl Deck {
                 continue;
             }
             let chat = self.chat_model(slot);
-            if let Some(m) = chat.wanted(self.store.slot_models.get(slot.as_str())).filter(|m| !out.iter().any(|o| o == m)) {
-                out.push(m.to_string());
+            if let Some(m) = chat.name.filter(|m| !out.contains(m)) {
+                out.push(m);
             }
         }
         out
@@ -146,20 +157,11 @@ impl Deck {
         input.model_limits(running, now).due_for(&name).is_some_and(|l| !is_opus(l))
     }
 
-    /// Mit welchem Modell ein Umzug auf `to` fortsetzt (`model_limit::on_move`).
-    pub(crate) fn model_on_move(&self, slot: &str, to: &str, list: &[Account], now: f64) -> ModelStep {
+    /// Weicht der Chat aus, wenn er unter `account` fortsetzt?
+    pub(crate) fn fallback_on(&self, slot: &str, account: &str, list: &[Account], now: f64) -> Option<Fallback> {
         let (default, info, in_flight) = (self.default_account(list), self.account_info(list, now), HashMap::new());
         let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
-        on_move(&self.chat_model(slot), self.store.slot_models.get(slot), &input.model_limits(to, now), now)
-    }
-
-    /// Der `--model`-Wert, den ein Schritt verlangt; `None` = wie bisher.
-    pub(crate) fn step_model(&self, step: &ModelStep) -> Option<String> {
-        match step {
-            ModelStep::Fallback { model, .. } => Some(model.clone()),
-            ModelStep::Return { model } => model.clone().or_else(|| self.chosen_model()),
-            ModelStep::Stay | ModelStep::Forget => None,
-        }
+        fallback(&self.chat_model(slot), &input.model_limits(account, now))
     }
 
     /// Flags zum Fortsetzen mit genau diesem Modell (ohne `resume_model`: das machte aus
@@ -169,26 +171,8 @@ impl Deck {
         flags(Some(sid), Some(model), effort.as_deref(), mode)
     }
 
-    /// Den Merker nach dem Start setzen oder löschen. Liefert den Namen des neuen Modells
-    /// und den Merker von vorher (für ein Scheitern).
-    pub(crate) fn apply_model_step(&mut self, slot: &str, step: &ModelStep) -> Option<(String, Option<SlotModel>)> {
-        let before = self.store.slot_models.get(slot).cloned();
-        let label = match step {
-            ModelStep::Fallback { model, memo, .. } => {
-                self.store.set_slot_model(slot, Some(memo.clone()));
-                model_label(model)
-            }
-            ModelStep::Return { model } => {
-                self.store.set_slot_model(slot, None);
-                before.as_ref().map(|m| short_model(&m.name)).or_else(|| model.as_deref().map(model_label)).unwrap_or_default()
-            }
-            ModelStep::Stay | ModelStep::Forget => return None,
-        };
-        Some((label, before))
-    }
-
     /// Je Takt nach den Umzügen: höchstens einen Chat am selben Konto mit anderem Modell
-    /// neu starten (`model_limit::in_place`).
+    /// neu starten (`model_limit::fallback`).
     pub fn drive_model_fallback(&mut self, view: &DeckView, now: f64) {
         if self.session_ending() {
             return;
@@ -210,50 +194,28 @@ impl Deck {
             }
             let input = AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
             let chat = self.chat_model(slot);
-            let step = in_place(&chat, self.store.slot_models.get(slot), &input.model_limits(&a.running, now), now);
-            let label = accounts::resolve(&list, &a.running).label.clone();
-            let line = match &step {
-                ModelStep::Stay => {
-                    self.acc.model.forget(slot);
-                    continue;
+            let Some(step) = fallback(&chat, &input.model_limits(&a.running, now)) else {
+                self.acc.model.forget(slot);
+                if chat.name.is_some() {
+                    self.acc.model.fallen.remove(slot);
                 }
-                ModelStep::Forget => {
-                    note(format!("Agent {slot}: fährt inzwischen ein anderes Modell, das gemerkte Wunschmodell gilt nicht mehr"));
-                    self.store.set_slot_model(slot, None);
-                    continue;
-                }
-                ModelStep::Fallback { model, limit, .. } => {
-                    let others = input.target_for(&[chat.name.clone().unwrap_or_default()], true, now).filter(|t| *t != a.running).is_some();
-                    let why = if others { "der Chat bleibt auf diesem Konto" } else { "kein Konto mit Luft dafür" };
-                    format!("Agent {slot}: Modell-Limit von {limit} auf {label} erreicht, {why}, weiter mit {model}")
-                }
-                ModelStep::Return { model } => {
-                    let wanted = self.store.slot_models.get(slot).map(|m| m.name.clone()).unwrap_or_default();
-                    format!("Agent {slot}: {label} hat wieder Luft für {wanted}, zurück auf {}", model.as_deref().unwrap_or("die Vorgabe"))
-                }
+                continue;
             };
-            let key = brake_key(&a.running, &input.model_limits(&a.running, now));
-            match self.acc.model.brakes.entry(slot.to_string()).or_default().check(&key, now) {
-                Brake::Go => {}
-                Brake::GaveUp => {
-                    note(format!("Agent {slot}: Modellwechsel ausgesetzt, schon zwei Neustarts in 30 Minuten; wieder erst bei anderem Konto oder neuen Zahlen"));
-                    continue;
-                }
-                Brake::Wait | Brake::Held => continue,
+            if self.acc.model.fallen.contains(slot) {
+                continue;
             }
             if self.acc.gaps.open(slot) {
                 continue;
             }
-            let urgent = matches!(step, ModelStep::Fallback { .. });
             let why = if self.acc.resting.contains(slot) { Some(MoveWait::Resting) } else { MoveWait::of(tile.status) };
             let working = why == Some(MoveWait::Working);
-            let stuck = working && if urgent { self.held_on_due_account(slot) } else { self.only_helpers(slot) };
+            let stuck = working && self.held_on_due_account(slot);
             let helpers_go = stuck && self.acc.model.helpers.settled(slot, SAME, now);
             if !stuck {
                 self.acc.model.helpers.forget(slot);
             }
-            let cut = urgent && working && !stuck && self.acc.model.reply.held_for(slot, SAME, now, DUE_REPLY_WAIT_S);
-            if !(urgent && working && !stuck) {
+            let cut = working && !stuck && self.acc.model.reply.held_for(slot, SAME, now, DUE_REPLY_WAIT_S);
+            if !working || stuck {
                 self.acc.model.reply.forget(slot);
             }
             if why.is_some() && !(helpers_go || cut) {
@@ -262,11 +224,16 @@ impl Deck {
                 }
                 continue;
             }
-            note(line);
+            let label = &accounts::resolve(&list, &a.running).label;
+            let others = input.target_for(&[chat.name.clone().unwrap_or_default()], true, now).is_some_and(|t| t != a.running);
+            let why = if others { "der Chat bleibt auf diesem Konto" } else { "kein Konto mit Luft dafür" };
+            if self.background_holds(slot, now) {
+                continue;
+            }
+            note(format!("Agent {slot}: Modell-Limit von {} auf {label} erreicht, {why}, weiter mit {}", step.limit, step.model));
             let running = a.running.clone();
-            if self.start_move_as(slot, &running, &running, &list, now, cut, step) {
+            if self.start_move_as(slot, &running, &running, &list, now, cut, Some(step)) {
                 self.acc.model.forget(slot);
-                self.acc.model.brakes.entry(slot.to_string()).or_default().note(now);
                 break;
             }
         }

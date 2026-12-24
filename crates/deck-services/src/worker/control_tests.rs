@@ -5,8 +5,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use deck_core::worker::args::Spec;
-use deck_core::worker::record::{Phase, Proc, WorkerRecord};
+use deck_core::worker::args::{LimitChange, Spec};
+use deck_core::worker::limits::WeekLimit;
+use deck_core::worker::record::{Owner, Phase, Proc, WorkerRecord};
 
 use super::control::{Control, Procs};
 use super::files::{read_record, write_record};
@@ -17,6 +18,7 @@ use super::sys::{Clock, Links};
 struct FakeProcs {
     alive: RefCell<Vec<Proc>>,
     killed: RefCell<Vec<u32>>,
+    spawned: Cell<u32>,
 }
 
 impl Procs for FakeProcs {
@@ -29,7 +31,7 @@ impl Procs for FakeProcs {
         Ok(())
     }
     fn spawn_supervisor(&self, _: &str) -> io::Result<Proc> {
-        let p = Proc { pid: 900, started: 5 };
+        let p = Proc { pid: 900 + self.spawned.replace(self.spawned.get() + 1), started: 5 };
         self.alive.borrow_mut().push(p);
         Ok(p)
     }
@@ -150,6 +152,86 @@ fn a_running_worker_cannot_be_started_twice() {
         assert_eq!(read_record(places, "w1").unwrap().supervisor, Some(Proc { pid: 900, started: 5 }));
         assert!(c.start(spec, "Auftrag".into()).is_err());
         assert_eq!(procs.alive.borrow().len(), 1);
+    });
+}
+
+fn start(c: &Control, places: &Places, name: &str) {
+    let cwd = places.workers.parent().unwrap().to_string_lossy().into_owned();
+    c.start(Spec { name: name.into(), cwd, model: Some("opus".into()), ..Spec::default() }, "Auftrag".into()).unwrap();
+}
+
+fn spec_on_disk(places: &Places, name: &str) -> Spec {
+    serde_json::from_value(deck_core::paths::load_json(&places.spec(name)).unwrap()).unwrap()
+}
+
+#[test]
+fn a_stopped_worker_resumes_its_session_with_its_old_order() {
+    with(|c, places, _, _| {
+        start(c, places, "w1");
+        let mut rec = read_record(places, "w1").unwrap();
+        rec.session_id = Some("s1".into());
+        write_record(places, &rec).unwrap();
+        assert!(c.resume("w1", &Owner::default()).is_err(), "er läuft noch");
+        assert_eq!(c.stop("w1").0, 0);
+        c.resume("w1", &Owner::default()).unwrap();
+        let spec = spec_on_disk(places, "w1");
+        assert_eq!((spec.resume.as_deref(), spec.prompt.as_str(), spec.model.as_deref()), (Some("s1"), "Auftrag", Some("opus")));
+        assert_eq!(read_record(places, "w1").unwrap().phase, Phase::Queued);
+    });
+}
+
+#[test]
+fn a_worker_belongs_to_the_chat_that_started_it_until_another_chat_resumes_it() {
+    with(|c, places, _, _| {
+        let chat = |s: &str| Owner { session: Some(s.into()), shell: Some(format!("{s}-fenster")) };
+        let cwd = places.workers.parent().unwrap().to_string_lossy().into_owned();
+        c.start(Spec { name: "w1".into(), cwd, owner: chat("a"), ..Spec::default() }, "Auftrag".into()).unwrap();
+        let owner = || read_record(places, "w1").unwrap().owner;
+        assert_eq!(owner(), chat("a"));
+        c.stop("w1");
+        c.resume("w1", &Owner::default()).unwrap();
+        assert_eq!(owner(), chat("a"), "von Hand oder vom Deck fortgesetzt: er bleibt beim alten Chat");
+        c.stop("w1");
+        c.resume("w1", &chat("b")).unwrap();
+        assert_eq!(owner(), chat("b"));
+    });
+}
+
+#[test]
+fn only_workers_that_lost_their_supervisor_resume_together() {
+    with(|c, places, procs, _| {
+        start(c, places, "gestoppt");
+        c.stop("gestoppt");
+        start(c, places, "verloren");
+        procs.alive.borrow_mut().clear();
+        assert_eq!(c.resume_lost(), (0, "verloren: fortgesetzt".into()));
+        assert_eq!(read_record(places, "gestoppt").unwrap().phase, Phase::Stopped);
+        assert_eq!(c.resume_lost(), (0, "kein verlorener Arbeiter".into()));
+    });
+}
+
+#[test]
+fn a_finished_worker_and_one_without_its_order_do_not_resume() {
+    with(|c, places, _, _| {
+        write_record(places, &record("fertig", Phase::Done)).unwrap();
+        write_record(places, &record("alt", Phase::Stopped)).unwrap();
+        assert!(c.resume("fertig", &Owner::default()).is_err() && c.resume("alt", &Owner::default()).is_err() && c.resume("fremd", &Owner::default()).is_err());
+    });
+}
+
+#[test]
+fn limits_take_over_the_old_setting_and_drop_what_has_expired() {
+    with(|c, places, _, _| {
+        let old = serde_json::json!({"worker_week_limit": {"main": 98}});
+        let old = old.as_object().unwrap();
+        let week = |id: &str, percent, until| LimitChange { week: Some((id.into(), WeekLimit { percent, until })), ..LimitChange::default() };
+        assert_eq!(c.limit(LimitChange::default(), old).0, 0);
+        assert!(!places.limits.exists(), "Ansehen schreibt nichts");
+        c.limit(week("weg", 0, Some(999.0)), old);
+        c.limit(week("uke", 0, Some(2000.0)), old);
+        let out = c.limit(LimitChange { max_workers: Some(5), ..LimitChange::default() }, old).1;
+        assert!(out.contains("zugleich 5") && out.contains("main: Woche 98 %") && out.contains("uke: Woche 0 % bis 1970-01-01 00:33:20Z"), "{out}");
+        assert!(!out.contains("weg:"), "{out}");
     });
 }
 

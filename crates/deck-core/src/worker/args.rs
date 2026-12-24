@@ -5,6 +5,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::limits::WeekLimit;
+use super::record::Owner;
+use crate::isotime::parse_iso;
+
 /// Variablen, die ein Arbeiter nicht erbt: die einer aufrufenden Claude-Sitzung (sonst
 /// speichert claude kein Transcript), die Kachel-Kennung des Decks (Vertrag 4: ein
 /// Arbeiter ist keine Kachel) und die Herkunftsmarke (sonst räumt das Deck den Arbeiter
@@ -43,6 +47,12 @@ pub struct Spec {
     pub effort: Option<String>,
     pub permission_mode: Option<String>,
     pub account: Option<String>,
+    /// Erst starten, wenn diese Arbeiter `done` sind.
+    pub after: Vec<String>,
+    pub priority: i64,
+    pub owner: Owner,
+    /// Diese Sitzung fortsetzen, statt mit `prompt` zu beginnen.
+    pub resume: Option<String>,
     /// Weitere claude-Argumente nach `--`; stehen zuletzt, weil manche Schalter
     /// (`--allowedTools`) alle folgenden Wörter schlucken.
     pub extra: Vec<String>,
@@ -50,23 +60,38 @@ pub struct Spec {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Start { spec: Spec, prompt: PromptSource },
+    Start { spec: Box<Spec>, prompt: PromptSource },
     Wait { name: String, timeout: Option<f64> },
     Status { name: String, json: bool },
     List { json: bool },
     Stop { name: String },
+    /// `None` = alle, deren Aufseher starb.
+    Resume { name: Option<String> },
+    /// Ohne Angabe nur anzeigen.
+    Limit(LimitChange),
     Switch { name: String, to: Option<String> },
     Send { name: String, prompt: PromptSource },
     /// Intern: der losgelöste Aufseher.
     Supervise { name: String },
 }
 
+/// Was `limit` ändert.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LimitChange {
+    /// Konto und seine Wochengrenze.
+    pub week: Option<(String, WeekLimit)>,
+    pub max_workers: Option<usize>,
+    pub per_account: Option<usize>,
+}
+
 pub const USAGE: &str = "deck-worker start <name> --cwd <ordner> (--prompt-file <datei> | --prompt <text>) [--model <m>] [--effort <e>] \
-[--permission-mode <m>] [--account <id>] [-- <claude-Argumente>]
+[--permission-mode <m>] [--account <id>] [--after <name,name>] [--priority <zahl>] [-- <claude-Argumente>]
 deck-worker wait <name> [--timeout <s>]
 deck-worker status <name> [--json]
 deck-worker list [--json]
 deck-worker stop <name>
+deck-worker resume (<name> | --lost)
+deck-worker limit [--account <id> --week <prozent> [--until <zeit mit Zone>]] [--max <zahl>] [--per-account <zahl>]
 deck-worker switch <name> [--to <konto-id>]
 deck-worker send <name> (--prompt-file <datei> | --prompt <text>)";
 
@@ -86,7 +111,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let mut it = own.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--json" => opts.push(("--json", None)),
+            flag @ ("--json" | "--lost") => opts.push((flag, None)),
             flag if flag.starts_with("--") => opts.push((flag, Some(it.next().ok_or(format!("{flag} braucht einen Wert"))?.as_str()))),
             _ if name.is_none() => name = Some(a.clone()),
             other => return Err(format!("Unerwartet: {other}")),
@@ -108,16 +133,18 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     }
     Ok(match verb.as_str() {
         "start" => Command::Start {
-            spec: Spec {
+            spec: Box::new(Spec {
                 name: named()?,
                 cwd: get("--cwd").ok_or("--cwd fehlt")?,
                 model: get("--model"),
                 effort: get("--effort"),
                 permission_mode: get("--permission-mode"),
                 account: get("--account"),
+                after: after(get("--after"))?,
+                priority: number(get("--priority"), "--priority")?.unwrap_or(0),
                 extra,
                 ..Spec::default()
-            },
+            }),
             prompt: prompt()?,
         },
         "wait" => Command::Wait {
@@ -127,6 +154,11 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "status" => Command::Status { name: named()?, json },
         "list" => Command::List { json },
         "stop" => Command::Stop { name: named()? },
+        "resume" if opts.is_empty() => Command::Resume { name: Some(named()?) },
+        "resume" if name.is_none() => Command::Resume { name: None },
+        "resume" => return Err("entweder ein Name oder --lost".into()),
+        "limit" if name.is_none() => Command::Limit(limit_change(&get)?),
+        "limit" => return Err("limit nimmt keinen Namen".into()),
         "switch" => Command::Switch { name: named()?, to: get("--to") },
         "send" => Command::Send { name: named()?, prompt: prompt()? },
         "supervise" => Command::Supervise { name: named()? },
@@ -134,9 +166,40 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     })
 }
 
+fn number<T: std::str::FromStr>(value: Option<String>, flag: &str) -> Result<Option<T>, String> {
+    value.map(|v| v.parse().map_err(|_| format!("{flag} braucht eine Zahl"))).transpose()
+}
+
+fn after(list: Option<String>) -> Result<Vec<String>, String> {
+    let names: Vec<String> = list.iter().flat_map(|l| l.split(',')).map(|n| n.trim().to_string()).collect();
+    match names.iter().find(|n| !valid_name(n)) {
+        Some(bad) => Err(format!("--after: ungültiger Name {bad:?}")),
+        None => Ok(names),
+    }
+}
+
+fn limit_change(get: &dyn Fn(&str) -> Option<String>) -> Result<LimitChange, String> {
+    // Ohne Zone läse `parse_iso` die Zeit als UTC, gemeint wäre fast immer die Ortszeit.
+    let zoned = |t: &str| t.get(10..).is_some_and(|clock| clock.contains(['+', '-', 'Z', 'z']));
+    let until = get("--until").map(|t| parse_iso(&t).filter(|_| zoned(&t)).ok_or("--until braucht Datum, Uhrzeit und Zone, etwa 2026-12-24T00:00+01:00")).transpose()?;
+    let week = match (get("--account"), number::<i64>(get("--week"), "--week")?) {
+        (Some(id), Some(percent)) if (0..=100).contains(&percent) => Some((id, WeekLimit { percent, until })),
+        (Some(_), Some(_)) => return Err("--week von 0 bis 100".into()),
+        (None, None) if until.is_none() => None,
+        _ => return Err("--account und --week gehören zusammen".into()),
+    };
+    let count = |flag| match number::<usize>(get(flag), flag)? {
+        Some(0) => Err(format!("{flag} mindestens 1")),
+        n => Ok(n),
+    };
+    Ok(LimitChange { week, max_workers: count("--max")?, per_account: count("--per-account")? })
+}
+
 fn allowed(verb: &str, key: &str) -> bool {
     let keys: &[&str] = match verb {
-        "start" => &["--cwd", "--prompt-file", "--prompt", "--model", "--effort", "--permission-mode", "--account"],
+        "start" => &["--cwd", "--prompt-file", "--prompt", "--model", "--effort", "--permission-mode", "--account", "--after", "--priority"],
+        "resume" => &["--lost"],
+        "limit" => &["--account", "--week", "--until", "--max", "--per-account"],
         "wait" => &["--timeout"],
         "status" | "list" => &["--json"],
         "switch" => &["--to"],

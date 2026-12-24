@@ -21,6 +21,7 @@
 //! | [`look`], [`autostart`], [`apps_entry`], [`installed`], [`teardown`] | (neu) Papier-Look, Autostart, Eintrag unter „Apps“, `installed.json`, Deinstallation | nichts |
 //! | [`user_system`] | (neu) Registratur des Benutzers und Schriften der Sitzung, hinter einem Trait | nichts |
 //! | [`account_dirs`] | (neu) Konfigurationsordner weiterer Claude-Konten: verknüpfen, nachpflegen, entfernen | nichts |
+//! | [`background`] | (neu) Hintergrund-Chats von Claude Code finden und beenden | nichts |
 //! | [`git_fs`] | (neu) Branch aus `.git/HEAD` lesen | nichts |
 //! | [`orphans`] | (neu) Prozesse geschlossener Chats beenden | den Scan-Thread |
 //! | [`worktree_cleanup`] | (neu) Ticket-worktrees nach dem Merge abräumen | den Aufräum-Thread |
@@ -33,6 +34,7 @@
 pub mod account_dirs;
 pub mod apps_entry;
 pub mod autostart;
+pub mod background;
 pub mod connect;
 pub mod costs;
 pub mod git_fs;

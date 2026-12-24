@@ -187,7 +187,6 @@ impl Deck {
         self.slot_mode.remove(slot);
         self.mode_ts.remove(slot);
         self.store.set_slot_account(slot, None);
-        self.store.set_slot_model(slot, None);
         self.acc.model.drop_slot(slot);
         self.forget_account_traces(slot);
         self.restore.started_in.remove(slot);
@@ -203,6 +202,8 @@ impl Deck {
         self.wt.finish_restart(slot);
         self.acc.carry.remove(slot);
         self.acc.sessions.remove(slot);
+        self.acc.stopping.remove(slot);
+        self.acc.forced.remove(slot);
         self.acc.blocked.remove(slot);
         self.acc.retry_after.remove(slot);
         self.acc.waits.clear(slot, 0.0);

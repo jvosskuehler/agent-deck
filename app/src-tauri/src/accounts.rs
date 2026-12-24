@@ -19,6 +19,7 @@ use deck_core::accounts::{self, Account, MAIN};
 use deck_core::accounts_view::{AccountInfo, AccountsInput};
 use deck_core::view::AccountView;
 use deck_core::wt_spec::LaunchAccount;
+use deck_services::background::{BackgroundChats, ClaudeBackground};
 use deck_services::account_dirs::{AccountDirs, CLAUDE_JSON, CREDENTIALS, DiskAccountDirs, SignIn};
 
 use crate::account_moves::{Landed, Move};
@@ -66,6 +67,12 @@ pub struct AccountsState {
     pub retry_after: HashMap<String, f64>,
     /// Slots, die rechts in der Ablage liegen: sie ziehen erst um, wenn sie zurück sind.
     pub resting: HashSet<String>,
+    /// Hintergrund-Chats finden und beenden (Tests: Attrappe).
+    pub background: Arc<dyn BackgroundChats>,
+    /// Slots, deren Hintergrund-Chat gerade beendet wird (`background_chats.rs`).
+    pub stopping: HashMap<String, crate::background_chats::StopResult>,
+    /// „Jetzt wechseln“, während der Hintergrund-Chat noch endet: danach nicht mehr warten.
+    pub forced: HashSet<String>,
     /// Ausweichen auf ein anderes Modell (`model_fallback.rs`).
     pub model: crate::model_fallback::ModelWatch,
     /// Die Verknüpfungen der Konto-Ordner wurden in diesem Lauf schon nachgepflegt.
@@ -94,6 +101,9 @@ impl Default for AccountsState {
             failed_resumes: 0,
             retry_after: HashMap::new(),
             resting: HashSet::new(),
+            background: Arc::new(ClaudeBackground),
+            stopping: HashMap::new(),
+            forced: HashSet::new(),
             model: Default::default(),
             repaired: false,
             shown: Vec::new(),

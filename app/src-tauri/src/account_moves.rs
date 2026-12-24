@@ -32,10 +32,10 @@ use deck_core::accounts::{self, Account, SlotAccount};
 use deck_core::accounts_view::AccountsInput;
 use deck_core::agent_flags::flags;
 use deck_core::api_stop::{TAIL_BYTES, ended_at_limit, main_turn_over, read_tail};
-use deck_core::claude::summary_cache::transcript_path;
+use deck_core::claude::summary_cache::{summary_dir, transcript_path};
 use deck_core::crash_resume::{LAUNCH_WAIT_S, MAX_TRIES};
 use deck_core::field::text;
-use deck_core::model_limit::{ModelStep, SlotModel};
+use deck_core::model_limit::Fallback;
 use deck_core::prompt_cache::WORKING;
 use deck_core::view::DeckView;
 
@@ -63,9 +63,8 @@ pub struct Move {
     /// Lage der Fenster des Blocks beim Start: so bleibt die Kachel an ihrem Platz, bis
     /// das neue Fenster da ist.
     pub screen: (Vec<Vec<String>>, u32),
-    /// Wechselt dabei das Modell (`model_fallback.rs`): sein Name für die Kachel und der
-    /// Merker vor dem Start, der bei einem Scheitern wieder gilt.
-    pub model: Option<(String, Option<SlotModel>)>,
+    /// Weicht er dabei auf ein anderes Modell aus (`model_fallback.rs`): sein Name für die Kachel.
+    pub model: Option<String>,
 }
 
 /// Ein Umzug, dessen neue Shell lebt: gleich wird nachgesehen, ob claude darin läuft.
@@ -122,6 +121,7 @@ impl Deck {
                 self.acc.blocked.remove(slot);
                 self.acc.retry_after.remove(slot);
                 self.acc.waits.clear(slot, now);
+                self.acc.forced.remove(slot);
                 continue;
             }
             let busy = self.acc.moves.iter().any(|m| m.slot == slot) || held.iter().any(|h| h == slot);
@@ -148,17 +148,19 @@ impl Deck {
             }
             let helpers_go = stuck && self.acc.helpers.settled(slot, &a.target, now);
             let cut = on_due && !stuck && self.acc.reply.held_for(slot, &a.target, now, DUE_REPLY_WAIT_S);
-            let why = why.filter(|_| !(helpers_go || cut));
+            let forced = self.acc.forced.contains(slot);
+            let why = why.filter(|w| !(helpers_go || cut || forced && w.forcible()));
             if let Some(why) = why {
                 if self.acc.waits.note(slot, why, now) {
                     note(why.line(slot, &accounts::resolve(&list, &a.target).label, &a.target));
                 }
                 continue;
             }
-            if !settled {
+            if !(settled || forced) || self.background_holds(slot, now) {
                 continue;
             }
             if self.start_move(slot, &a.running, &a.target, &list, now, cut) {
+                self.acc.forced.remove(slot);
                 break;
             }
         }
@@ -200,17 +202,22 @@ impl Deck {
     /// Den Umzug beginnen. `cut` = er unterbricht eine laufende Antwort auf einem fälligen
     /// Konto, der Agent bekommt einen Anstoß. `false` = nicht gestartet (steht einmal im Protokoll).
     pub(crate) fn start_move(&mut self, slot: &str, from: &str, to: &str, list: &[Account], now: f64, cut: bool) -> bool {
-        let step = self.model_on_move(slot, to, list, now);
-        self.start_move_as(slot, from, to, list, now, cut, step)
+        let fallback = self.fallback_on(slot, to, list, now);
+        self.start_move_as(slot, from, to, list, now, cut, fallback)
+    }
+
+    /// Die Session, mit der `slot` nach einem Neustart weitermacht.
+    pub(crate) fn session_to_resume(&self, slot: &str) -> Option<String> {
+        let has_content = |path: &str| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
+        resumable_session(self.states.get(slot), has_content).or_else(|| self.acc.sessions.get(slot).cloned())
     }
 
     /// Wie [`Deck::start_move`], mit dem Modell, mit dem er fortsetzt (`model_fallback.rs`);
     /// `from == to` = Neustart am selben Konto, nur wegen des Modells.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn start_move_as(&mut self, slot: &str, from: &str, to: &str, list: &[Account], now: f64, cut: bool, step: ModelStep) -> bool {
+    pub(crate) fn start_move_as(&mut self, slot: &str, from: &str, to: &str, list: &[Account], now: f64, cut: bool, fallback: Option<Fallback>) -> bool {
         let st = self.states.get(slot);
-        let has_content = |path: &str| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
-        let session = resumable_session(st, has_content).or_else(|| self.acc.sessions.get(slot).cloned());
+        let session = self.session_to_resume(slot);
         let field = |k: &str| st.and_then(|s| text(s.get(k))).map(String::from);
         let running = self.running_state(slot);
         let flag = |k: &str| running.as_ref().and_then(|s| text(s.get(k))).map(String::from);
@@ -229,10 +236,11 @@ impl Deck {
         let cwd = self.start_dir_of(slot, shell);
         let copy = session.as_deref().filter(|_| from != to).and_then(|sid| self.copy_for_target(slot, sid, field("transcript").as_deref(), cwd.as_deref(), to, list));
         let session = copy.clone().or(session);
-        let args = match (&session, self.step_model(&step)) {
-            (Some(sid), Some(m)) => self.resume_flags_with(sid, &m, effort.as_deref(), mode.as_deref()),
+        let fell = fallback.map(|f| f.model);
+        let args = match (&session, &fell) {
+            (Some(sid), Some(m)) => self.resume_flags_with(sid, m, effort.as_deref(), mode.as_deref()),
             (Some(sid), None) => self.resume_flags(sid, model.as_deref(), effort.as_deref(), mode.as_deref()),
-            (None, m) => flags(None, m.or_else(|| self.chosen_model()).as_deref(), self.chosen_effort(), None),
+            (None, m) => flags(None, m.clone().or_else(|| self.chosen_model()).as_deref(), self.chosen_effort(), None),
         };
         let account = self.launch_account(to, list);
         let win = Deck::letter(slot);
@@ -245,7 +253,7 @@ impl Deck {
         self.note_started_in(slot, cwd.as_deref(), &win);
         let before = self.store.slot_accounts.get(slot).cloned();
         self.store.set_slot_account(slot, after_move(before.as_ref(), to));
-        let model = self.apply_model_step(slot, &step);
+        let model = fell.map(|m| self.acc.model.fell(slot, &m));
         let how = match &session {
             Some(sid) => {
                 self.acc.carry.insert(slot.to_string());
@@ -267,7 +275,7 @@ impl Deck {
         };
         let label = |id: &str| accounts::resolve(list, id).label.clone();
         let waited = waited_text(self.acc.waits.clear(slot, now));
-        let with = model.as_ref().map(|(m, _)| format!(", weiter mit {m}")).unwrap_or_default();
+        let with = model.as_ref().map(|m| format!(", weiter mit {m}")).unwrap_or_default();
         if from == to {
             note(format!("Agent {slot}: startet unter {} ({to}) neu, {how}{with}{waited}", label(to)));
         } else {
@@ -289,6 +297,9 @@ impl Deck {
                     let (ok, failed) = (c.companion.files, c.companion.failed);
                     note(format!("Agent {slot}: Begleitordner von Session {} unvollständig kopiert ({ok} Dateien, {failed} Fehler), betroffene Unteragenten lassen sich nicht fortsetzen", short(sid)));
                 }
+                // Titel und Lagebild gelten weiter, sonst fragte das Deck claude für die Kopie neu.
+                let cache = summary_dir(&self.paths.state_dir);
+                let _ = std::fs::copy(cache.join(format!("{sid}.json")), cache.join(format!("{}.json", c.session_id)));
                 c.session_id
             }),
             Err(e) => {
@@ -319,9 +330,7 @@ impl Deck {
                     self.wt.finish_restart(&m.slot);
                     self.acc.carry.remove(&m.slot);
                     self.store.set_slot_account(&m.slot, m.before.clone());
-                    if let Some((_, memo)) = m.model.take() {
-                        self.store.set_slot_model(&m.slot, memo);
-                    }
+                    self.acc.model.undo_fall(&m.slot);
                     self.acc.retry_after.insert(m.slot.clone(), now + RETRY_FAILED_S);
                     let line = format!("Agent {}: Umzug auf Konto {} gescheitert, er ließ sich nicht beenden und läuft weiter unter {}", m.slot, m.to, m.from);
                     self.block_once(&m.slot, line);

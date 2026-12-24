@@ -96,7 +96,7 @@ fn reason(code: Option<i32>, stderr: &[u8], stdout: &[u8]) -> String {
 }
 
 /// `cmd` starten, `prompt` auf stdin, stdout als Text; im Fehler der Grund.
-fn run_piped(mut cmd: Command, prompt: &str, timeout: Duration) -> Result<String, String> {
+pub(crate) fn run_piped(mut cmd: Command, prompt: &str, timeout: Duration) -> Result<String, String> {
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

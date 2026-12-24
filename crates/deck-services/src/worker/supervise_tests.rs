@@ -10,6 +10,7 @@ use std::time::Duration;
 use deck_core::account_choice::Standing;
 use deck_core::claude::usage_live::Live;
 use deck_core::worker::args::Spec;
+use deck_core::worker::limits::Limits;
 use deck_core::worker::record::{Phase, Proc};
 
 use super::files::read_record;
@@ -17,10 +18,10 @@ use super::places::Places;
 use super::supervise::{World, supervise};
 use super::sys::{AccountInfo, ClaudeProc, Clock, Launcher, Ledger, Line, Links};
 
-const T0: f64 = 1_797_600_000.0;
+pub(super) const T0: f64 = 1_797_600_000.0;
 
 #[derive(Default)]
-struct FakeLinks {
+pub(super) struct FakeLinks {
     target: RefCell<Option<PathBuf>>,
     calls: RefCell<Vec<String>>,
 }
@@ -46,9 +47,9 @@ impl Links for FakeLinks {
 }
 
 /// Je Start ein Drehbuch: diese Zeilen, danach ist stdout zu (Ende oder Absturz).
-struct FakeLauncher {
+pub(super) struct FakeLauncher {
     runs: RefCell<VecDeque<Vec<String>>>,
-    args: RefCell<Vec<Vec<String>>>,
+    pub(super) args: RefCell<Vec<Vec<String>>>,
     sent: Rc<RefCell<Vec<String>>>,
 }
 
@@ -84,14 +85,17 @@ impl Launcher for FakeLauncher {
     }
 }
 
-struct FakeLedger {
-    accounts: RefCell<Vec<AccountInfo>>,
+pub(super) struct FakeLedger {
+    pub(super) accounts: RefCell<Vec<AccountInfo>>,
     live: RefCell<Vec<(String, i64)>>,
 }
 
 impl Ledger for FakeLedger {
     fn accounts(&self, _: f64) -> Vec<AccountInfo> {
         self.accounts.borrow().clone()
+    }
+    fn limits(&self) -> Limits {
+        Limits::default()
     }
     fn write_live(&self, account: &str, live: Live) {
         let pct = live.session.map_or(0, |w| w.percent);
@@ -102,9 +106,9 @@ impl Ledger for FakeLedger {
     }
 }
 
-struct FakeClock {
+pub(super) struct FakeClock {
     now: Cell<f64>,
-    slept: RefCell<Vec<f64>>,
+    pub(super) slept: RefCell<Vec<f64>>,
 }
 
 impl Clock for FakeClock {
@@ -118,7 +122,7 @@ impl Clock for FakeClock {
     }
 }
 
-fn account(id: &str, session: i64, week_end_h: i64) -> AccountInfo {
+pub(super) fn account(id: &str, session: i64, week_end_h: i64) -> AccountInfo {
     AccountInfo {
         id: id.into(),
         dir: PathBuf::from(format!("C:\\konten\\{id}")),
@@ -129,8 +133,8 @@ fn account(id: &str, session: i64, week_end_h: i64) -> AccountInfo {
     }
 }
 
-const INIT: &str = r#"{"type":"system","subtype":"init","session_id":"s1"}"#;
-const OK: &str = r#"{"type":"result","subtype":"success","is_error":false,"result":"Ergebnis A"}"#;
+pub(super) const INIT: &str = r#"{"type":"system","subtype":"init","session_id":"s1"}"#;
+pub(super) const OK: &str = r#"{"type":"result","subtype":"success","is_error":false,"result":"Ergebnis A"}"#;
 
 fn rate(pct: f64) -> String {
     rate_until(pct, 1_797_640_800)
@@ -140,16 +144,16 @@ fn rate_until(pct: f64, reset: i64) -> String {
     format!(r#"{{"type":"rate_limit_event","rate_limit_info":{{"unifiedWindows":{{"five_hour":{{"utilization":{pct},"resetsAt":{reset}}}}}}}}}"#)
 }
 
-struct Rig {
+pub(super) struct Rig {
     _tmp: tempfile::TempDir,
-    places: Places,
-    links: FakeLinks,
-    launcher: FakeLauncher,
-    ledger: FakeLedger,
-    clock: FakeClock,
+    pub(super) places: Places,
+    pub(super) links: FakeLinks,
+    pub(super) launcher: FakeLauncher,
+    pub(super) ledger: FakeLedger,
+    pub(super) clock: FakeClock,
 }
 
-fn rig(runs: Vec<Vec<&str>>, accounts: Vec<AccountInfo>) -> Rig {
+pub(super) fn rig(runs: Vec<Vec<&str>>, accounts: Vec<AccountInfo>) -> Rig {
     let tmp = tempfile::tempdir().unwrap();
     Rig {
         places: Places::under(tmp.path()),
@@ -167,7 +171,7 @@ fn rig(runs: Vec<Vec<&str>>, accounts: Vec<AccountInfo>) -> Rig {
 
 impl Rig {
     fn run(&self, account: Option<&str>) -> Phase {
-        let world = World { places: &self.places, links: &self.links, launcher: &self.launcher, ledger: &self.ledger, clock: &self.clock };
+        let world = World { places: &self.places, links: &self.links, launcher: &self.launcher, ledger: &self.ledger, clock: &self.clock, alive: &|_| true };
         let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), account: account.map(String::from), ..Spec::default() };
         supervise(&world, &spec, Proc { pid: 7, started: 1 })
     }
@@ -229,7 +233,7 @@ fn an_answer_still_from_the_left_account_is_not_counted_for_the_new_one() {
 fn with_no_account_left_the_worker_waits_for_the_reset_and_then_starts() {
     let r = rig(vec![vec![INIT, OK]], vec![account("main", 95, 50)]);
     let world_clock = WakeClock { inner: &r.clock, accounts: &r.ledger.accounts };
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &world_clock };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &world_clock, alive: &|_| true };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
     let slept = r.clock.slept.borrow();
@@ -280,7 +284,7 @@ fn a_worker_with_a_model_starts_on_an_account_with_room_for_that_model() {
         a
     };
     let r = rig(vec![vec![INIT, OK]], vec![account("main", 10, 50), full_model(account("a2", 10, 20))]);
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &r.clock };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &r.clock, alive: &|_| true };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), model: Some("fable".into()), ..Spec::default() };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
     assert_eq!(read_record(&r.places, "w1").unwrap().account, "main", "a2 hätte die frühere Woche, aber kein Fable mehr");
@@ -296,7 +300,7 @@ fn an_empty_success_after_the_subagents_died_at_the_limit_resumes_the_same_sessi
     let tasks = r#"{"type":"system","subtype":"task_notification","task_id":"a","status":"failed"}"#;
     let r = rig(vec![vec![INIT, BG1, full, tasks, BG0, EMPTY], vec![INIT, OK]], vec![account("main", 10, 50)]);
     let clock = WakeClock { inner: &r.clock, accounts: &r.ledger.accounts };
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock, alive: &|_| true };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
     assert_eq!(r.clock.slept.borrow().len(), 1, "am vollen Konto auf den Reset gewartet");
@@ -311,7 +315,7 @@ fn a_due_worker_without_a_target_starts_no_new_turn_and_waits_for_the_reset() {
     let r = rig(vec![vec![INIT, BG1, busy, OK], vec![INIT, OK]], vec![account("main", 10, 50)]);
     let clock = WakeClock { inner: &r.clock, accounts: &r.ledger.accounts };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock, alive: &|_| true };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
     let closes = r.launcher.sent.borrow().iter().filter(|s| *s == "<close>").count();
     assert_eq!(closes, 2, "nach der laufenden Antwort stdin zu, obwohl ein Unteragent noch lief");

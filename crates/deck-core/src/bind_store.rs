@@ -13,7 +13,6 @@ use serde_json::{Map, Value};
 
 use crate::accounts::{SLOT_FILE, SlotAccount};
 use crate::deck_settings;
-use crate::model_limit::{SLOT_MODEL_FILE, SlotModel};
 use crate::paths::{
     BINDINGS_FILE, EFFORT_FILE, ORDER_FILE, SETTINGS_FILE, TICKETS_FILE, WIN_ORDER_FILE, load_json, save_json,
 };
@@ -41,8 +40,6 @@ pub struct BindStore {
     /// Slot → Konto, unter dem sein claude läuft, und ob er darauf festgelegt ist
     /// (`slot_account.json`, `deck_core::accounts`). Kein Eintrag = Hauptkonto.
     pub slot_accounts: BTreeMap<String, SlotAccount>,
-    /// Slot → gewünschtes Modell, solange er auf Opus ausweicht (`slot_model.json`).
-    pub slot_models: BTreeMap<String, SlotModel>,
 }
 
 impl BindStore {
@@ -63,10 +60,6 @@ impl BindStore {
         s.order = s.load_order();
         s.win_order = s.load_win_order();
         s.slot_accounts = match load_json(&s.path(SLOT_FILE)) {
-            Some(Value::Object(m)) => m.into_iter().filter_map(|(k, v)| serde_json::from_value(v).ok().map(|a| (k, a))).collect(),
-            _ => BTreeMap::new(),
-        };
-        s.slot_models = match load_json(&s.path(SLOT_MODEL_FILE)) {
             Some(Value::Object(m)) => m.into_iter().filter_map(|(k, v)| serde_json::from_value(v).ok().map(|a| (k, a))).collect(),
             _ => BTreeMap::new(),
         };
@@ -193,19 +186,6 @@ impl BindStore {
         };
         if changed {
             self.save_slot_accounts();
-        }
-    }
-
-    /// Den Modell-Merker eines Slots setzen (`None` = entfernen) und speichern, wenn sich
-    /// etwas geändert hat.
-    pub fn set_slot_model(&mut self, slot: &str, entry: Option<SlotModel>) {
-        let changed = match entry {
-            Some(e) => self.slot_models.insert(slot.to_string(), e.clone()) != Some(e),
-            None => self.slot_models.remove(slot).is_some(),
-        };
-        if changed {
-            let m: Map<String, Value> = self.slot_models.iter().filter_map(|(s, a)| serde_json::to_value(a).ok().map(|v| (s.clone(), v))).collect();
-            self.save(SLOT_MODEL_FILE, Value::Object(m));
         }
     }
 

@@ -291,19 +291,23 @@ die dieses Modell fahren (`deck_core::model_limit`). Ist es beim Standardkonto f
 Standard auf ein Konto mit Luft dafür (unter 90 %). Gibt es keins, oder verlässt das Deck
 das Konto nicht (schon einmal gewechselt, Chat festgelegt), startet jeder betroffene Chat
 am selben Konto mit `--model opus` neu (großes Fenster: `opus[1m]`), mit denselben
-Warteregeln wie auf einem fälligen Konto; die Kachel zeigt „wechselt zu Opus“. Hat ein
-Konto wieder Luft, kehrt er zurück: beim Umzug gleich mit seinem Modell, am selben Konto
-erst nach dem Ende der Antwort. Merker: `slot_model.json` (`docs/DATEIEN.md`). Log:
-„Agent B3: Modell-Limit von <Modell> auf Arbeit erreicht, kein Konto mit Luft dafür, weiter
-mit opus“, „Agent B3: startet unter Arbeit (main) neu, …“, „Agent B3: Arbeit hat wieder
-Luft für …, zurück auf …“, „Konto: … Modell-Limit von … kurz vor voll, Standard von selbst
-auf … gesetzt“. Arbeiter (`deck-worker`) wählen nur ihr Konto danach, sie weichen nicht aus.
-Ein auf ein Konto festgelegter Chat weicht an diesem Konto auf Opus aus, auch wenn ein
-anderes Konto Luft für sein Modell hätte: die Festlegung gilt vor dem Modell.
-Bremse: höchstens ein Neustart je Slot und 10 Minuten wegen des Modells; nach zwei in 30
-Minuten gibt das Deck für diesen Slot auf, bis Konto oder Zahlen sich ändern („Agent B3:
-Modellwechsel ausgesetzt, schon zwei Neustarts in 30 Minuten …“). Das fängt einen Chat ab,
-der nach dem Ausweichen weiter das volle Modell meldet (etwa nach `/model` von Hand).
+Warteregeln wie auf einem fälligen Konto; die Kachel zeigt „wechselt zu Opus“. Dort bleibt er, auch
+wenn das Modell wieder Luft hat: zurück stellt ihn nur der Nutzer (`/model` oder das Menü der
+Kachel). Log: „Agent B3: Modell-Limit von <Modell> auf Arbeit erreicht, kein Konto mit Luft
+dafür, weiter mit opus“, „Agent B3: startet unter Arbeit (main) neu, …“, „Konto: …
+Modell-Limit von … kurz vor voll, Standard von selbst auf … gesetzt“. Arbeiter
+(`deck-worker`) wählen nur ihr Konto danach, sie weichen nicht aus. Ein auf ein Konto
+festgelegter Chat weicht an diesem Konto auf Opus aus, auch wenn ein anderes Konto Luft für
+sein Modell hätte: die Festlegung gilt vor dem Modell. Meldet die Statuszeile nach dem
+Ausweichen weiter das volle Modell, startet das Deck den Chat nicht noch einmal; erst wenn
+sie einmal ein anderes gemeldet hat, darf er wieder ausweichen.
+
+**Chat im Hintergrund.** Ein Chat, den Claude Code in den Hintergrund gelegt hat (`/bg`),
+läuft im Dienst seines Kontos weiter, wenn sein Fenster endet, und `claude --resume` lehnt
+ihn ab, solange er läuft. Vor Umzug und Modellwechsel beendet das Deck ihn darum mit `claude
+stop <job>` (der Verlauf bleibt) und startet erst danach neu. Log: „Agent B3: Chat läuft im
+Hintergrund (Job …), wird vor dem Neustart beendet“, „… Hintergrund-Chat ließ sich nicht
+beenden (<Grund>), nächster Versuch in 60 s“.
 
 **Abgemeldet.** Verliert das Standardkonto seine Anmeldung (`.credentials.json` weg),
 zeigt das Panel denselben Hinweis („Privat ist nicht angemeldet.“, Knopf auf das freie
@@ -356,6 +360,9 @@ ihn startet, und keine Kachel. Sein Konto wechselt er ohne Neustart: der Aufsehe
 die Junction `slots\<name>` auf einen anderen Kontoordner um (ab 90 % in 5 Stunden oder
 Woche, höchstens einmal in 10 Minuten, nur wenn ein Konto Luft hat).
 
+Lange Arbeit gehört in einen Arbeiter, Unteragenten sind für kurze Aufgaben: sie hängen am
+Chat, enden mit ihm und unterbrechen beim Umzug.
+
 ```
 deck-worker start rust-a --cwd C:\Repos\wt\4500-deck --prompt-file auftrag.md --model sonnet -- --permission-mode acceptEdits
 deck-worker wait rust-a --timeout 3600     # Ergebnistext; Exit 0 = fertig, 1 = gescheitert, 2 = gestoppt, 124 = Zeit um
@@ -364,7 +371,22 @@ deck-worker status rust-a                  # eine Zeile: Zustand, Konto, Neustar
 deck-worker switch rust-a --to a2          # von Hand umhängen (ohne --to: bestes Konto)
 deck-worker send rust-a --prompt "Noch die Tests"   # weitere Nachricht, solange er läuft
 deck-worker stop rust-a                    # Aufseher und sein claude über PID + Startzeit
+deck-worker resume rust-a                  # gestoppt oder gescheitert: in derselben Sitzung weiter
+deck-worker resume --lost                  # alle, deren Aufseher starb (Abmelden, Neustart)
+deck-worker start rust-b … --after rust-a --priority 5   # erst nach rust-a, vor anderen Wartenden
+deck-worker limit                          # Grenzen zeigen
+deck-worker limit --account main --week 70 --until 2027-01-04T00:00+01:00
+deck-worker limit --max 6 --per-account 3
 ```
+
+**Schlange.** Höchstens 8 Arbeiter laufen zugleich (`--max`), der Rest steht auf `queued`;
+`list` nennt, worauf er wartet. Zuerst kommt angefangene Arbeit, dann die höhere
+`--priority`, dann wer länger wartet. Wer auf ein Konto wartet (`waiting`), belegt keinen
+Platz. `--after a,b` wartet, bis diese Arbeiter `done` sind; ein gescheiterter oder
+gestoppter Vorgänger hält auf, bis er fortgesetzt und fertig ist. Einen Verteiler gibt es
+nicht: jeder Aufseher fragt selbst, alle unter derselben Sperre (`workers\.lock`), und wählt
+sein Konto mit Blick auf die anderen: erst Konten mit weniger als 4 Arbeitern
+(`--per-account`), darunter das, dessen Woche zuerst endet.
 
 `start` kehrt sofort zurück. Der Aufseher läuft losgelöst (eigene Prozessgruppe, keine
 Konsole, nach Möglichkeit außerhalb des Job-Objekts); `taskkill /F /T` auf den Aufrufer
@@ -381,10 +403,13 @@ Sitzung fort. Ein leeres `success`-Ergebnis zählt nicht als fertig, wenn der Pr
 vorher ein volles Fenster meldete (`rate_limit` mit 100 % oder mehr) oder das Konto fällig
 ist: so endet claude, wenn am Limit seine Hintergrund-Unteragenten sterben.
 
-Wochengrenze je Konto: `worker_week_limit` in `deck_settings.json`, Konto-Id → Prozent,
-etwa `{"main": 70}`. Ab diesem Wochenstand startet kein Arbeiter auf dem Konto und wechselt
-keiner dorthin; wer dort läuft, wechselt weg oder wartet. Ohne Eintrag gilt 90 %. Das Deck
-selbst und Chats mit Fenster beachten die Einstellung nicht.
+Wochengrenze je Konto: `deck-worker limit --account <id> --week <prozent>`. Ab diesem
+Wochenstand startet kein Arbeiter auf dem Konto und wechselt keiner dorthin; wer dort läuft,
+wechselt weg oder wartet. `0` sperrt das Konto für Arbeiter, mit `--until` nur bis dahin;
+danach und ohne Eintrag gilt 90 %. Wer schon auf `waiting` schläft, sieht eine Änderung erst
+beim Aufwachen (höchstens 30 Minuten). Chats mit Fenster beachten die Grenze nicht. Die
+Grenzen liegen in `worker_limits.json`; solange es die Datei nicht gibt, gilt der frühere
+Eintrag `worker_week_limit` aus `deck_settings.json`.
 
 Beobachten: `workers\<name>.json` und `workers\<name>.events.jsonl` (`docs/DATEIEN.md`).
 
@@ -395,8 +420,8 @@ Beobachten: `workers\<name>.json` und `workers\<name>.events.jsonl` (`docs/DATEI
   der einen braucht, bekommt ihn mit `-- --mcp-config <datei>`. `~/.claude.json` bleibt
   unberührt.
 - **`failed`, „Aufseher lebt nicht mehr“:** der Aufseher wurde beendet (Abmelden, Neustart
-  des Rechners). `list` beendet dann das claude des Arbeiters und nimmt den Slot weg; die
-  Sitzung lässt sich mit `claude --resume <session_id>` von Hand fortsetzen.
+  des Rechners). `list` beendet dann das claude des Arbeiters und nimmt den Slot weg;
+  `deck-worker resume --lost` setzt alle so verlorenen fort.
 - **`failed`, „Am Ort des Slots liegt ein echter Ordner“:** dort ist keine Junction, der
   Aufseher fasst ihn nicht an. Prüfen, dass es kein Kontoordner ist, dann von Hand weg.
 - **Steht lange auf `waiting`:** alle Konten über 80 % (5 Stunden) bzw. 90 % (Woche);

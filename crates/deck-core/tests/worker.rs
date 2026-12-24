@@ -1,13 +1,16 @@
 //! Arbeiter ohne Fenster: Ereignisse, Rundenstand, Wechsel-, Neustart- und Warteregeln,
 //! Befehlszeile und Zustandsdatei.
 
+use std::collections::HashMap;
+
 use deck_core::account_choice::{Choice, Standing};
-use deck_core::worker::args::{Command, PromptSource, Spec, claude_args, parse, user_line, valid_name};
+use deck_core::worker::args::{Command, LimitChange, PromptSource, Spec, claude_args, parse, user_line, valid_name};
 use deck_core::worker::event::{Event, parse as parse_event};
 use deck_core::worker::progress::{Ending, Progress};
-use deck_core::worker::record::{Phase, Proc, WorkerRecord};
+use deck_core::worker::record::{Owner, Phase, Proc, WorkerRecord};
 use deck_core::claude::usage_live::{Live, Window};
-use deck_core::worker::rules::{LEFT_ECHO_S, Restarts, SWITCH_GAP_S, due, from_left_account, switch_to, wait_seconds};
+use deck_core::worker::limits::{Limits, WeekLimit};
+use deck_core::worker::rules::{LEFT_ECHO_S, Restarts, SWITCH_GAP_S, due, from_left_account, wait_seconds};
 
 const NOW: f64 = 1_797_600_000.0;
 
@@ -19,7 +22,7 @@ fn ev(line: &str) -> Event {
 fn the_stream_lines_the_supervisor_needs_are_recognised() {
     let cases: &[(&str, Event)] = &[
         (r#"{"type":"system","subtype":"init","session_id":"s1"}"#, Event::Init { session_id: "s1".into() }),
-        (r#"{"type":"assistant","message":{}}"#, Event::Assistant),
+        (r#"{"type":"assistant","message":{}}"#, Event::Assistant { doing: None }),
         (
             r#"{"type":"result","subtype":"success","is_error":false,"result":"fertig"}"#,
             Event::Result { is_error: false, subtype: "success".into(), text: "fertig".into() },
@@ -67,7 +70,7 @@ fn result(is_error: bool, subtype: &str) -> Event {
 fn stdin_closes_only_after_a_result_with_no_open_turn_and_no_background_task() {
     let init = Event::Init { session_id: "s".into() };
     let cases: Vec<(&str, Vec<Event>, bool)> = vec![
-        ("noch keine Antwort", vec![init.clone(), Event::Assistant], false),
+        ("noch keine Antwort", vec![init.clone(), Event::Assistant { doing: None }], false),
         ("Ergebnis, nichts im Hintergrund", vec![init.clone(), result(false, "success")], true),
         ("Ergebnis, aber ein Unteragent läuft", vec![Event::Background { running: 1 }, result(false, "success")], false),
         (
@@ -92,7 +95,7 @@ fn stdin_closes_only_after_a_result_with_no_open_turn_and_no_background_task() {
 fn an_ending_is_done_only_after_a_clean_result_and_a_crash_or_api_error_is_retried() {
     let cases: Vec<(&str, Vec<Event>, Ending)> = vec![
         ("sauber fertig", vec![result(false, "success")], Ending::Done),
-        ("Absturz ohne Ergebnis", vec![Event::Assistant], Ending::Retry),
+        ("Absturz ohne Ergebnis", vec![Event::Assistant { doing: None }], Ending::Retry),
         ("Absturz mit laufendem Unteragenten", vec![Event::Background { running: 1 }, result(false, "success")], Ending::Retry),
         ("Limit oder API-Fehler", vec![result(true, "success")], Ending::Retry),
         ("Rundengrenze erreicht", vec![result(true, "error_max_turns")], Ending::Failed),
@@ -108,6 +111,10 @@ fn a_restart_keeps_the_session_but_starts_a_fresh_turn() {
     let mut p = run(&[Event::Init { session_id: "s".into() }, Event::Background { running: 2 }, result(false, "success")]);
     p.restarted();
     assert_eq!((p.session_id.as_deref(), p.background, p.last.is_none(), p.turn_open), (Some("s"), 0, true, false));
+}
+
+fn switch_to<'a>(current: &str, choices: &[Choice<'a>], last: Option<f64>, now: f64) -> Option<&'a str> {
+    deck_core::worker::admission::switch_to(current, choices, last, now, &HashMap::new(), &Limits::default(), |_| true)
 }
 
 fn standing(session: Option<i64>, week: Option<i64>, week_end_h: Option<i64>) -> Standing {
@@ -199,6 +206,14 @@ fn the_command_line_is_read_strictly() {
     assert_eq!(parse(&argv("wait w1 --timeout 30")).unwrap(), Command::Wait { name: "w1".into(), timeout: Some(30.0) });
     assert_eq!(parse(&argv("list --json")).unwrap(), Command::List { json: true });
     assert_eq!(parse(&argv("switch w1")).unwrap(), Command::Switch { name: "w1".into(), to: None });
+    assert_eq!(parse(&argv("resume w1")).unwrap(), Command::Resume { name: Some("w1".into()) });
+    assert_eq!(parse(&argv("resume --lost")).unwrap(), Command::Resume { name: None });
+    let Command::Start { spec, .. } = parse(&argv("start w2 --cwd C:/x --prompt x --after w1,w0 --priority 3")).unwrap() else { panic!() };
+    assert_eq!((spec.after, spec.priority), (argv("w1 w0"), 3));
+    assert_eq!(parse(&argv("limit")).unwrap(), Command::Limit(LimitChange::default()));
+    let week = Some(("uke".to_string(), WeekLimit { percent: 0, until: Some(1_798_066_800.0) }));
+    let change = LimitChange { week, max_workers: Some(6), per_account: None };
+    assert_eq!(parse(&argv("limit --account uke --week 0 --until 2026-12-24T00:00+01:00 --max 6")).unwrap(), Command::Limit(change));
     assert_eq!(parse(&argv("send w1 --prompt-file p.md")).unwrap(), Command::Send { name: "w1".into(), prompt: PromptSource::File("p.md".into()) });
     for bad in [
         "start w1 --prompt x",
@@ -209,6 +224,14 @@ fn the_command_line_is_read_strictly() {
         "stop w1 -- x",
         "wait",
         "tanz w1",
+        "start w1 --cwd C:/x --prompt x --after W0",
+        "resume",
+        "resume w1 --lost",
+        "limit --account uke",
+        "limit --account uke --week 101",
+        "limit --account uke --week 0 --until 2026-12-24T00:00",
+        "limit --until 2026-12-24T00:00Z",
+        "limit --max 0",
     ] {
         assert!(parse(&argv(bad)).is_err(), "{bad}");
     }
@@ -245,6 +268,17 @@ fn the_state_file_survives_a_round_trip_and_foreign_json_is_none() {
     assert_eq!(WorkerRecord::parse(&serde_json::json!([1])), None);
     assert_eq!([Phase::Done, Phase::Failed, Phase::Stopped, Phase::Running].map(Phase::exit_code), [0, 1, 2, 1]);
     assert!(Phase::Stopped.is_final() && !Phase::Waiting.is_final());
+}
+
+#[test]
+fn the_owner_is_the_chat_and_its_window_and_empty_outside_a_chat() {
+    let env = |k: &str| match k {
+        "CLAUDE_CODE_SESSION_ID" => Some("s1".to_string()),
+        "AGENT_DECK_SHELL" => Some("7.99".to_string()),
+        _ => None,
+    };
+    assert_eq!(Owner::from_env(env), Owner { session: Some("s1".into()), shell: Some("7.99".into()) });
+    assert_eq!(Owner::from_env(|_| Some(String::new())), Owner::default());
 }
 
 #[test]
