@@ -1,7 +1,7 @@
 //! Der Schein: der Zustand eines Agenten als weiches Leuchten, das von den Kanten seines
 //! Fensters nach innen ausläuft. Hier wird
 //! das Bild gerechnet; gezeigt wird es in einem durchklickbaren Fenster direkt über dem
-//! Agentenfenster (`app/src-tauri/src/status_glow.rs`).
+//! Agentenfenster (`app/src-tauri/src/terminal/status_glow.rs`).
 //!
 //! Zwei Lagen wie zwei innere Schatten: eine enge, die die Kante fasst, und eine weite, die
 //! ausläuft. Beide sind die weichgezeichnete Fläche außerhalb des Fensters.

@@ -4,7 +4,7 @@
 //! ein fertiges Fenster an seinen Platz.
 //!
 //! Hier steht nur die Rechnung: wann eine Reserve angelegt, wann sie ausgetauscht wird und
-//! wann sie zu einer Anfrage passt. Fenster und Prozesse fasst `app/src-tauri/src/wt_reserve.rs`
+//! wann sie zu einer Anfrage passt. Fenster und Prozesse fasst `app/src-tauri/src/terminal/wt_reserve.rs`
 //! an. Ob es überhaupt eine Reserve gibt, entscheidet eine Erweiterung
 //! (`DeckExtension::reserve_agent`); die Team-Ausgabe hat keine und legt nie eine an.
 //!

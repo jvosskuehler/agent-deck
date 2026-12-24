@@ -1,5 +1,5 @@
 # Meldet ein Claude-Konto an: laeuft in einem eigenen Fenster von Windows Terminal, das das
-# Agent Deck geoeffnet hat (app/src-tauri/src/accounts.rs, "Konto hinzufuegen" und
+# Agent Deck geoeffnet hat (app/src-tauri/src/accounts/accounts.rs, "Konto hinzufuegen" und
 # "Anmelden"). Claude Code haelt je Konfigurationsordner eine Anmeldung; steht in der Spec
 # ein Ordner, landet die Anmeldung dort, sonst beim Hauptkonto.
 #

@@ -17,7 +17,7 @@
 //! Fortgesetzt wird mit `claude --resume <id>`. Lief der Agent gerade (denkt, arbeitet,
 //! wartet auf eine Freigabe), bekommt er dazu einen kurzen Anstoß als ersten Prompt
 //! ([`continue_prompt`]), sonst geht nur das Fenster wieder auf. Hier steht nur die
-//! Rechnung; Starten und Warten macht die App (`app/src-tauri/src/crash_resume.rs`).
+//! Rechnung; Starten und Warten macht die App (`app/src-tauri/src/chats/crash_resume.rs`).
 
 use std::collections::HashMap;
 

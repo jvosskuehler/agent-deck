@@ -148,7 +148,7 @@ nie ins Log (`dictation_samples.rs`).
 
 `slot_env.json` (App-Ordner, neben `wt_hosts.json`): `{"<slot>": "windows"|"wsl"|"remote"}`, wo der
 Agent im Slot läuft. Nur die App schreibt sie, beim Öffnen des Fensters
-(`app/src-tauri/src/wt_env.rs`); der nächste Agent im Slot überschreibt den Eintrag. Fehlt
+(`app/src-tauri/src/terminal/wt_env.rs`); der nächste Agent im Slot überschreibt den Eintrag. Fehlt
 einer zu einem laufenden Agenten (vor dieser Datei geöffnet), trägt die App ihn nach:
 `deck-wsl.exe` hinter seiner PID heißt WSL, alles andere Windows. Sonst gilt `agent_env`.
 
@@ -159,7 +159,7 @@ Moment). Nur zum Auswerten, das Deck liest sie nie.
 ## `standby.json`: die Standby-Ablage
 
 Liegt im App-Ordner neben `wt_hosts.json`. Nur die App schreibt sie (`deck_core::standby::Parked`,
-`app/src-tauri/src/standby.rs`), bei jedem Weglegen, Zurückholen und beim ersten Blick auf
+`app/src-tauri/src/standby/standby.rs`), bei jedem Weglegen, Zurückholen und beim ersten Blick auf
 eine Karte; die Hooks kennen sie nicht. Fehlt sie oder ist sie unlesbar, liegt nichts in
 der Ablage.
 
@@ -176,7 +176,7 @@ kurz gezeigt ist. Ein Slot ohne lebenden Agenten fliegt im Betrieb von selbst he
 
 ## `restore.json`: Abbild der offenen Chats
 
-Liegt im App-Ordner. Nur die App schreibt sie (`deck_core::restore`, `app/src-tauri/src/restore.rs`),
+Liegt im App-Ordner. Nur die App schreibt sie (`deck_core::restore`, `app/src-tauri/src/chats/restore.rs`),
 atomar und nur, wenn sich etwas geändert hat; die Hooks kennen sie nicht. Unlesbar oder
 andere `version`: leer, ein einzelner kaputter Chat fällt allein heraus.
 
@@ -209,7 +209,7 @@ Die Reserve (`wt_reserve.json`) hat keine Kachel und steht nie im Abbild.
 ## `closed_chats.json`: zuletzt geschlossene Chats
 
 Liegt im App-Ordner. Nur die App schreibt sie (`deck_core::closed_chats`,
-`app/src-tauri/src/closed_reopen.rs`). Ein Chat mit Gespräch, den der Nutzer über die
+`app/src-tauri/src/chats/closed_reopen.rs`). Ein Chat mit Gespräch, den der Nutzer über die
 Kachel oder einzeln per Fensterkreuz schließt, kommt mit seinem Eintrag aus dem Abbild
 (`restore.json`, ohne `shell` und `side`, `closed_at` = Zeitpunkt des Schließens) ans Ende
 von `chats`; dieselbe Session steht nur einmal drin, höchstens 20 Einträge. Die Taste

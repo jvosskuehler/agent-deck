@@ -1,5 +1,5 @@
 //! Tokenkosten je Ticket über die Zeit: die Rechnung hinter dem Kostenfenster neben den
-//! Agentenfenstern (`app/src-tauri/src/cost_window.rs`).
+//! Agentenfenstern (`app/src-tauri/src/panel/cost_window.rs`).
 //!
 //! `price.rs` sagt, was eine Antwort kostet, `line.rs`, welche Tickets eine Zeile eines
 //! Transcripts berührt, `ledger.rs` merkt sich die Antworten und rechnet daraus die

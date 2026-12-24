@@ -1,6 +1,6 @@
 // Wo neue Agenten laufen (Windows oder WSL) und in welcher Distro. Ein Wechsel gilt erst
 // nach „Neu starten“: Claudes Ordner, Usage und Zusammenfassung hängen daran
-// (`app/src-tauri/src/agent_env.rs`).
+// (`app/src-tauri/src/chats/agent_env.rs`).
 
 import type { SettingsView as Settings } from "../../bindings/SettingsView";
 import type { Lang } from "../../logic/i18n";

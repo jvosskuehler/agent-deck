@@ -185,7 +185,7 @@ Befehlen: Chats, die Claude vom Fenster löst, und `deck-worker` (`orphans/targe
   die Herkunftsmarke `AGENT_DECK_SHELL` in der Umgebung (`docs/DATEIEN.md`).
 - Gemerkt wird in `%LOCALAPPDATA%\claude-agent-deck\orphans.json`, damit ein Neustart
   des Decks die Herkunft nicht vergisst. Gescannt wird in einem eigenen Thread
-  (`app/src-tauri/src/orphans.rs`), nicht im Takt.
+  (`app/src-tauri/src/chats/orphans.rs`), nicht im Takt.
 
 ### Kostenfenster (Stand 15.12.)
 
@@ -281,7 +281,7 @@ Dateien in `docs/DATEIEN.md`). Mit nur einem Konto ändert sich an der Ansicht n
 ### Kontenliste (Stand 27.11.)
 
 Die Liste am Kontoknopf der Leiste ist ein eigenes Fenster (`accounts`,
-`app/src-tauri/src/account_list.rs`, Ansicht `views/accounts`), weil das Panel-Fenster
+`app/src-tauri/src/accounts/account_list.rs`, Ansicht `views/accounts`), weil das Panel-Fenster
 genau so groß ist wie sein Inhalt. Ihren Inhalt nimmt sie aus `deck://view`
 (`DeckView.accounts`) und zeichnet mit jedem neuen Stand neu.
 
@@ -339,6 +339,10 @@ Schalter oder Einstellungen, die hier etwas freischalten, gibt es bewusst nicht.
   Erweiterung stellt ein eigenes Fenster in die freie Kachel, Kostenfenster und Kostentaste
   des Kerns bleiben aus). Unter der Sperre des Decks darf eine Erweiterung ihre
   eigenen Mutexe nehmen, nie umgekehrt.
+- **Tokenkosten:** Eine Erweiterung mit eigenem Kostenfenster nimmt denselben Dienst
+  (`CostService::with_rules`) und dieselbe Grafik (`views/costs/CostChart.tsx`,
+  `logic/costChart.ts`) und bringt nur mit, welcher Ordner zu welchem Ticket gehört
+  (`deck_core::costs::TicketRules`).
 - **Befehle:** Ein `invoke`, dessen Name eine Erweiterung in `commands` führt, geht zuerst
   an deren Handler, alle anderen an den Kern. Die Oberfläche ruft sie über `extra.invoke`
   / `extra.fire` und hört mit `extra.listen` bzw. `useExtraLive` (`ipc/hooks.ts`) auf

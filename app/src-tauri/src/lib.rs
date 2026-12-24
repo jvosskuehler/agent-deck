@@ -5,153 +5,267 @@
 //! (Einbaustellen in `services.rs`). Andere Ausgaben bauen über [`extension`] an; diese
 //! hier startet ohne Erweiterung (`main.rs`).
 
-pub mod account_auto;
-pub mod account_commands;
-pub mod account_list;
-pub mod account_menu;
-pub mod account_moves;
-pub mod background_chats;
-pub mod accounts;
-pub mod summary_account;
 pub mod actions;
-pub mod agent_env;
-mod second_env;
-pub mod appearance;
-pub mod auto_compact;
 pub mod app_paths;
 pub mod applog;
-pub mod border_layers;
-pub mod closed_reopen;
-pub mod crash_resume;
 pub mod commands;
-pub mod cost_window;
 pub mod costs;
 pub mod deck;
-pub mod dictation;
-pub mod dictation_key;
-pub mod dictation_samples;
-pub mod dictation_text;
-pub mod dictation_window;
-pub mod dialog_fit;
-pub mod dock;
-pub mod dock_drag;
 pub mod extension;
-pub mod focus_heir;
-pub mod agent_windows;
-pub mod autoscroll;
-pub mod folder_start;
-pub mod group_shadow;
-pub mod hotkey;
 pub mod instance_guard;
-pub mod launcher;
-pub mod menu;
-pub mod model_fallback;
-pub mod native;
-pub mod orphans;
 pub mod updater;
-pub mod worktree_cleanup;
-pub mod panel_skin;
-pub mod peek_scroll;
-pub mod plus_menu;
 pub mod poll;
-pub mod refs_files;
-pub mod remote;
-pub mod remote_commands;
-mod remote_picture;
-pub mod reserve_agent;
-pub mod restore;
-pub mod restore_sync;
 pub mod services;
 pub mod settings;
-pub mod standby;
-pub mod standby_drag;
-pub mod standby_grip;
-pub mod standby_info;
-pub mod standby_live;
-pub mod standby_park;
-pub mod standby_peek;
-pub mod standby_press;
-pub mod standby_reorder;
-pub mod standby_rescue;
-pub mod standby_return;
 pub mod state;
-pub mod status_glow;
-pub mod ticket;
-pub mod ticket_dialog;
-pub mod tooltip;
-pub mod ui_watch;
-pub mod ui_windows;
-pub mod window_sync;
 pub mod worker;
-pub mod wt_host;
-pub mod wt_setup;
-pub mod wt_sharp;
-pub mod wt_tiles;
-pub mod wt_gap;
 
+// terminal/: Agentenfenster in Windows Terminal: öffnen, kacheln, umranden, schließen.
+#[path = "terminal/agent_windows.rs"]
+pub mod agent_windows;
+#[path = "terminal/autoscroll.rs"]
+pub mod autoscroll;
+#[path = "terminal/border_layers.rs"]
+pub mod border_layers;
+#[path = "terminal/focus_heir.rs"]
+pub mod focus_heir;
+#[path = "terminal/group_shadow.rs"]
+pub mod group_shadow;
+#[path = "terminal/launcher.rs"]
+pub mod launcher;
+#[path = "terminal/reserve_agent.rs"]
+pub mod reserve_agent;
+#[path = "terminal/status_glow.rs"]
+pub mod status_glow;
+#[path = "terminal/window_sync.rs"]
+pub mod window_sync;
+#[path = "terminal/wt_gap.rs"]
+pub mod wt_gap;
+#[path = "terminal/wt_host.rs"]
+pub mod wt_host;
+#[path = "terminal/wt_setup.rs"]
+pub mod wt_setup;
+#[path = "terminal/wt_sharp.rs"]
+pub mod wt_sharp;
+#[path = "terminal/wt_tiles.rs"]
+pub mod wt_tiles;
+
+// panel/: Das Panel und die übrigen eigenen Fenster: andocken, zeigen, Menüs, Dialoge.
+#[path = "panel/appearance.rs"]
+pub mod appearance;
+#[path = "panel/cost_window.rs"]
+pub mod cost_window;
+#[path = "panel/dialog_fit.rs"]
+pub mod dialog_fit;
+#[path = "panel/dock.rs"]
+pub mod dock;
+#[path = "panel/dock_drag.rs"]
+pub mod dock_drag;
+#[path = "panel/hotkey.rs"]
+pub mod hotkey;
+#[path = "panel/menu.rs"]
+pub mod menu;
+#[path = "panel/native.rs"]
+pub mod native;
+#[path = "panel/panel_skin.rs"]
+pub mod panel_skin;
+#[path = "panel/plus_menu.rs"]
+pub mod plus_menu;
+#[path = "panel/ticket_dialog.rs"]
+pub mod ticket_dialog;
+#[path = "panel/tooltip.rs"]
+pub mod tooltip;
+#[path = "panel/ui_watch.rs"]
+pub mod ui_watch;
+#[path = "panel/ui_windows.rs"]
+pub mod ui_windows;
+
+// standby/: Standby-Ablage am Bildschirmrand.
+#[path = "standby/peek_scroll.rs"]
+pub mod peek_scroll;
+#[path = "standby/standby.rs"]
+pub mod standby;
+#[path = "standby/standby_drag.rs"]
+pub mod standby_drag;
+#[path = "standby/standby_grip.rs"]
+pub mod standby_grip;
+#[path = "standby/standby_info.rs"]
+pub mod standby_info;
+#[path = "standby/standby_live.rs"]
+pub mod standby_live;
+#[path = "standby/standby_park.rs"]
+pub mod standby_park;
+#[path = "standby/standby_peek.rs"]
+pub mod standby_peek;
+#[path = "standby/standby_press.rs"]
+pub mod standby_press;
+#[path = "standby/standby_reorder.rs"]
+pub mod standby_reorder;
+#[path = "standby/standby_rescue.rs"]
+pub mod standby_rescue;
+#[path = "standby/standby_return.rs"]
+pub mod standby_return;
+
+// accounts/: Mehrere Claude-Konten: Bestand, Umzug, Ausweichen bei vollem Limit.
+#[path = "accounts/account_auto.rs"]
+pub mod account_auto;
+#[path = "accounts/account_commands.rs"]
+pub mod account_commands;
+#[path = "accounts/account_list.rs"]
+pub mod account_list;
+#[path = "accounts/account_menu.rs"]
+pub mod account_menu;
+#[path = "accounts/account_moves.rs"]
+pub mod account_moves;
+#[path = "accounts/accounts.rs"]
+pub mod accounts;
+#[path = "accounts/model_fallback.rs"]
+pub mod model_fallback;
+#[path = "accounts/summary_account.rs"]
+pub mod summary_account;
+
+// dictation/: Diktieren mit ORPHEUS.
+#[path = "dictation/dictation.rs"]
+pub mod dictation;
+#[path = "dictation/dictation_key.rs"]
+pub mod dictation_key;
+#[path = "dictation/dictation_samples.rs"]
+pub mod dictation_samples;
+#[path = "dictation/dictation_text.rs"]
+pub mod dictation_text;
+#[path = "dictation/dictation_window.rs"]
+pub mod dictation_window;
+
+// chats/: Der Chat hinter dem Fenster: wo er läuft, fortsetzen, Ticket, Aufräumen.
+#[path = "chats/agent_env.rs"]
+pub mod agent_env;
+#[path = "chats/auto_compact.rs"]
+pub mod auto_compact;
+#[path = "chats/background_chats.rs"]
+pub mod background_chats;
+#[path = "chats/closed_reopen.rs"]
+pub mod closed_reopen;
+#[path = "chats/crash_resume.rs"]
+pub mod crash_resume;
+#[path = "chats/folder_start.rs"]
+pub mod folder_start;
+#[path = "chats/orphans.rs"]
+pub mod orphans;
+#[path = "chats/refs_files.rs"]
+pub mod refs_files;
+#[path = "chats/remote.rs"]
+pub mod remote;
+#[path = "chats/remote_commands.rs"]
+pub mod remote_commands;
+#[path = "chats/remote_picture.rs"]
+mod remote_picture;
+#[path = "chats/restore.rs"]
+pub mod restore;
+#[path = "chats/restore_sync.rs"]
+pub mod restore_sync;
+#[path = "chats/second_env.rs"]
+mod second_env;
+#[path = "chats/ticket.rs"]
+pub mod ticket;
+#[path = "chats/worktree_cleanup.rs"]
+pub mod worktree_cleanup;
+
+// tests/: Verhalten des Decks gegen Attrappen (`testing`).
 #[cfg(test)]
+#[path = "tests/testing.rs"]
 mod testing;
 #[cfg(test)]
+#[path = "tests/tests.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "tests/tests_account_close.rs"]
 mod tests_account_close;
 #[cfg(test)]
-mod tests_background_chats;
-#[cfg(test)]
+#[path = "tests/tests_account_due.rs"]
 mod tests_account_due;
 #[cfg(test)]
+#[path = "tests/tests_account_login.rs"]
 mod tests_account_login;
 #[cfg(test)]
+#[path = "tests/tests_account_restart.rs"]
 mod tests_account_restart;
 #[cfg(test)]
-mod tests_account_signed_out;
-#[cfg(test)]
+#[path = "tests/tests_account_settle.rs"]
 mod tests_account_settle;
 #[cfg(test)]
+#[path = "tests/tests_account_signed_out.rs"]
+mod tests_account_signed_out;
+#[cfg(test)]
+#[path = "tests/tests_account_stalled.rs"]
 mod tests_account_stalled;
 #[cfg(test)]
+#[path = "tests/tests_accounts.rs"]
 mod tests_accounts;
 #[cfg(test)]
-mod tests_model_limit;
-#[cfg(test)]
+#[path = "tests/tests_appearance.rs"]
 mod tests_appearance;
 #[cfg(test)]
+#[path = "tests/tests_background_chats.rs"]
+mod tests_background_chats;
+#[cfg(test)]
+#[path = "tests/tests_burst.rs"]
 mod tests_burst;
 #[cfg(test)]
+#[path = "tests/tests_compact.rs"]
 mod tests_compact;
 #[cfg(test)]
+#[path = "tests/tests_extension.rs"]
 mod tests_extension;
 #[cfg(test)]
-mod tests_head;
-#[cfg(test)]
-mod tests_query;
-#[cfg(test)]
-mod tests_refs;
-#[cfg(test)]
-mod tests_remote;
-#[cfg(test)]
-mod tests_reserve;
-#[cfg(test)]
-mod tests_restore;
-#[cfg(test)]
-mod tests_restore_dirs;
-#[cfg(test)]
-mod tests_restore_names;
-#[cfg(test)]
-mod tests_restore_queue;
-#[cfg(test)]
-mod tests_restore_shutdown;
-#[cfg(test)]
-mod tests_reopen_closed;
-#[cfg(test)]
-mod tests_resume;
-#[cfg(test)]
-mod tests_standby;
-#[cfg(test)]
+#[path = "tests/tests_folder_start.rs"]
 mod tests_folder_start;
 #[cfg(test)]
+#[path = "tests/tests_head.rs"]
+mod tests_head;
+#[cfg(test)]
+#[path = "tests/tests_model_limit.rs"]
+mod tests_model_limit;
+#[cfg(test)]
+#[path = "tests/tests_query.rs"]
+mod tests_query;
+#[cfg(test)]
+#[path = "tests/tests_refs.rs"]
+mod tests_refs;
+#[cfg(test)]
+#[path = "tests/tests_remote.rs"]
+mod tests_remote;
+#[cfg(test)]
+#[path = "tests/tests_reopen_closed.rs"]
+mod tests_reopen_closed;
+#[cfg(test)]
+#[path = "tests/tests_reserve.rs"]
+mod tests_reserve;
+#[cfg(test)]
+#[path = "tests/tests_restore.rs"]
+mod tests_restore;
+#[cfg(test)]
+#[path = "tests/tests_restore_dirs.rs"]
+mod tests_restore_dirs;
+#[cfg(test)]
+#[path = "tests/tests_restore_names.rs"]
+mod tests_restore_names;
+#[cfg(test)]
+#[path = "tests/tests_restore_queue.rs"]
+mod tests_restore_queue;
+#[cfg(test)]
+#[path = "tests/tests_restore_shutdown.rs"]
+mod tests_restore_shutdown;
+#[cfg(test)]
+#[path = "tests/tests_resume.rs"]
+mod tests_resume;
+#[cfg(test)]
+#[path = "tests/tests_second_env.rs"]
 mod tests_second_env;
 #[cfg(test)]
+#[path = "tests/tests_standby.rs"]
+mod tests_standby;
+#[cfg(test)]
+#[path = "tests/tests_tiles.rs"]
 mod tests_tiles;
 
 use std::sync::atomic::AtomicBool;

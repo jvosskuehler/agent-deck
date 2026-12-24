@@ -3,7 +3,7 @@
 //!
 //! Eingefügt wird, nicht getauscht: der Chat kommt an den Zielplatz, alle dazwischen rücken
 //! um eins weiter (`standby::insert_at`). Fenster und Takt stehen in
-//! `app/src-tauri/src/standby_drag.rs` und `standby_reorder.rs`.
+//! `app/src-tauri/src/standby/standby_drag.rs` und `standby_reorder.rs`.
 
 use crate::arrange::keep_order;
 use crate::dock::Area;

@@ -4,7 +4,7 @@
 //! Brachliegende (der Nutzer wartet auf jemanden). Ein weggelegtes Fenster ist versteckt,
 //! der Agent läuft weiter. Am Rand steht je Agent eine Marke; in Ruhe schaut nur ihre
 //! Innenkante heraus. Hier stehen der gemerkte Bestand, die Maße und die Regeln für
-//! Zeiger und Ziehen; Fenster und Takt stehen in `app/src-tauri/src/standby*.rs`.
+//! Zeiger und Ziehen; Fenster und Takt stehen in `app/src-tauri/src/standby/standby*.rs`.
 //!
 //! Maße in CSS-Pixeln, gerechnet wird in Bildschirmpixeln (`scale` des Monitors).
 

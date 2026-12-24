@@ -3,7 +3,7 @@
 //!
 //! Ob es soweit ist, entscheidet [`crate::prompt_cache::compact_due`]. Die Ablaufzeit
 //! und die Kontextgröße schreibt die Statuszeile in `state\<slot>.live.json`, den Status
-//! die Hooks. Gesendet wird in der App (`app/src-tauri/src/auto_compact.rs`), denn dafür
+//! die Hooks. Gesendet wird in der App (`app/src-tauri/src/chats/auto_compact.rs`), denn dafür
 //! braucht es die Hosts und den Blick auf das Fenster vorn.
 //!
 //! Je Cache-Stand wird höchstens einmal gesendet ([`CompactMemo`]). Klappt das Compact,

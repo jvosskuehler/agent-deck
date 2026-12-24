@@ -34,6 +34,9 @@ crates/deck-services/   Hintergrunddienste: Usage-Poller, Zusammenfassung, Hell/
                         Selbst-Update, deck-setup. Wirkung nach außen hinter Traits.
 app/src-tauri/          Die App: Fenster, Andocken, WT-Host, Poll-Schleife, Befehle,
                         Erweiterungsschnittstelle (extension.rs).
+                        src/ nach Themen: terminal/ (Agentenfenster, wt_host), panel/, standby/,
+                        accounts/, dictation/, chats/ (Fortsetzen, WSL, Server), tests/. Die Module
+                        heißen weiter `crate::<datei>`; der Ordner steht nur in lib.rs (#[path]).
 app/src/                React-Oberfläche. app/src/bindings/ ist aus Rust erzeugt, nie von Hand.
 ```
 
@@ -110,7 +113,7 @@ Umgebung neuer Agenten und die der Usage.
 ## Agenten auf einem Server (Remote-Modus)
 
 Ist er an, starten neue Agenten auf einem Linux-Server (`deck_core::remote`,
-`deck_services::remote`, `app/src-tauri/src/remote.rs`). Im Fenster steht `deck-remote.exe`,
+`deck_services::remote`, `app/src-tauri/src/chats/remote.rs`). Im Fenster steht `deck-remote.exe`,
 auf dem Server `deck-server` mit `tmux`. Der Server schickt, was sich ändert, das Deck
 schreibt es in einen Spiegel und liest nur den: **nie über ssh lesen, was der Spiegel hat, und
 nie auf ssh warten, solange die Sperre des Decks gehalten wird.** `Deck::env` ist nie `Remote`.

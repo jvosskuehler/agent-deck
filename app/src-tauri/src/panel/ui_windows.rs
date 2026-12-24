@@ -240,7 +240,7 @@ mod tests {
     /// mehr: das Kostenfenster schaltete so nie in die Ansicht der Kostentaste um.
     #[test]
     fn every_deck_window_may_hear_events() {
-        let caps: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let caps: serde_json::Value = serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
         let allowed: Vec<&str> = caps["windows"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
         for label in [PANEL, HANDLE, TOOLTIP, SETTINGS, TICKET, KEYS, STANDBY, COSTS, crate::account_list::ACCOUNTS] {
             assert!(allowed.contains(&label), "{label} fehlt in capabilities/default.json");

@@ -219,7 +219,7 @@ Windows-Prozesse; Dev-Server, die ein WSL-Agent startet, laufen weiter.
 Ein Schalter im Einstellungsfenster: an = jeder neue Agent startet auf dem eingerichteten
 Linux-Server, aus = wieder auf dem Laptop. Laufende Agenten bleiben, wo sie sind. Ohne
 eingerichteten Server ändert sich nichts. Rechnen und Formate: `deck_core::remote`,
-Verbindung: `deck_services::remote`, Verdrahtung: `app/src-tauri/src/remote.rs`.
+Verbindung: `deck_services::remote`, Verdrahtung: `app/src-tauri/src/chats/remote.rs`.
 
 **Was der Server braucht:** Linux (x86_64), ssh-Zugang mit Schlüssel, `bash`, `tmux`, `git`,
 `curl`, `tar`, ein angemeldetes `claude`. Kein offener Port, kein root, kein Dienst außer
@@ -507,7 +507,7 @@ Protokoll: `%LOCALAPPDATA%\claude-agent-deck\agent-deck.log`. Erste Stellen je F
 | Kacheln ohne Lagebild oder Titel, oder das Deck startet laufend `claude`-Prozesse | „Lagebild: claude-Aufruf gescheitert (<Grund>) …“ steht beim ersten Fehlschlag, „Lagebild: claude antwortet wieder (nach n Fehlschlägen)“ bei der Erholung. Dazwischen ruht jede betroffene Session mit wachsender Pause (`try_fails` in `summaries\<session>.json`). Der Aufruf läuft unter dem Standardkonto; ist das voll oder abgemeldet, unter dem ersten nutzbaren (`AccountsInput::service_account`) |
 | Agent ging auf oder zu | „Agent A2: wird geöffnet“, „Agent A2 läuft (pid …, 1.8 s nach dem Öffnen)“, „Agent A2: wird geschlossen“, „Agent A2 beendet (vom Deck geschlossen)“, beim Start „Agenten beim Start: …“; ein Ende ohne das Deck steht in der Zeile von `crash_resume` |
 | Nach dem Neustart des Rechners fehlen Chats oder kommen doppelt | „Neue Sitzung von Windows …“ bzw. „Keine neue Sitzung …“ mit den Gründen je Chat („nicht: …“); fehlt die Zeile „Sitzung von Windows“, war `restore.json` leer. „Sitzungsende gemeldet“ fehlt = Windows hat die Meldung nicht geschickt, dann zählt die Frist (oben, „Chats nach einem Neustart“) |
-| Neuer Agent braucht wieder Sekunden, Fenster blitzt beim Nichtstun auf (nur mit einer Erweiterung, die den Reserve-Agenten will) | „Reserve-Agent …“: wird angelegt / bereit nach / übernommen / beendet: Grund; „nicht angelegt, es war nicht mehr ruhig“ und „Eingabe während des Anlegens“ = der Schutz vor verlorenen Tasten hat gegriffen; „unfertig vom letzten Lauf“ = das vorige Deck endete mitten im Anlegen (Update, Absturz), seine halbe Reserve wird beendet; „zeigte sich wieder“ = Windows Terminal hat das versteckte Fenster nochmal gezeigt (`app/src-tauri/src/wt_reserve.rs`) |
+| Neuer Agent braucht wieder Sekunden, Fenster blitzt beim Nichtstun auf (nur mit einer Erweiterung, die den Reserve-Agenten will) | „Reserve-Agent …“: wird angelegt / bereit nach / übernommen / beendet: Grund; „nicht angelegt, es war nicht mehr ruhig“ und „Eingabe während des Anlegens“ = der Schutz vor verlorenen Tasten hat gegriffen; „unfertig vom letzten Lauf“ = das vorige Deck endete mitten im Anlegen (Update, Absturz), seine halbe Reserve wird beendet; „zeigte sich wieder“ = Windows Terminal hat das versteckte Fenster nochmal gezeigt (`app/src-tauri/src/terminal/wt_reserve.rs`) |
 
 ### Hängendes Deck (11.11.2026)
 

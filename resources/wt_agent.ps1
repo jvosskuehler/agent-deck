@@ -1,5 +1,5 @@
 # Startet einen Claude-Agenten in einem Windows-Terminal-Pane, das das Agent Deck
-# geoeffnet hat (app/src-tauri/src/wt_host.rs). Laeuft mit -NoExit: endet claude, bleibt die Shell im
+# geoeffnet hat (app/src-tauri/src/terminal/wt_host.rs). Laeuft mit -NoExit: endet claude, bleibt die Shell im
 # Pane stehen und laesst sich weiter benutzen.
 #
 # -Spec ist Base64-JSON aus deck-core wt_spec::launch_spec_for: { slot, state, args,
