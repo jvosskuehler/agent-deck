@@ -164,7 +164,7 @@ impl WtHost {
         taken.extend(self.pending.keys().cloned());
         taken.extend(self.reserve.slot().map(String::from));
         taken.extend(self.reserve.doomed_slots().cloned());
-        taken.extend(self.restarts.keys().cloned());
+        taken.extend(self.restarts.iter().filter(|(s, e)| !(e.again && Some(s.as_str()) == own)).map(|(s, _)| s.clone()));
         taken.extend(self.dropped_restarts.keys().cloned());
         taken.extend(self.held.iter().filter(|h| Some(h.as_str()) != own).cloned());
         taken

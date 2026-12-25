@@ -3,6 +3,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 
+use deck_core::claude::usage_live;
 use deck_core::remote::launch::EXIT_MISSING;
 use deck_core::remote::proto::{SILENT_S, ToDeck, decode, encode};
 
@@ -45,6 +46,9 @@ impl Shared {
                 (link.abort)();
                 return End::Cut;
             }
+            if !i.accounts.is_empty() {
+                let _ = tx.send(ToServer::Accounts { accounts: i.accounts.clone() });
+            }
             for name in &i.slots.kills {
                 let _ = tx.send(ToServer::Kill { name: name.clone() });
             }
@@ -68,6 +72,11 @@ impl Shared {
                     if !self.take(m, generation) {
                         reason = Some("REMOTE_LOG_GAP");
                         break;
+                    }
+                    let mut i = self.lock();
+                    if i.generation == generation && !i.wanted() {
+                        i.cut();
+                        return End::Cut;
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {
@@ -120,6 +129,7 @@ impl Shared {
             ToDeck::Gone { name, file } => mirror.gone(&name, i.slots.slot_of(&name), &file),
             ToDeck::Log { path, off, text } => return mirror.log(&path, off, &text),
             ToDeck::Live { sessions } => {
+                i.runs_as = sessions.iter().map(|s| (s.name.clone(), s.account.clone())).collect();
                 let live: Vec<(String, String)> = sessions.into_iter().map(|s| (s.name, s.session_id)).collect();
                 if i.slots.sync(&live) {
                     self.save(i);
@@ -132,7 +142,17 @@ impl Shared {
                 i.slots.killed(&name);
                 self.save(i);
             }
-            ToDeck::Login { ok, until } => i.status.login = Some(Login { ok, until }),
+            ToDeck::Logins { accounts } => i.status.logins = accounts,
+            ToDeck::Usage { account, text } => {
+                let live = serde_json::from_str(&text).ok().as_ref().and_then(usage_live::Live::parse);
+                if let Some(mut live) = live.filter(|_| i.accounts.iter().any(|a| a.id == account)) {
+                    live.ts += mirror.clock_offset;
+                    if let Err(e) = usage_live::write(&self.paths.state_dir, &account, live) {
+                        (self.note)(format!("REMOTE_USAGE_UNSAVED: {:?}", e.kind()));
+                    }
+                }
+            }
+            ToDeck::Note { text } => (self.note)(format!("Server: {text}")),
             ToDeck::Ping => mirror.save(),
         }
         true

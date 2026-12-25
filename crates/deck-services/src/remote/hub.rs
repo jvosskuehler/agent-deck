@@ -4,6 +4,7 @@
 //! und verbindet sich nach jedem Abbruch neu. Er läuft nur, wenn er gebraucht wird: im
 //! Remote-Modus oder solange auf dem Server noch Sitzungen dieses Decks sind.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -11,8 +12,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use deck_core::paths::{load_json, save_json};
 use deck_core::remote::Remote;
+use deck_core::remote::accounts::{AccountLogin, LoginState, ServerAccount};
 use deck_core::remote::launch::{retry_after, server_program};
-use deck_core::remote::probe::Login;
 use deck_core::remote::proto::ToServer;
 use deck_core::remote::slots::{FILE, RemoteSlots, fresh_name};
 
@@ -36,6 +37,8 @@ pub struct HubPaths {
     pub claude_dir: PathBuf,
 }
 
+const PEEK: Duration = Duration::from_secs(600);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LinkState {
     /// Wird nicht gebraucht.
@@ -49,8 +52,15 @@ pub enum LinkState {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Status {
     pub link: LinkState,
+    /// Anmeldestand je Konto des Laptops; leer = noch nicht geprüft.
+    pub logins: Vec<AccountLogin>,
+}
+
+impl Status {
     /// `None` = noch nicht geprüft.
-    pub login: Option<Login>,
+    pub fn login(&self, account: &str) -> Option<LoginState> {
+        self.logins.iter().find(|l| l.id == account).map(|l| l.state)
+    }
 }
 
 type Note = Arc<dyn Fn(String) + Send + Sync>;
@@ -62,6 +72,11 @@ struct Inner {
     mode: bool,
     slots: RemoteSlots,
     status: Status,
+    accounts: Vec<ServerAccount>,
+    /// Sitzung → Konto, unter dem sie dort wirklich läuft.
+    runs_as: BTreeMap<String, Option<String>>,
+    /// Sitzung → verlangter Neustart (`ServerSpec::renew`).
+    renews: BTreeMap<String, u64>,
     /// Fassung der Programme auf dem Server.
     stamp: String,
     out: Option<Sender<ToServer>>,
@@ -71,12 +86,15 @@ struct Inner {
     generation: u64,
     /// Nicht länger warten, gleich verbinden.
     hurry: bool,
+    /// Bis dahin verbunden, auch wenn kein Agent dort läuft ([`Hub::check_login`]).
+    peek_until: Option<Instant>,
     stop: bool,
 }
 
 impl Inner {
     fn wanted(&self) -> bool {
-        self.remote.is_some() && (self.mode || !self.slots.sessions.is_empty() || !self.slots.kills.is_empty())
+        let peek = self.peek_until.is_some_and(|t| Instant::now() < t);
+        self.remote.is_some() && (self.mode || peek || !self.slots.sessions.is_empty() || !self.slots.kills.is_empty())
     }
 
     fn send(&self, m: ToServer) {
@@ -149,7 +167,7 @@ impl Hub {
                 i.slots = RemoteSlots::default();
                 self.shared.save(&i);
             }
-            (i.status, i.mirror) = (Status::default(), None);
+            (i.status, i.mirror, i.runs_as) = (Status::default(), None, BTreeMap::new());
             (i.remote, i.deck_id) = (remote, deck_id.to_string());
             i.cut();
         }
@@ -190,7 +208,16 @@ impl Hub {
     pub fn open(&self, slot: &str, sid: Option<&str>, reattach: Option<&str>) -> String {
         let mut i = self.lock();
         let fresh = fresh_name(&i.deck_id, slot, (unix_now() * 1000.0) as u64);
-        let name = i.slots.open(slot, sid, reattach, fresh);
+        // Ein verlangter Neustart gilt genau dieser Sitzung, auch wenn das Deck ihr Gespräch
+        // noch nicht kennt: unter neuem Namen liefe die alte ohne Fenster weiter.
+        let renewed = i.slots.name_of(slot).filter(|n| i.renews.contains_key(*n)).map(String::from);
+        let name = match renewed {
+            Some(n) => {
+                i.slots.reopen(&n, sid);
+                n
+            }
+            None => i.slots.open(slot, sid, reattach, fresh),
+        };
         self.shared.save(&i);
         if let Some(m) = &mut i.mirror {
             m.forget(&name);
@@ -231,8 +258,61 @@ impl Hub {
         }
     }
 
+    /// Die Konten des Laptops. Der Server legt danach an und räumt weg, was sich änderte.
+    pub fn set_accounts(&self, accounts: Vec<ServerAccount>) {
+        let mut i = self.lock();
+        if i.accounts != accounts {
+            // Unter derselben Id jemand anders: ob der dort angemeldet ist, sagt erst der Server.
+            let same = |a: &ServerAccount| i.accounts.iter().any(|b| b.id == a.id && (&b.owner, b.only) == (&a.owner, a.only));
+            let kept: Vec<_> = i.status.logins.iter().filter(|l| accounts.iter().any(|a| a.id == l.id && same(a))).cloned().collect();
+            i.status.logins = kept;
+            i.accounts = accounts.clone();
+            i.send(ToServer::Accounts { accounts });
+        }
+    }
+
+    pub fn accounts(&self) -> Vec<ServerAccount> {
+        self.lock().accounts.clone()
+    }
+
+    /// Unter welchem Konto die Sitzung im Slot läuft; `None` = der Server hat es noch nicht
+    /// gemeldet, `Some(None)` = unter keinem Konto dieses Laptops.
+    pub fn runs_as(&self, slot: &str) -> Option<Option<String>> {
+        let i = self.lock();
+        i.runs_as.get(i.slots.name_of(slot)?).cloned()
+    }
+
+    /// Das nächste Fenster im Slot startet seine Sitzung neu (Kontowechsel). Jeder Versuch
+    /// danach trägt dieselbe Zahl, der Server tut es also genau einmal.
+    pub fn renew(&self, slot: &str) {
+        let mut i = self.lock();
+        if let Some(name) = i.slots.name_of(slot).map(String::from) {
+            i.renews.insert(name, (unix_now() * 1000.0) as u64);
+        }
+    }
+
+    pub fn cancel_renew(&self, slot: &str) {
+        let mut i = self.lock();
+        if let Some(name) = i.slots.name_of(slot).map(String::from) {
+            i.renews.remove(&name);
+        }
+    }
+
+    /// Die Zahl für die Startangaben dieser Sitzung; 0 = kein Neustart verlangt.
+    pub fn renewal(&self, name: &str) -> u64 {
+        self.lock().renews.get(name).copied().unwrap_or(0)
+    }
+
+    /// Den Anmeldestand neu holen.
     pub fn check_login(&self) {
+        self.peek();
         self.lock().send(ToServer::CheckLogin);
+    }
+
+    /// Eine Weile verbunden sein, auch ohne Agenten dort: die Einstellungen zeigen den Stand.
+    pub fn peek(&self) {
+        self.lock().peek_until = Some(Instant::now() + PEEK);
+        self.shared.wake.notify_all();
     }
 
     pub fn retry_now(&self) {

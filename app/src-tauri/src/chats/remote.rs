@@ -9,16 +9,17 @@ use deck_core::agent_flags::flags;
 use deck_core::claude::settings::read_values;
 use deck_core::i18n::Lang;
 use deck_core::remote::host::Host;
-use deck_core::remote::launch::BASE;
+use deck_core::remote::accounts::{LoginCall, LoginSpec, ServerAccount};
+use deck_core::remote::launch::{BASE, encode, server_program};
 use deck_core::remote::probe::{Facts, RemoteAction, RemoteCheck, checks};
 use deck_core::remote::slots::server_slot;
-use deck_core::remote::view::{RemoteLink, RemoteView};
+use deck_core::remote::view::{RemoteAccount, RemoteLink, RemoteView};
 use deck_core::remote::{DECK_ID, MODE, Remote, SERVERS};
 use deck_core::restore::Env;
 use deck_core::start_folders::same_folder;
 use deck_core::view::DeckView;
 use deck_core::wsl::AgentEnv;
-use deck_services::remote::hub::{Hub, HubPaths, LinkState};
+use deck_services::remote::hub::{Hub, HubPaths, LinkState, Status};
 use deck_services::remote::ssh::{Problem, RealSsh, Ssh};
 use serde_json::Value;
 
@@ -89,6 +90,7 @@ impl Deck {
         if let Some(r) = &remote {
             let _ = std::fs::create_dir_all(r.to_windows(&r.repos_root));
         }
+        self.tell_server_accounts();
         hub.configure(remote.clone(), &self.setting_str(DECK_ID).unwrap_or_default(), self.remote_wanted() && remote.is_some());
         self.wt.set_remote(remote.clone().map(|remote| RemoteLaunch {
             remote,
@@ -138,9 +140,9 @@ impl Deck {
     pub fn create_remote(&mut self, win: &str, now: f64) {
         let Some(folder) = self.remote_folder(win).filter(|_| self.wt.has(win)) else { return };
         let args = flags(None, self.chosen_model().as_deref(), self.chosen_effort(), None);
-        if let Some(slot) = self.wt.resume_agent(Env::Remote, win, "", Some(&folder), &args, None, None) {
+        let (_, account, entry) = self.account_for_new(Env::Remote, now);
+        if let Some(slot) = self.wt.resume_agent(Env::Remote, win, "", Some(&folder), &args, None, account.as_ref()) {
             self.forget_account_traces(&slot);
-            let entry = self.wsl_account();
             self.started(&slot, &folder, win, entry, now);
         }
     }
@@ -203,14 +205,16 @@ impl Deck {
     pub(crate) fn mark_remote(&self, view: &mut DeckView) {
         let (Some(h), Some(r)) = (&self.remote.hub, self.remote.env.as_ref().and_then(AgentEnv::remote)) else { return };
         let s = h.status();
-        let label = match (s.link, &s.login) {
-            (LinkState::Down(_), _) => Some(self.lang.l("Server getrennt", "Server offline")),
-            (_, Some(l)) if !l.ok => Some(self.lang.l("Claude-Anmeldung nötig", "Claude sign-in needed")),
-            _ => None,
+        let accounts = self.account_list();
+        let label = |slot: &str| match s.link {
+            LinkState::Down(_) => Some(self.lang.l("Server getrennt", "Server offline")),
+            // Zieht er gerade um, sagt die Kachel das.
+            _ if self.acc.moves.iter().any(|m| m.slot == slot) => None,
+            _ => s.login(&self.running_account(slot, &accounts)).filter(|l| l.needs_login()).map(|_| self.lang.l("Claude-Anmeldung nötig", "Claude sign-in needed")),
         };
         let root = r.to_windows(&r.repos_root);
         for t in view.blocks.iter_mut().flat_map(|b| b.tiles.iter_mut()).filter(|t| self.wt.env_of(&t.slot) == Env::Remote) {
-            if let Some(l) = label {
+            if let Some(l) = label(&t.slot) {
                 t.status_label = l.to_string();
             }
             if self.restore.started_in.get(&t.slot).is_some_and(|f| same_folder(f, &root)) {
@@ -238,10 +242,18 @@ impl Deck {
             },
             checks: self.remote.checks.clone(),
             repos_root: r.map(|r| r.repos_root.clone()).unwrap_or_default(),
-            login_ok: status.login.as_ref().map(|l| l.ok),
-            login_until: status.login.as_ref().and_then(|l| l.until),
+            accounts: self.remote_accounts(&status),
             sessions: self.remote_sessions(),
         }
+    }
+
+    fn remote_accounts(&self, status: &Status) -> Vec<RemoteAccount> {
+        let Some(h) = self.remote.hub.as_ref().filter(|_| self.remote.env.is_some()) else { return Vec::new() };
+        let of = |a: ServerAccount| {
+            let l = status.logins.iter().find(|l| l.id == a.id);
+            RemoteAccount { state: l.map(|l| l.state), until: l.and_then(|l| l.until), id: a.id, label: a.label }
+        };
+        h.accounts().into_iter().map(of).collect()
     }
 
     fn remote_sessions(&self) -> u32 {
@@ -344,6 +356,15 @@ impl Deck {
         self.wt.front_once(title.to_string());
         let mut line: Vec<String> = [self.wt.wt_exe(), "-w", "new", "new-tab", "--title", title, "--suppressApplicationTitle"].map(String::from).into();
         line.extend([self.paths.remote_launcher().to_string_lossy().into_owned(), step.into(), host.to_string(), done.to_string_lossy().into_owned()]);
+        if action == RemoteAction::Login
+            && let Some(h) = &self.remote.hub
+            && let Ok(stamp) = h.stamp()
+        {
+            // Ohne E-Mail, wie jede Startangabe: der Server kennt sie aus der Kontenliste.
+            let accounts = h.accounts().into_iter().map(|a| ServerAccount { mail: None, ..a }).collect();
+            let login = LoginSpec { deck: self.setting_str(DECK_ID).unwrap_or_default(), accounts, english, run: format!("l{:x}", (crate::now() * 1000.0) as u64) };
+            line.push(format!("--spec={}", encode(&LoginCall { program: server_program(&stamp), login })));
+        }
         if english {
             line.push("--english".into());
         }

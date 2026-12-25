@@ -10,6 +10,7 @@ use deck_core::account_rules::agent_account;
 use deck_core::accounts::MAIN;
 use deck_core::closed_chats::{self, ClosedChats};
 use deck_core::paths::{load_json, save_json};
+use deck_core::restore::Env;
 
 use crate::applog::note;
 use crate::deck::Deck;
@@ -26,6 +27,18 @@ impl Deck {
     fn save_closed(&self, stack: &ClosedChats) {
         if let Err(e) = save_json(&self.closed_file(), &stack.to_value()) {
             note(format!("Geschlossene Chats nicht gespeichert ({:?})", e.kind()));
+        }
+    }
+
+    /// Siehe `Deck::free_server_agents`.
+    pub(crate) fn free_closed_server_chats(&self) {
+        let mut stack = ClosedChats::load(load_json(&self.closed_file()));
+        let mut changed = false;
+        for c in stack.chats.iter_mut().filter(|c| c.env == Env::Remote && c.account.is_some()) {
+            (c.account, changed) = (None, true);
+        }
+        if changed {
+            self.save_closed(&stack);
         }
     }
 
@@ -79,7 +92,8 @@ impl Deck {
         let args = self.resume_flags(&sid, chat.model.as_deref(), chat.effort.as_deref(), chat.mode.as_deref());
         let accounts = self.account_list();
         let running = agent_account(chat.account.as_ref(), MAIN, &accounts).running;
-        let account = self.launch_account(&running, &accounts);
+        let running = if chat.env == Env::Remote { self.server_start(&running, &accounts, now) } else { running };
+        let account = self.launch_account_in(chat.env, &running, &accounts);
         let Some(name) = self.wt.reopen_agent(chat.env, &win, &chat.slot, chat.cwd.as_deref(), &args, None, account.as_ref(), false) else {
             note(format!("{}: Wieder öffnen nicht gestartet (Block {win} nicht verbunden oder Flags unbrauchbar)", chat.slot));
             stack.chats.push(chat);
@@ -89,7 +103,7 @@ impl Deck {
         note(format!("{name} wieder geöffnet (Session {}, geschlossen als {})", short(&sid), chat.slot));
         self.forget_account_traces(&name);
         self.note_started_in(&name, chat.cwd.as_deref(), &win);
-        self.store.set_slot_account(&name, chat.account.clone());
+        self.store.set_slot_account(&name, self.entry_after_start(chat.env, chat.account.as_ref(), &running));
         let steady = self.steady_now(now);
         self.resume_memo.record(&sid, steady);
         // Nach `--resume` meldet kein Hook die Session neu.

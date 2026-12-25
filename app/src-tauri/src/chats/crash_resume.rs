@@ -51,7 +51,7 @@ impl Deck {
                     }
                     self.resumes.push(p);
                 }
-                _ => {}
+                _ => self.forget_renewal(&e.slot),
             }
             match after_end(&v, together) {
                 AfterEnd::Grace => {
@@ -90,12 +90,10 @@ impl Deck {
                     keep.push(p);
                 }
                 Step::Confirmed(name) => note(format!("{name} fortgesetzt (Session {}, vorher {})", short(&p.plan.session_id), p.plan.slot)),
-                Step::GiveUp => note(format!(
-                    "{} nicht fortgesetzt: nach {} Versuchen kein Fenster (Session {})",
-                    p.plan.slot,
-                    p.tries,
-                    short(&p.plan.session_id)
-                )),
+                Step::GiveUp => {
+                    self.forget_renewal(&p.plan.slot);
+                    note(format!("{} nicht fortgesetzt: nach {} Versuchen kein Fenster (Session {})", p.plan.slot, p.tries, short(&p.plan.session_id)));
+                }
             }
         }
         self.resumes = keep;
@@ -122,8 +120,8 @@ impl Deck {
         let prompt = plan.nudge.then(|| continue_prompt(self.lang));
         let accounts = self.account_list();
         let running = self.running_account(&plan.slot, &accounts);
-        let account = self.launch_account(&running, &accounts);
         let env = self.wt.env_of(&plan.slot);
+        let account = self.launch_account_in(env, &running, &accounts);
         let name = self.wt.resume_agent(env, &win, &plan.slot, plan.cwd.as_deref(), &args, prompt, account.as_ref());
         if let Some(n) = &name {
             self.note_started_in(n, plan.cwd.as_deref(), &win);

@@ -48,7 +48,7 @@ fn a_restart_follows_the_shelf_while_it_runs() {
     let mut restarts = Restarts::new();
     let parked = Arc::new(AtomicBool::new(true));
     let off = || Arc::new(AtomicBool::new(false));
-    restarts.insert("B4".into(), Entry { old_pid: 1, since: 0.0, failed: off(), dropped: off(), parked: parked.clone(), order: Vec::new() });
+    restarts.insert("B4".into(), Entry { old_pid: 1, since: 0.0, failed: off(), dropped: off(), parked: parked.clone(), order: Vec::new(), again: false });
     follow_parking(&restarts, &BTreeSet::new());
     assert!(!parked.load(Ordering::SeqCst), "zurückgeholt: das neue Fenster bleibt sichtbar");
     follow_parking(&restarts, &["B4".to_string()].into());

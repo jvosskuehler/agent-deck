@@ -25,7 +25,7 @@
 
 use std::collections::HashMap;
 
-use deck_core::account_rules::{after_cut_prompt, after_helpers_prompt, after_limit_prompt, after_move, agent_account, model_restart_prompt, move_undone, resumable_session};
+use deck_core::account_rules::{after_cut_prompt, after_helpers_prompt, after_limit_prompt, after_move, model_restart_prompt, move_undone, resumable_session};
 use deck_core::account_settle::DUE_REPLY_WAIT_S;
 use deck_core::account_wait::{MoveWait, waited_text};
 use deck_core::accounts::{self, Account, SlotAccount};
@@ -113,7 +113,7 @@ impl Deck {
             if self.wt.is_closing(slot) {
                 continue;
             }
-            let a = agent_account(self.store.slot_accounts.get(slot), &default, &list);
+            let a = self.agent_of(slot, &default, &list);
             if !a.moving() {
                 self.acc.settle.forget(slot);
                 self.acc.helpers.forget(slot);
@@ -128,12 +128,10 @@ impl Deck {
             let paused = self.acc.retry_after.get(slot).is_some_and(|t| now < *t);
             // Auch während er wartet: hielt das Ziel so lange, ist die Frist dann schon um.
             let settled = self.acc.settle.settled(slot, &a.target, now);
-            if busy || paused || self.acc.gaps.open(slot) {
+            if busy || paused || self.acc.gaps.open(slot) || !self.reachable(slot) {
                 continue;
             }
-            // Das Hauptkonto ist die Einrichtung des Rechners selbst und immer ein Ziel,
-            // auch ohne `.credentials.json` (Anmeldung über einen API-Schlüssel).
-            let signed_out = a.target != accounts::MAIN && !self.acc.status.get(&a.target).is_some_and(|s| s.signed_in);
+            let signed_out = !self.usable_for(slot, &a.target);
             let resting = self.acc.resting.contains(slot);
             let why = resting.then_some(MoveWait::Resting).or_else(|| signed_out.then_some(MoveWait::SignedOut)).or_else(|| MoveWait::of(tile.status));
             // Auf einem fälligen Konto halten Unteragenten und Meldungen den Chat nicht fest,
@@ -169,7 +167,7 @@ impl Deck {
     /// Die Ids der Konten kurz vor voll (`Standing::due`).
     fn due_accounts(&self, list: &[Account], now: f64) -> Vec<String> {
         let (default, info, in_flight) = (self.default_account(list), self.account_info(list, now), HashMap::new());
-        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server };
         input.due_ids(now).into_iter().map(String::from).collect()
     }
 
@@ -234,7 +232,9 @@ impl Deck {
         };
         let shell = self.wt.shell_of(slot).map(|(pid, created)| deck_core::restore::Shell { pid, created });
         let cwd = self.start_dir_of(slot, shell);
-        let copy = session.as_deref().filter(|_| from != to).and_then(|sid| self.copy_for_target(slot, sid, field("transcript").as_deref(), cwd.as_deref(), to, list));
+        // Auf dem Server legt er die Kopie selbst an, hier liegt nur der Spiegel.
+        let there = self.on_server(slot);
+        let copy = session.as_deref().filter(|_| from != to && !there).and_then(|sid| self.copy_for_target(slot, sid, field("transcript").as_deref(), cwd.as_deref(), to, list));
         let session = copy.clone().or(session);
         let fell = fallback.map(|f| f.model);
         let args = match (&session, &fell) {
@@ -242,12 +242,20 @@ impl Deck {
             (Some(sid), None) => self.resume_flags(sid, model.as_deref(), effort.as_deref(), mode.as_deref()),
             (None, m) => flags(None, m.clone().or_else(|| self.chosen_model()).as_deref(), self.chosen_effort(), None),
         };
-        let account = self.launch_account(to, list);
+        let account = self.launch_account_in(self.wt.env_of(slot), to, list);
+        let server = self.remote.hub.clone().filter(|_| there);
+        if let Some(h) = &server {
+            h.renew(slot);
+        }
         let win = Deck::letter(slot);
         let screen = self.wt.screen_rows(&win);
         if !self.wt.restart_agent(slot, cwd.as_deref(), &args, prompt, account.as_ref(), from) {
+            self.forget_renewal(slot);
             self.block_once(slot, format!("Agent {slot}: Umzug auf Konto {to} nicht gestartet (Fenster nicht bereit)"));
             return false;
+        }
+        if there {
+            self.note_server_move(slot, to, session.clone().filter(|_| from != to), now);
         }
         self.acc.blocked.remove(slot);
         self.note_started_in(slot, cwd.as_deref(), &win);
@@ -329,6 +337,8 @@ impl Deck {
                 Restart::Failed => {
                     self.wt.finish_restart(&m.slot);
                     self.acc.carry.remove(&m.slot);
+                    self.acc.unconfirmed.remove(&m.slot);
+                    self.forget_renewal(&m.slot);
                     self.store.set_slot_account(&m.slot, m.before.clone());
                     self.acc.model.undo_fall(&m.slot);
                     self.acc.retry_after.insert(m.slot.clone(), now + RETRY_FAILED_S);
@@ -338,9 +348,9 @@ impl Deck {
                 Restart::Running | Restart::None if now - m.since < LAUNCH_WAIT_S || self.session_ending() => self.acc.moves.push(m),
                 Restart::Running | Restart::None if m.tries < MAX_TRIES => {
                     let list = self.account_list();
-                    let account = self.launch_account(&m.to, &list);
-                    let started = self.wt.resume_agent(self.wt.env_of(&m.slot), &Deck::letter(&m.slot), &m.slot, m.cwd.as_deref(), &m.args, m.prompt, account.as_ref());
-                    note(format!("Agent {}: nach dem Umzug kein Fenster, {}", m.slot, if started.is_some() { "zweiter Versuch" } else { "zweiter Versuch nicht gestartet" }));
+                    let account = self.launch_account_in(self.wt.env_of(&m.slot), &m.to, &list);
+                    let started = self.wt.retry_restart(&m.slot, m.cwd.as_deref(), &m.args, m.prompt, account.as_ref());
+                    note(format!("Agent {}: nach dem Umzug kein Fenster, {}", m.slot, if started { "zweiter Versuch" } else { "zweiter Versuch nicht gestartet" }));
                     m.tries += 1;
                     m.since = now;
                     self.acc.moves.push(m);
@@ -348,6 +358,7 @@ impl Deck {
                 Restart::Running | Restart::None => {
                     self.wt.finish_restart(&m.slot);
                     self.acc.carry.remove(&m.slot);
+                    self.forget_renewal(&m.slot);
                     note(format!("Agent {}: nach dem Umzug auf Konto {} kam auch beim {}. Versuch kein Fenster, aufgegeben", m.slot, m.to, m.tries));
                 }
             }
@@ -361,7 +372,7 @@ impl Deck {
         for l in std::mem::take(&mut self.acc.landed) {
             if now - l.at < LANDED_CHECK_S {
                 self.acc.landed.push(l);
-            } else if self.wt.shell_has_child(&l.slot) == Some(false) {
+            } else if !self.on_server(&l.slot) && self.wt.shell_has_child(&l.slot) == Some(false) {
                 self.acc.failed_resumes += 1;
                 note(format!("Agent {}: nach dem Umzug auf Konto {} läuft in seinem Fenster kein claude, das Fortsetzen ist gescheitert (der Grund steht im Fenster)", l.slot, l.to));
             }

@@ -9,7 +9,6 @@
 
 use std::collections::HashMap;
 
-use deck_core::account_rules::agent_account;
 use deck_core::accounts;
 use deck_core::accounts_view::AccountsInput;
 
@@ -21,11 +20,11 @@ impl Deck {
     /// es nur ein Konto gibt.
     pub fn account_menu(&self, slot: &str) -> Vec<(String, Option<String>, bool)> {
         let list = self.account_list();
-        if !accounts::several(&list) || self.wt.env_of(slot) != deck_core::restore::Env::Windows {
+        if !accounts::several(&list) || self.wt.env_of(slot) == deck_core::restore::Env::Wsl {
             return Vec::new();
         }
         let (default, info, in_flight) = (self.default_account(&list), HashMap::new(), HashMap::new());
-        AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight }.menu(slot, self.lang)
+        AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server }.menu(slot, self.lang)
     }
 
     /// Wartet der Umzug dieses Agenten auf ihn selbst (Antwort, Rückfrage)? Dann bietet
@@ -45,7 +44,7 @@ impl Deck {
             return refuse(format!("Agent {slot} ist nicht offen."), format!("Agent {slot} is not open."));
         }
         let list = self.account_list();
-        let a = agent_account(self.store.slot_accounts.get(slot), &self.default_account(&list), &list);
+        let a = self.agent_of(slot, &self.default_account(&list), &list);
         if !a.moving() {
             return refuse(format!("Agent {slot} läuft schon unter seinem Konto."), format!("Agent {slot} already runs under its account."));
         }
@@ -53,7 +52,10 @@ impl Deck {
             return refuse(format!("Agent {slot} wechselt gerade."), format!("Agent {slot} is switching right now."));
         }
         let (_, target) = self.known(&a.target)?;
-        self.must_be_signed_in(&list, &target)?;
+        self.must_be_usable_for(slot, &list, &target)?;
+        if !self.reachable(slot) {
+            return refuse("Der Server ist gerade nicht erreichbar. Der Agent wechselt, sobald er wieder da ist.".into(), "The server cannot be reached right now. The agent switches once it is back.".into());
+        }
         note(format!("Agent {slot}: Umzug auf {} ({}) von Hand sofort, die laufende Antwort geht verloren", target.label, target.id));
         self.acc.retry_after.remove(slot);
         if self.background_holds(slot, now) {

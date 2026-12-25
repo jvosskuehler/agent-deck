@@ -19,9 +19,9 @@ const TOTAL_MAX: usize = 64 * 1024 * 1024;
 const FOLDERS: [&str; 5] = ["rules", "skills", "commands", "agents", "output-styles"];
 const SKIPPED: [&str; 4] = [".git", "node_modules", "__pycache__", ".venv"];
 
-pub fn probe(ssh: &dyn Ssh, host: &Host, now: f64) -> Result<Facts, (Problem, String)> {
+pub fn probe(ssh: &dyn Ssh, host: &Host) -> Result<Facts, (Problem, String)> {
     let out = ssh.run(host, "sh -s", SCRIPT.replace('\r', "").as_bytes(), Duration::from_secs(60)).map_err(|e| (Problem::Unreachable, e))?;
-    match parse(&out.stdout, now) {
+    match parse(&out.stdout) {
         Some(f) => Ok(f),
         None if out.code == 0 => Err((Problem::Broken, "Antwort unvollständig".into())),
         None => Err((Problem::of(out.code, &out.stderr), format!("ssh Exit {}", out.code))),

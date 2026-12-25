@@ -75,6 +75,12 @@ pub struct AccountsState {
     pub forced: HashSet<String>,
     /// Ausweichen auf ein anderes Modell (`model_fallback.rs`).
     pub model: crate::model_fallback::ModelWatch,
+    /// Welchem Konto die Agenten auf dem Server folgen (`server_accounts.rs`).
+    pub on_server: std::collections::BTreeMap<String, String>,
+    /// Umzüge auf dem Server, die er noch nicht bestätigt hat.
+    pub unconfirmed: HashMap<String, crate::server_accounts::Unconfirmed>,
+    /// Alte Festlegungen auf dem Server wurden in diesem Lauf gelöst.
+    pub freed: bool,
     /// Die Verknüpfungen der Konto-Ordner wurden in diesem Lauf schon nachgepflegt.
     repaired: bool,
     /// Die Kontenliste, wie das Einstellungsfenster sie zuletzt bekam.
@@ -105,6 +111,9 @@ impl Default for AccountsState {
             stopping: HashMap::new(),
             forced: HashSet::new(),
             model: Default::default(),
+            on_server: Default::default(),
+            unconfirmed: HashMap::new(),
+            freed: false,
             repaired: false,
             shown: Vec::new(),
         }
@@ -175,7 +184,7 @@ impl Deck {
         }
         let list = self.account_list();
         let (default, info, in_flight) = (self.default_account(&list), self.account_info(&list, crate::now()), self.moves_in_flight());
-        let input = AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+        let input = AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server };
         input.views(&self.shown_slots, crate::now(), self.lang)
     }
 
@@ -227,11 +236,13 @@ impl Deck {
 
     /// Je Takt: Verknüpfungen nachpflegen, Anmeldestand lesen, Poller anpassen, wechseln.
     pub fn refresh_accounts(&mut self, now: f64) {
+        let list = self.account_list();
         if !self.accounts_enabled() {
+            self.tell_server_accounts();
+            self.follow_server(&list, now);
             return;
         }
         self.pin_wsl_agents();
-        let list = self.account_list();
         if !self.acc.repaired {
             self.acc.repaired = true;
             list.iter().filter(|a| a.id != MAIN).for_each(|a| self.repair_links(a));
@@ -242,6 +253,8 @@ impl Deck {
         if !(0.0..STATUS_EVERY_S).contains(&(now - self.acc.status_ts)) {
             self.read_sign_ins(&list, now);
         }
+        self.tell_server_accounts();
+        self.follow_server(&list, now);
         let want: Vec<(String, PathBuf)> =
             list.iter().filter(|a| a.id != MAIN && self.signed_in(&a.id)).map(|a| (a.id.clone(), a.dir.clone())).collect();
         self.services.sync_account_usage(self.lang, &want);
@@ -293,6 +306,10 @@ impl Deck {
         Err(if self.lang.is_english() { format!("{} is not signed in.", a.label) } else { format!("{} ist nicht angemeldet.", a.label) })
     }
 
+    pub(crate) fn must_be_usable_for(&mut self, slot: &str, list: &[Account], a: &Account) -> Result<(), String> {
+        if self.on_server(slot) { self.must_be_signed_in_there(a) } else { self.must_be_signed_in(list, a) }
+    }
+
     /// Das Standardkonto setzen: neue Agenten starten darunter, alle nicht festgelegten
     /// ziehen um, sobald ihre Antwort zu Ende ist.
     pub fn set_default_account(&mut self, id: &str) -> Result<(), String> {
@@ -312,7 +329,7 @@ impl Deck {
     /// lassen (`None`).
     pub fn set_agent_account(&mut self, slot: &str, id: Option<&str>) -> Result<(), String> {
         self.only_windows()?;
-        if self.wt.env_of(slot) != deck_core::restore::Env::Windows {
+        if self.wt.env_of(slot) == deck_core::restore::Env::Wsl {
             return Err(if self.lang.is_english() { format!("Agent {slot} runs in WSL, always under the main account.") } else { format!("Agent {slot} läuft in WSL, immer unter dem Hauptkonto.") });
         }
         if !self.wt.alive_slots().contains_key(slot) {
@@ -320,7 +337,7 @@ impl Deck {
         }
         if let Some(id) = id {
             let (list, a) = self.known(id)?;
-            self.must_be_signed_in(&list, &a)?;
+            self.must_be_usable_for(slot, &list, &a)?;
         }
         let next = with_pin(self.store.slot_accounts.get(slot), id);
         if self.store.slot_accounts.get(slot) != next.as_ref() {

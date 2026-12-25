@@ -6,11 +6,12 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use deck_core::accounts::{ENV_ID, ENV_LABEL};
 use deck_core::remote::launch::ServerSpec;
 use deck_core::wsl::{ENV_CLAUDE_DIR, ENV_STATE};
 use deck_core::wsl_launch::DROPPED_ENV;
 
-use super::Dirs;
+use super::{Dirs, accounts};
 use super::session::{SETTINGS, load_spec, mark_ended};
 
 /// Fährt der Server gerade herunter? Dann endete `claude` nicht, weil der Nutzer es wollte.
@@ -25,6 +26,19 @@ fn needs_utf8() -> bool {
     !v.is_some_and(|v| v.to_lowercase().replace('-', "").contains("utf8"))
 }
 
+/// Unter dem Konto der Sitzung. Ohne Angabe (ältere Fassung) bleibt alles, wie es war.
+fn sign_in_as(c: &mut Command, dirs: &Dirs, spec: &ServerSpec) {
+    let Some(a) = &spec.account else { return };
+    c.env(ENV_ID, &a.id);
+    if !a.label.is_empty() {
+        c.env(ENV_LABEL, &a.label);
+    }
+    if let Some(dir) = accounts::place_of(dirs, a).and_then(|p| accounts::config_dir(dirs, &p)) {
+        accounts::carry_over(dirs, &dir, &spec.cwd);
+        c.env("CLAUDE_CONFIG_DIR", dir);
+    }
+}
+
 fn claude(dirs: &Dirs, spec: &ServerSpec) -> Command {
     let dir = dirs.session(&spec.name);
     let mut c = Command::new("claude");
@@ -37,6 +51,7 @@ fn claude(dirs: &Dirs, spec: &ServerSpec) -> Command {
         c.env_remove(k);
     }
     c.env("AGENT_SLOT", &spec.slot).env(ENV_STATE, dirs.state(&spec.name)).env(ENV_CLAUDE_DIR, &dir).env("COLORTERM", "truecolor");
+    sign_in_as(&mut c, dirs, spec);
     if needs_utf8() {
         c.env("LC_ALL", "C.UTF-8");
     }

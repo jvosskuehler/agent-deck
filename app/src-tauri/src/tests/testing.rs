@@ -16,6 +16,7 @@ use deck_win::taskbar::TaskbarGroup;
 use deck_win::procs::ProcessInfo;
 use deck_win::{Hwnd, Rect, Result, WindowInfo};
 
+use deck_core::claude::session_copy::Owner;
 use deck_services::account_dirs::{AccountDirs, LinkReport, SignIn};
 use deck_services::background::{BackgroundChats, Done, Job};
 
@@ -415,7 +416,8 @@ impl AccountDirs for FakeAccountDirs {
     fn sign_in(&self, credentials: &Path, _: &Path) -> SignIn {
         let dir = credentials.parent().unwrap_or(credentials);
         match self.signed_in.lock().unwrap().get(dir) {
-            Some(mail) => SignIn { signed_in: true, mail: Some(mail.clone()) },
+            // Konto = die Adresse ohne Domäne: so lässt sich im Test ablesen, wer gemeint ist.
+            Some(mail) => SignIn { signed_in: true, mail: Some(mail.clone()), owner: Some(Owner { account: mail.split('@').next().unwrap_or("").into(), org: "org".into() }) },
             None => SignIn::default(),
         }
     }

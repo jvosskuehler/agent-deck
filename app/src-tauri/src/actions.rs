@@ -216,6 +216,7 @@ impl Deck {
         self.acc.carry.remove(slot);
         self.acc.sessions.remove(slot);
         self.acc.stopping.remove(slot);
+        self.acc.unconfirmed.remove(slot);
         self.acc.forced.remove(slot);
         self.acc.blocked.remove(slot);
         self.acc.retry_after.remove(slot);

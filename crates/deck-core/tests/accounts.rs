@@ -297,6 +297,8 @@ struct View {
     default: String,
 }
 
+static NONE_ON_SERVER: BTreeMap<String, String> = BTreeMap::new();
+
 impl View {
     fn new(default: &str) -> View {
         let info = |mail: &str, usage: UsageSnapshot| AccountInfo { signed_in: true, mail: Some(mail.into()), usage: Some(usage), live: None, model_hits: Vec::new() };
@@ -308,7 +310,7 @@ impl View {
     }
 
     fn input(&self) -> AccountsInput<'_> {
-        AccountsInput { accounts: &self.list, default: &self.default, slots: &self.slots, info: &self.info, in_flight: &self.in_flight }
+        AccountsInput { accounts: &self.list, default: &self.default, slots: &self.slots, info: &self.info, in_flight: &self.in_flight, on_server: &NONE_ON_SERVER }
     }
 }
 

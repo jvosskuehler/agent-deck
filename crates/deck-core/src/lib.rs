@@ -9,6 +9,7 @@
 //! Zeichen statt Bytes.
 
 pub mod account_choice;
+pub mod account_files;
 pub mod account_limit;
 pub mod account_list;
 pub mod account_list_watch;

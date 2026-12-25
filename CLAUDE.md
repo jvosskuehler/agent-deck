@@ -117,6 +117,8 @@ Ist er an, starten neue Agenten auf einem Linux-Server (`deck_core::remote`,
 auf dem Server `deck-server` mit `tmux`. Der Server schickt, was sich ändert, das Deck
 schreibt es in einen Spiegel und liest nur den: **nie über ssh lesen, was der Spiegel hat, und
 nie auf ssh warten, solange die Sperre des Decks gehalten wird.** `Deck::env` ist nie `Remote`.
+Konten: Server-Agenten nutzen die des Laptops, aber ihre eigenen Anmeldungen. Ob eins als Ziel taugt,
+sagt `Deck::usable_for(slot, id)`, nie `acc.status` allein (`accounts/server_accounts.rs`).
 Einzelheiten: `docs/BETRIEB.md`, `docs/DATEIEN.md`.
 
 ## Fallen, die schon einmal wehgetan haben

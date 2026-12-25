@@ -96,7 +96,7 @@ impl WtHost {
         let s = &self.setup;
         let state = s.state_dir.to_string_lossy();
         if let Some(l) = s.remote.as_ref().filter(|_| env == Env::Remote) {
-            let cmd = l.command(name, &state, folder, argv, self.reattach.as_deref()).unwrap_or_else(|e| {
+            let cmd = l.command(name, &state, folder, argv, account.map(|a| a.id.as_str()), self.reattach.as_deref()).unwrap_or_else(|e| {
                 note(format!("Agent {name}: {e}"));
                 // Das Fenster sagt es dem Nutzer: ohne Angaben meldet der Starter den Fehler.
                 vec![l.launcher.clone(), "-".into()]

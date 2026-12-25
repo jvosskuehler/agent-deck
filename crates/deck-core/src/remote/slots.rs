@@ -63,6 +63,13 @@ impl RemoteSlots {
         name
     }
 
+    /// Ein neues Fenster für dieselbe Sitzung im selben Slot.
+    pub fn reopen(&mut self, name: &str, sid: Option<&str>) {
+        if let Some((e, s)) = self.sessions.get_mut(name).zip(sid) {
+            e.session_id = s.to_string();
+        }
+    }
+
     /// Kein Fenster mehr im Slot; die Sitzung läuft auf dem Server weiter.
     pub fn free(&mut self, slot: &str) {
         for e in self.sessions.values_mut().filter(|e| e.slot.as_deref() == Some(slot)) {

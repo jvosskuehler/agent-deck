@@ -60,9 +60,11 @@ impl Deck {
         slots.map(|s| (self.wt.env_of(&s), s)).filter(|(e, _)| *e != default).map(|(e, s)| (s, e)).collect()
     }
 
-    /// Läuft der Agent nicht in der eingestellten Umgebung, also unter deren Anmeldung?
-    pub(crate) fn runs_elsewhere(&self, slot: &str) -> bool {
-        self.wt.env_of(slot) != self.wt.default_env()
+    /// Läuft der Agent unter einer Anmeldung, über die das Deck nichts weiß? So ist es in der
+    /// zweiten Umgebung; auf dem Server laufen die Konten des Laptops.
+    pub(crate) fn other_sign_in(&self, slot: &str) -> bool {
+        let env = self.wt.env_of(slot);
+        env != Env::Remote && env != self.wt.default_env()
     }
 
     /// Kann eine neue Session in dieser Umgebung in dem Ordner starten ([`starts_in`])?
@@ -70,17 +72,17 @@ impl Deck {
         self.env_by(env).is_some_and(|e| starts_in(&self.env, e, folder))
     }
 
-    /// Jeden laufenden Agenten in WSL oder auf dem Server auf das Hauptkonto festlegen. Beim Start geschieht das nur,
-    /// wenn Windows eingestellt war; ein älterer Agent hat noch keinen Eintrag.
+    /// Jeden laufenden Agenten in WSL auf das Hauptkonto festlegen. Beim Start geschieht das nur, wenn
+    /// Windows eingestellt war; ein älterer Agent hat noch keinen Eintrag.
     pub(crate) fn pin_wsl_agents(&mut self) {
         for slot in self.wt.alive_slots().into_keys() {
-            if self.wt.env_of(&slot) != Env::Windows && !self.wt.is_closing(&slot) {
+            if self.wt.env_of(&slot) == Env::Wsl && !self.wt.is_closing(&slot) {
                 self.store.set_slot_account(&slot, self.wsl_account());
             }
         }
     }
 
-    /// Weitere Konten gibt es nur unter Windows. Ein Agent in WSL oder auf dem Server ist auf das Hauptkonto
+    /// Weitere Konten gibt es nur unter Windows. Ein Agent in WSL ist auf das Hauptkonto
     /// festgelegt, sonst zöge er auf ein anderes Standardkonto um.
     pub(crate) fn wsl_account(&self) -> Option<SlotAccount> {
         with_pin(None, Some(MAIN)).filter(|_| self.accounts_enabled())

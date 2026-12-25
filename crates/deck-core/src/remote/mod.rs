@@ -4,6 +4,7 @@
 //! steht nur `deck-remote.exe` mit einer ssh-Verbindung. Bricht sie ab, arbeitet der Agent
 //! weiter, und das Fenster verbindet sich wieder.
 //!
+//! * [`accounts`]: die Claude-Konten des Laptops auf dem Server.
 //! * [`host`]: Adresse des Servers und die Argumente für `ssh`.
 //! * [`launch`]: was Fenster und Server zum Start bekommen.
 //! * [`slots`]: welche Sitzung auf dem Server zu welchem Slot gehört.
@@ -15,6 +16,8 @@
 //! ändert, und das Deck legt es unter `<App-Ordner>\remote\<Server>\…` ab, Pfad für Pfad
 //! ([`Remote::to_windows`]). So lesen Titel, Kosten und Zusammenfassung wie sonst auch.
 
+pub mod accounts;
+pub mod choice;
 pub mod host;
 pub mod launch;
 pub mod probe;

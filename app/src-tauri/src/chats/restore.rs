@@ -98,7 +98,10 @@ impl Deck {
         if std::mem::replace(&mut self.restore.planned, true) {
             return;
         }
-        let snap = Snapshot::load(load_json(&self.restore_file()));
+        let mut snap = Snapshot::load(load_json(&self.restore_file()));
+        if self.free_server_agents() {
+            snap.chats.iter_mut().filter(|c| c.env == Env::Remote).for_each(|c| c.account = None);
+        }
         let key = self.restore.session.key();
         self.restore.key = key;
         let envs = self.envs();
@@ -204,7 +207,8 @@ impl Deck {
         // Das Konto aus dem Abbild, nicht aus `slot_account.json`: dort kann inzwischen ein
         // anderer Agent unter dem Namen stehen.
         let running = agent_account(c.account.as_ref(), MAIN, &accounts).running;
-        let account = self.launch_account(&running, &accounts);
+        let running = if c.env == Env::Remote { self.server_start(&running, &accounts, crate::now()) } else { running };
+        let account = self.launch_account_in(c.env, &running, &accounts);
         let name = self.wt.reopen_agent(c.env, &c.block, &c.slot, c.cwd.as_deref(), &args, prompt, account.as_ref(), p.hidden);
         let Some(n) = &name else {
             note(format!("{}: Wiederherstellen nicht gestartet (Block {} nicht verbunden oder Flags unbrauchbar)", c.slot, c.block));

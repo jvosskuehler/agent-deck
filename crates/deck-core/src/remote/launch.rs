@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::accounts::ServerAccount;
 use super::host::Host;
 use crate::claude::hook_setup::{HOOKS, STATUSLINE_REFRESH_S, TAIL};
 use crate::claude::settings::ClaudeValues;
@@ -53,6 +54,14 @@ pub struct ServerSpec {
     pub rule: bool,
     #[serde(default)]
     pub english: bool,
+    /// Unter welchem Konto; `None` = Sitzung aus einer älteren Fassung, läuft unter `~/.claude`.
+    #[serde(default)]
+    pub account: Option<ServerAccount>,
+    /// Neustart derselben Sitzung (Kontowechsel): ist die Zahl größer als die der laufenden,
+    /// beendet der Server sie und startet sie nach diesen Angaben. So läuft ein Agent nie
+    /// doppelt, und ein wiederholter Versuch (Netz weg) startet kein zweites Mal.
+    #[serde(default)]
+    pub renew: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

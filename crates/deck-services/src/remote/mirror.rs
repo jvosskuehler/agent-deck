@@ -32,6 +32,18 @@ fn walk(dir: &Path, f: &mut impl FnMut(&Path, &fs::Metadata)) {
     }
 }
 
+/// Hat der Nutzer die Antwort hier schon gelesen, macht dieselbe Meldung sie nicht wieder
+/// ungelesen: der Server schickt sie noch einmal, etwa nach einem Kontowechsel.
+fn keep_read(new: &mut Value, here: Option<Value>) {
+    let Some(here) = here else { return };
+    let (status, ts) = (|v: &Value| v["status"].as_str().map(String::from), |v: &Value| v["ts"].as_f64());
+    let read = status(&here).as_deref() == Some("idle") && ts(&here) >= ts(new);
+    if read && status(new).as_deref() == Some("done") {
+        new["status"] = "idle".into();
+        new["ts"] = here["ts"].clone();
+    }
+}
+
 impl Mirror {
     pub fn open(remote: &Remote, state_dir: &Path) -> Mirror {
         let stamps = match load_json(&Path::new(&remote.mirror).join(STAMPS)) {
@@ -87,7 +99,8 @@ impl Mirror {
         let path = self.state_dir.join(format!("{slot}.{file}"));
         let done = match file {
             "json" | "live.json" => match localize_state(text, slot, &self.remote, self.clock_offset) {
-                Some(v) => {
+                Some(mut v) => {
+                    keep_read(&mut v, load_json(&path));
                     // Den Ordner des Agenten muss es im Spiegel geben, sonst gilt er als verschwunden.
                     if let Some(cwd) = v.get("cwd").and_then(Value::as_str).filter(|c| self.remote.to_linux(c).is_some()) {
                         let _ = fs::create_dir_all(cwd);
@@ -187,6 +200,20 @@ mod tests {
         assert_eq!(again.stamps().into_iter().collect::<Vec<_>>(), [("n1/json".to_string(), "s1".to_string())]);
         again.gone("n1", Some("B2"), "json");
         assert!(again.stamps().is_empty() && !d.path().join("state").join("B2.json").exists());
+    }
+
+    #[test]
+    fn an_answer_read_here_stays_read_when_the_same_report_comes_again() {
+        let (d, _, mut m) = setup();
+        let status = || load_json(&d.path().join("state").join("B2.json")).unwrap()["status"].as_str().unwrap().to_string();
+        let report = |ts: u32| format!(r#"{{"slot":"A1","status":"done","ts":{ts},"session_id":"neu"}}"#);
+        m.state("n1", "B2", "json", "s1", &report(5));
+        assert_eq!(status(), "done");
+        deck_core::slot_state::write_state(&d.path().join("state"), "B2", "idle", 7.0).unwrap();
+        m.state("n1", "B2", "json", "s2", &report(5));
+        assert_eq!(status(), "idle");
+        m.state("n1", "B2", "json", "s3", &report(9));
+        assert_eq!(status(), "done", "eine neue Antwort ist ungelesen");
     }
 
     #[test]

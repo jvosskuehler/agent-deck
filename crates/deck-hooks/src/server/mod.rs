@@ -7,6 +7,7 @@
 //! | `attach <spec>` | Sitzung in `tmux` anlegen oder sich an die laufende hängen |
 //! | `run <name>` | läuft in der Sitzung: startet `claude` |
 //! | `feed` | meldet Zustände und Transcripts über stdout, bis stdin endet |
+//! | `login <angaben>` | führt durch alle fehlenden Anmeldungen (`login-pages`: gibt dem Laptop die Seiten) |
 //! | `boot` | nach einem Neustart des Servers: offene Sessions fortsetzen (systemd) |
 //! | `adopt` | mitgebrachte Regeln einsortieren, ohne Vorhandenes zu verlieren |
 //! | `git <aufruf>` | git für das Aufräumen der worktrees |
@@ -16,11 +17,14 @@
 //! `spec.json`, `settings.json` und `state/` für die Hooks. Je Sitzung ein eigener
 //! Zustandsordner: so erbt kein Agent etwas von einem früheren im selben Slot.
 
+pub mod accounts;
 pub mod adopt;
 pub mod boot;
 pub mod feed;
 pub mod git;
+pub mod login;
 pub mod paste;
+pub mod processes;
 pub mod run;
 pub mod session;
 pub mod tmux;
@@ -56,6 +60,22 @@ impl Dirs {
 
     pub fn state(&self, name: &str) -> PathBuf {
         self.session(name).join("state")
+    }
+
+    /// Pfade im Ordner eines Kontos auf den gemeinsamen Ort `~/.claude` umschreiben: nur den
+    /// kennt der Spiegel, und unter jedem Konto ist es dieselbe Datei.
+    pub fn shared_paths(&self, text: &str) -> String {
+        let root = format!("{}/", accounts::root(self).to_string_lossy());
+        let main = self.home.join(".claude").to_string_lossy().into_owned();
+        let mut parts = text.split(&root);
+        let mut out = parts.next().unwrap_or_default().to_string();
+        for p in parts {
+            match p.find('/') {
+                Some(at) => out.extend([main.as_str(), &p[at..]]),
+                None => out.extend([root.as_str(), p]),
+            }
+        }
+        out
     }
 
     /// Namen aller Sitzungen dieses Decks (`deck` = Kennung, leer = alle Decks).

@@ -2,8 +2,9 @@
 
 #[cfg(unix)]
 fn main() -> std::process::ExitCode {
+    use deck_core::remote::accounts::{ENV_PAGES, LoginSpec};
     use deck_core::remote::launch::{GitCall, ServerSpec, decode};
-    use deck_hooks::server::{Dirs, adopt, boot, feed, git, paste, run, session};
+    use deck_hooks::server::{Dirs, adopt, boot, feed, git, login, paste, run, session};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
@@ -25,6 +26,9 @@ fn main() -> std::process::ExitCode {
             boot::boot(&dirs);
             0
         }
+        "login" => decode::<LoginSpec>(arg(1)).map_or(2, |spec| login::login(&dirs, &spec, &mut std::io::stdin().lock())),
+        "login-pages" => login::pages(&dirs, arg(1)),
+        url if url.starts_with("https://") && std::env::var_os(ENV_PAGES).is_some() => login::note_page(url),
         "git" => decode::<GitCall>(arg(1)).map_or(2, |call| git::git(&dirs, &call)),
         "paste" => paste::paste(&dirs, arg(1), std::io::stdin()),
         "adopt" => match adopt::adopt(&dirs) {
@@ -38,7 +42,7 @@ fn main() -> std::process::ExitCode {
             }
         },
         _ => {
-            eprintln!("deck-server attach|run|feed|boot|adopt|git|paste");
+            eprintln!("deck-server attach|run|feed|login|login-pages|boot|adopt|git|paste");
             2
         }
     };

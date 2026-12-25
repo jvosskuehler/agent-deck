@@ -162,7 +162,7 @@ fn an_account_is_signed_in_once_its_credentials_file_parses() {
     fs::write(&cred, "{ halb geschrie").unwrap();
     assert!(!sign_in_at(&cred, &json_path).signed_in);
     fs::write(&cred, r#"{"claudeAiOauth":{"accessToken":"x"}}"#).unwrap();
-    assert_eq!(sign_in_at(&cred, &json_path), SignIn { signed_in: true, mail: Some("b@example.org".into()) });
+    assert_eq!(sign_in_at(&cred, &json_path), SignIn { signed_in: true, mail: Some("b@example.org".into()), owner: None });
 }
 
 #[test]

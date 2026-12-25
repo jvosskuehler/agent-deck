@@ -222,11 +222,14 @@ eingerichteten Server ändert sich nichts. Rechnen und Formate: `deck_core::remo
 Verbindung: `deck_services::remote`, Verdrahtung: `app/src-tauri/src/chats/remote.rs`.
 
 **Was der Server braucht:** Linux (x86_64), ssh-Zugang mit Schlüssel, `bash`, `tmux`, `git`,
-`curl`, `tar`, ein angemeldetes `claude`. Kein offener Port, kein root, kein Dienst außer
-einer systemd-Unit des Nutzers. „Prüfen“ zeigt, was fehlt; Zugang, Claude und Anmeldung
+`curl`, `tar`, `claude`. Kein offener Port, kein root, kein Dienst außer
+einer systemd-Unit des Nutzers. „Prüfen“ zeigt, was fehlt; Zugang, Claude und Anmeldungen
 gehen über einen Knopf (`deck-remote key|install|login`, eigenes Fenster), für den Rest
 steht der Befehl da. Seine Programme kopiert das Deck selbst nach
-`~/.local/share/agent-deck/bin/<Fassung>` und nach jedem Update neu.
+`~/.local/share/agent-deck/bin/<Fassung>` und nach jedem Update neu. Steht `claude` nicht im
+PATH einer `bash`-Anmeldeshell, sucht der Server die üblichen Orte ab (`find_claude!` in
+`remote::probe`); fehlt es ganz, sagen das die Prüfung, das Anmeldefenster
+(`REMOTE_CLAUDE_MISSING`) und das Fenster des Agenten.
 
 **Ablauf.** Im Fenster steht `deck-remote.exe <spec>`. Es hängt sich per `ssh -t` an
 `deck-server attach`, das die Sitzung in einem eigenen `tmux` anlegt (`-L agent-deck`, eigene
@@ -259,11 +262,53 @@ Server das Entfernen, solange dort irgendein Prozess oder eine andere Sitzung da
 Tippen springt wieder nach unten. Rechtsklick fügt nur mit gedrückter Umschalttaste ein. Wer
 hochgeblättert hat, muss vor dem Einfügen mit Strg+V erst wieder nach unten.
 
-**Was nicht geht:** Mehrere Claude-Konten gibt es dort nicht, es gilt das angemeldete. Endet das Deck innerhalb der 60 s nach dem Schließen eines
-Fensters, läuft diese Sitzung weiter.
+**Konten.** Die Konten des Laptops gelten auch dort, ohne dass jemand etwas anlegt: das Deck
+schickt seine Liste (Id, Name, Besitzer) mit jeder Verbindung und nach jeder Änderung, der
+Server legt je Konto einen Ordner mit Verknüpfungen auf `~/.claude` an und räumt ihn weg,
+wenn kein Laptop das Konto mehr führt und keine Sitzung darin läuft
+(`deck-hooks/src/server/accounts.rs`, Regeln `deck_core::remote::{accounts, choice}`,
+`app/src-tauri/src/accounts/server_accounts.rs`).
+
+- **Anmelden:** Anmeldedaten reisen nie, jeder Server hat eigene. „Anmelden“ in den
+  Einstellungen führt in einem Fenster nacheinander durch alle Konten, denen dort etwas
+  fehlt oder deren Anmeldung in den nächsten 7 Tagen endet. `claude auth login` läuft auf
+  dem Server; die Anmeldeseite öffnet der Browser des Laptops, die Antwort kommt über einen
+  ssh-Tunnel zurück. Danach prüft der Server, wer angemeldet ist: ein anderes Konto wird
+  wieder abgemeldet und noch einmal gefragt. Galt die alte Anmeldung noch, kommt sie dabei
+  zurück.
+- **Vorhandene Anmeldung:** `~/.claude` gehört, wer dort angemeldet ist. Ist das eines der
+  Konten des Laptops, gilt es ohne neue Anmeldung, auch wenn es hier nicht das Hauptkonto
+  ist; ist es ein fremdes, bleibt es unberührt und das Hauptkonto bekommt einen eigenen
+  Ordner. Mit nur einem Konto auf dem Laptop (`ServerAccount::only`) gilt, wer in
+  `~/.claude` angemeldet ist, außer das Konto hat dort schon einen eigenen Ordner.
+- **Wechsel:** Standard, Festlegung, Limit und Modell-Limit wirken wie lokal („Mehrere
+  Konten“). Statt eines neuen Prozesses im Fenster verlangt das Deck einen Neustart
+  derselben Sitzung (`ServerSpec::renew`): der Server beendet `claude`, wartet, bis es weg
+  ist, legt bei Bedarf die Kopie der Session an und startet unter dem anderen Konto. Jeder
+  weitere Versuch mit derselben Zahl hängt sich nur an, ein Netzausfall mittendrin startet
+  also nichts doppelt.
+- **Ziele:** Nur ein dort angemeldetes Konto ist eines. Ist der Standard dort nicht
+  angemeldet, bleiben Server-Agenten auf ihrem Konto und verlassen es erst, wenn es fällig
+  oder abgemeldet ist. Solange der Stand unbekannt oder die Verbindung getrennt ist, wechselt
+  nichts: der Agent arbeitet dort vielleicht, ohne dass das Deck es sieht.
+- **Wer gilt:** Unter welchem Konto ein Agent läuft, sagt der Server. Bis er einen Umzug
+  bestätigt, höchstens 90 s bei stehender Verbindung, zählt der des Decks
+  (`REMOTE_MOVE_UNCONFIRMED`).
+- Verbrauch und Limits der Agenten dort zählen je Konto mit (`usage-live`).
+
+**Was nicht geht:** Endet das Deck innerhalb der 60 s nach dem Schließen eines Fensters,
+läuft diese Sitzung weiter. Wird ein Server aus den Einstellungen entfernt, bleiben Kontenordner
+und Anmeldungen dort liegen. Teilen sich zwei Laptops einen Server und einer hat noch 0.8.0 oder
+älter, kann dieser nach einem Neustart des Servers Agenten unter `~/.claude` fortsetzen, bis das
+neuere Deck sich verbindet.
 
 **Diagnose.** Im Protokoll „Server: …“, je Wechsel eine Zeile, mit `REMOTE_UNREACHABLE`,
-`REMOTE_ACCESS_DENIED` oder `REMOTE_BROKEN`. Auf dem Server: `tmux -L agent-deck ls`,
+`REMOTE_ACCESS_DENIED` oder `REMOTE_BROKEN`. Zu Konten: „Agent B1: läuft auf dem Server unter
+Konto a2“, `REMOTE_MOVE_UNCONFIRMED`, `REMOTE_USAGE_UNSAVED`; vom Server
+kommen `REMOTE_ACCOUNT_DIR_FAILED`, `REMOTE_ACCOUNT_REMOVE_FAILED` und
+`REMOTE_ACCOUNTS_NOTE_FAILED`. Nur im Fenster stehen `REMOTE_SESSION_COPY_FAILED`,
+`REMOTE_LOGIN_RESTORE_FAILED` und `REMOTE_STOP_FAILED` (die alte Sitzung ließ sich nicht
+beenden, es startet keine zweite; was noch lief, steht in `sessions/<name>/stopping.json`). Auf dem Server: `tmux -L agent-deck ls`,
 `~/.local/share/agent-deck/sessions/<name>/`.
 
 ## Mehrere Konten
@@ -398,6 +443,8 @@ Fortsetzen ist gescheitert“. Dazu „Agent B3: Antwort endete mit einem API-Fe
 - Wird das Deck aus dem Fenster eines Agenten gestartet, erbt es dessen
   `CLAUDE_CONFIG_DIR`. Zeigt der in den Ordner eines weiteren Kontos, übernimmt das Deck
   ihn nicht (Zeile im Log), sonst hielte es dieses Konto für das Hauptkonto.
+- **Agenten auf einem Server** nutzen dieselben Konten mit eigenen Anmeldungen, siehe
+  „Agenten auf einem Server“.
 - **Einzelne Agenten in WSL** bei Windows als Vorgabe sind auf das Hauptkonto festgelegt;
   sie ziehen nie um, und ihr Kontomenü fehlt.
 - **Agenten in WSL:** nur das Hauptkonto. Junctions und das Setzen von

@@ -98,7 +98,7 @@ nicht auf das erste Ereignis warten muss.
 | `orpheus_link` | `connect`: `boolean` | `boolean` | mit ORPHEUS verbinden (öffnet den Browser, wartet bis zu 5 Minuten) bzw. trennen; Antwort: jetzt verbunden? Scheitert mit einem Satz in der Sprache des Decks |
 | `orpheus_pick_key` | – | `string` \| `null` | Diktiertaste wählen: wartet höchstens 10 s auf den nächsten Tastendruck (jede Taste außer Esc, allein oder mit Strg, Alt, Windows) und speichert ihn; `null` = abgebrochen (Esc). Scheitert mit einem Satz, wenn nichts ankam oder das Deck die Kombination selbst benutzt |
 | `orpheus_cancel_pick` | – | – | die Wahl abbrechen |
-| `get_remote` | – | `RemoteView` | Server für den Remote-Modus: Einrichtung, Verbindung, Anmeldung; das Einstellungsfenster fragt alle 3 s |
+| `get_remote` | – | `RemoteView` | Server für den Remote-Modus: Einrichtung, Verbindung, Anmeldestand je Konto (`accounts`); das Einstellungsfenster fragt alle 3 s, solange steht die Verbindung auch ohne Agenten dort |
 | `remote_known` | – | `KnownServer[]` | Vorschläge für den Server aus `~/.ssh/config`, direkt erreichbare zuerst; ohne Datei leer |
 | `remote_check` | `host` | `RemoteView` | Server prüfen; ist alles da, gilt er als eingerichtet. Scheitert, wenn auf dem bisherigen noch Agenten laufen |
 | `remote_step` | `host`, `action`: `RemoteAction` | `RemoteView` | ein Schritt der Einrichtung im eigenen Terminal-Fenster; antwortet, wenn er vorbei ist und neu geprüft wurde (höchstens 15 Minuten) |

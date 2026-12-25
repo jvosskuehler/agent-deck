@@ -6,7 +6,6 @@
 
 use std::path::Path;
 
-use deck_core::account_rules;
 use deck_core::accounts;
 use deck_core::agent_flags::{flags, valid_session};
 use deck_core::config::WINDOWS;
@@ -44,12 +43,9 @@ impl Deck {
         let Some(win) = self.row_for_start(folder) else { return };
         let model = self.chosen_model();
         let args = flags(None, model.as_deref(), self.chosen_effort(), None);
-        let accounts = self.account_list();
-        let start = self.start_account(&accounts);
-        let account = self.launch_account(&start, &accounts);
+        let (_, account, entry) = self.account_for_new(env, now);
         if let Some(slot) = self.wt.resume_agent(env, &win, "", Some(folder), &args, None, account.as_ref()) {
             self.forget_account_traces(&slot);
-            let entry = if env != Env::Windows { self.wsl_account() } else { account_rules::fresh(&start) };
             self.started(&slot, folder, &win, entry, now);
         }
     }
@@ -78,14 +74,12 @@ impl Deck {
         }
         let Some(win) = self.row_for_start(&folder) else { return };
         let accounts = self.account_list();
-        let start = self.start_account(&accounts);
+        let (start, account, entry) = self.account_for_new(env, now);
         // Gehört die Session einem anderen Konto, fragte claude beim Fortsetzen nach. In WSL
-        // gibt es nur das Hauptkonto, dort gehört sie immer diesem.
+        // gibt es nur das Hauptkonto, dort gehört sie immer diesem; auf dem Server kopiert er.
         let copy = (env == Env::Windows && accounts::several(&accounts)).then(|| self.copy_for_target("neu", sid, None, Some(&folder), &start, &accounts)).flatten();
         let sid = copy.as_deref().unwrap_or(sid);
         let args = flags(Some(sid), None, None, None);
-        let account = self.launch_account(&start, &accounts);
-        let entry = if env != Env::Windows { self.wsl_account() } else { account_rules::fresh(&start) };
         if let Some(slot) = self.wt.resume_agent(env, &win, "", Some(&folder), &args, None, account.as_ref()) {
             self.acc.sessions.insert(slot.clone(), sid.to_string());
             self.started(&slot, &folder, &win, entry, now);

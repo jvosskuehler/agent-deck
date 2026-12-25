@@ -4,11 +4,12 @@
 
 import { useEffect, useId, useState } from "react";
 import type { KnownServer } from "../../bindings/KnownServer";
+import type { RemoteAccount } from "../../bindings/RemoteAccount";
 import type { RemoteAction } from "../../bindings/RemoteAction";
 import type { RemoteCheck } from "../../bindings/RemoteCheck";
 import { commands } from "../../ipc";
 import { t, type Lang } from "../../logic/i18n";
-import { remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "../../logic/remote";
+import { accountStateText, needsLogin, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "../../logic/remote";
 import { Row, SegRow, TextRow } from "./controls";
 import type { RemoteState } from "./useRemote";
 
@@ -72,6 +73,46 @@ function CheckLine({ lang, check, busy, onAction }: CheckProps) {
         </button>
       )}
     </li>
+  );
+}
+
+interface AccountsProps {
+  lang: Lang;
+  accounts: RemoteAccount[];
+  busy: boolean;
+  onSignIn(): void;
+}
+
+function AccountLines({ lang, accounts, busy, onSignIn }: AccountsProps) {
+  const now = Date.now() / 1000;
+  const open = accounts.some((a) => needsLogin(a, now));
+  return (
+    <>
+      <Row label={t(lang, "remoteAccounts")}>
+        {open && (
+          <div className="remote-done">
+            <button type="button" className="tool-btn" disabled={busy} onClick={onSignIn}>
+              {t(lang, busy ? "remoteSigningIn" : "accSignIn")}
+            </button>
+          </div>
+        )}
+      </Row>
+      <ul className="remote-checks">
+        {accounts.map((a) => {
+          const ok = a.state === "signedIn";
+          return (
+            <li key={a.id} className="remote-check" data-ok={ok || undefined} data-required={needsLogin(a, now) || undefined}>
+              <span className="remote-check-mark" aria-hidden="true">
+                {ok ? "✓" : a.state === null ? "·" : "!"}
+              </span>
+              <span className="remote-check-text">
+                {a.label}: {accountStateText(a, lang, now)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
@@ -181,6 +222,7 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
       )}
       {view.configured && (
         <>
+          {view.accounts.length > 0 && <AccountLines lang={lang} accounts={view.accounts} busy={busy} onSignIn={() => void run(commands.remoteStep(view.host, "login"))} />}
           <TextRow label={t(lang, "remoteRepos")} value={view.reposRoot} onCommit={(p) => void act(commands.remoteSetRepos(p))} />
           <Row label={t(lang, "remoteRules")}>
             <div className="set-path">

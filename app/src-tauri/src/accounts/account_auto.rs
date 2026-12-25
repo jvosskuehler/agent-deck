@@ -16,7 +16,7 @@ impl Deck {
     pub(crate) fn switch_when_due(&mut self, list: &[Account], now: f64) {
         self.remember_model_hits(now);
         let (default, info, in_flight) = (self.default_account(list), self.account_info(list, now), HashMap::new());
-        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server };
         let alive: Vec<String> = self.wt.alive_slots().into_keys().collect();
         let models = self.following_models(list, &default, &alive);
         let plain = input.due_ids(now);

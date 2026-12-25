@@ -9,7 +9,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use deck_core::account_rules::agent_account;
 use deck_core::account_settle::{DUE_REPLY_WAIT_S, TargetSettle};
 use deck_core::account_wait::MoveWait;
 use deck_core::accounts::{self, Account};
@@ -113,7 +112,8 @@ impl Deck {
         let mut out: Vec<String> = Vec::new();
         // Die lebenden Fenster, nicht die gezeigten Kacheln: die gibt es erst nach dem ersten Takt.
         for slot in alive {
-            if agent_account(self.store.slot_accounts.get(slot), default, list).pinned {
+            let a = self.agent_of(slot, default, list);
+            if a.pinned || a.target != default {
                 continue;
             }
             let chat = self.chat_model(slot);
@@ -132,7 +132,7 @@ impl Deck {
         hits.retain(|(a, _, at)| polled(self, a) <= *at);
         for slot in self.wt.alive_slots().into_keys() {
             // Er läuft unter der Anmeldung der anderen Umgebung, sein Limit sagt hier nichts.
-            if self.runs_elsewhere(&slot) {
+            if self.other_sign_in(&slot) {
                 continue;
             }
             if self.states.get(&slot).and_then(|s| text(s.get(STOP_ERROR))) != Some(RATE_LIMIT) {
@@ -153,14 +153,14 @@ impl Deck {
     pub(crate) fn model_due_here(&self, slot: &str, running: &str, list: &[Account], now: f64) -> bool {
         let Some(name) = self.chat_model(slot).name else { return false };
         let (default, info, in_flight) = (self.default_account(list), self.account_info(list, now), HashMap::new());
-        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server };
         input.model_limits(running, now).due_for(&name).is_some_and(|l| !is_opus(l))
     }
 
     /// Weicht der Chat aus, wenn er unter `account` fortsetzt?
     pub(crate) fn fallback_on(&self, slot: &str, account: &str, list: &[Account], now: f64) -> Option<Fallback> {
         let (default, info, in_flight) = (self.default_account(list), self.account_info(list, now), HashMap::new());
-        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server };
         fallback(&self.chat_model(slot), &input.model_limits(account, now))
     }
 
@@ -185,14 +185,14 @@ impl Deck {
         let in_flight = HashMap::new();
         for tile in view.blocks.iter().flat_map(|b| b.tiles.iter()) {
             let slot = tile.slot.as_str();
-            let a = agent_account(self.store.slot_accounts.get(slot), &default, &list);
+            let a = self.agent_of(slot, &default, &list);
             let busy = self.acc.moves.iter().any(|m| m.slot == slot) || held.iter().any(|h| h == slot);
             let paused = self.acc.retry_after.get(slot).is_some_and(|t| now < *t);
-            if self.wt.is_closing(slot) || a.moving() || busy || paused || self.runs_elsewhere(slot) {
+            if self.wt.is_closing(slot) || a.moving() || busy || paused || self.other_sign_in(slot) {
                 self.acc.model.forget(slot);
                 continue;
             }
-            let input = AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+            let input = AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server };
             let chat = self.chat_model(slot);
             let Some(step) = fallback(&chat, &input.model_limits(&a.running, now)) else {
                 self.acc.model.forget(slot);
@@ -204,7 +204,7 @@ impl Deck {
             if self.acc.model.fallen.contains(slot) {
                 continue;
             }
-            if self.acc.gaps.open(slot) {
+            if self.acc.gaps.open(slot) || !self.reachable(slot) {
                 continue;
             }
             let why = if self.acc.resting.contains(slot) { Some(MoveWait::Resting) } else { MoveWait::of(tile.status) };

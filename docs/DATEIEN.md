@@ -117,6 +117,7 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 | `remote_servers` | Liste | fehlt | – | Server für den Remote-Modus, je `{host, home, repos_root, remote_control}`; heute gilt der erste. Eingetragen erst, wenn die Prüfung alles fand |
 | `remote_mode` | Schalter | fehlt = aus | – | neue Agenten starten auf dem Server |
 | `remote_deck_id` | Text | fehlt | – | Kennung dieses Rechners in den Sitzungsnamen; entsteht beim ersten Server |
+| `server_accounts` | Schalter | fehlt | – | einmal gesetzt: die Festlegungen auf das Hauptkonto aus der Zeit, als es auf dem Server nur ein Konto gab, sind gelöst |
 | `pinned_folders` | Liste von Pfaden | fehlt | – | Angeheftete Ordner im Menü der ＋-Karte (`deck_core::start_folders`), als Windows-Pfade wie in `wt_hosts.json` (in WSL `\\wsl.localhost\…`); die letzte Nadel nimmt den Schlüssel mit |
 
 Dazu wie bisher ohne Version: `dock_edge`, `dock_along`, `panel_pos`, `panel_zoom`, die
@@ -263,7 +264,7 @@ nur Kleinbuchstaben und Ziffern), dessen Einträge auf die des Hauptkontos zeige
 
 | Eintrag | Im Konto-Ordner |
 |---|---|
-| Ordner `projects hooks scripts skills plugins themes file-history sessions session-env shell-snapshots paste-cache ide jobs downloads backups agents commands todos output-styles` | Junction auf den des Hauptkontos |
+| Ordner `projects hooks scripts skills plugins themes file-history sessions session-env shell-snapshots paste-cache ide jobs downloads backups agents commands rules todos output-styles` | Junction auf den des Hauptkontos |
 | Dateien `settings.json keybindings.json history.jsonl agent-deck-wt.settings.json` | symbolischer Link, ohne Entwicklermodus harter Link, zuletzt Kopie (welche Art, steht im Log) |
 | `CLAUDE.md` | eigen, nur die Zeile `@~/.claude/CLAUDE.md`: unter `CLAUDE_CONFIG_DIR` lädt Claude Code `~/.claude/CLAUDE.md` nicht mehr und warnt, solange nichts sie importiert. Ein Symlink aus älteren Fassungen wird ersetzt, eine Kopie bleibt |
 | `.credentials.json` | eigen: die Anmeldung dieses Kontos |
@@ -447,7 +448,32 @@ Auf dem Server unter `~/.local/share/agent-deck`: `sessions/<name>/spec.json` (w
 startete), `settings.json` (Hooks nur dieser Sitzung), `state/` (Ziel der Hooks) und
 `ended`, wenn sie vorbei ist. `<name>` = `<remote_deck_id>-<slot>-<zeit>`. `AGENT_SLOT` ist
 dort immer der Slot aus dem Namen, auch wenn der Chat auf dem Laptop später in einem
-anderen liegt.
+anderen liegt. `spec.json` nennt auch das Konto (`account`) und die Zahl des letzten
+Neustarts (`renew`); ohne `account` stammt die Sitzung aus einer älteren Fassung und läuft
+unter `~/.claude`. `stopping.json` nennt während eines Neustarts die Prozesse, die erst enden
+müssen; reißt der Versuch ab, wartet der nächste auf sie.
+
+Startet `claude` dort mit einem bestehenden Gespräch neu (Wechsel, Server-Neustart), stellt der
+Serverteil den Stand in `state/` vorher auf `idle` und das neue Gespräch (`slot_state::resumed`,
+lokal macht das `drop_inherited`): kein Hook meldet es, und „denkt“ hielte sonst jeden weiteren
+Wechsel fest. `done` bleibt; hat der Nutzer die Antwort hier schon gelesen, macht dieselbe
+Meldung sie nicht wieder ungelesen (`remote/mirror.rs`, `keep_read`).
+
+Daneben die Konten (`docs/BETRIEB.md`, „Agenten auf einem Server“):
+
+- `accounts/<accountUuid>_<organizationUuid>/`: Claudes Ordner je Konto, benannt nach dem
+  Besitzer. So teilen sich zwei Laptops eine Anmeldung, und `a2` darf auf jedem etwas
+  anderes heißen. Eigene Dateien sind `.credentials.json` und `.claude.json`, alles
+  Gemeinsame sind Verknüpfungen auf `~/.claude`, dieselbe Liste wie auf dem Laptop
+  (`deck_core::account_files`). `.agent-deck-account` markiert, was das Deck angelegt hat;
+  nur das räumt es weg, ohne je einer Verknüpfung zu folgen.
+- `accounts/decks/<remote_deck_id>.json`: die letzte Kontenliste jedes Laptops. Ist sie bei
+  einem unlesbar, wird nichts weggeräumt. Verliert ein Konto auf dem Laptop seine Anmeldung,
+  gilt der hier gemerkte Besitzer weiter.
+- `login/<Durchgang>/pages`: Adressen der Anmeldeseiten, nur solange ein Anmeldefenster
+  offen ist.
+- `locks/<name>`: Sperre je Sitzung, damit zwei Fenster denselben Neustart nicht doppelt
+  ausführen.
 
 Was über die ständige Verbindung läuft, steht in `deck_core::remote::proto` (je Zeile ein
 JSON-Objekt); ändert sich dort etwas unverträglich, steigt `VERSION`.

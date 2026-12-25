@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use deck_core::remote::host::Host;
 use deck_core::remote::launch::{WindowSpec, decode};
-use deck_core::remote::probe::{Facts, Login};
+use deck_core::remote::probe::Facts;
 use deck_core::remote::view::RemoteLink;
 use deck_core::remote::{DECK_ID, MODE, SERVERS};
 use deck_core::restore::Env;
@@ -206,7 +206,7 @@ fn an_unreachable_server_is_said_and_never_replaced_silently() {
 fn good() -> Facts {
     Facts {
         os: "Linux".into(), arch: "x86_64".into(), home: "/home/me".into(), tmux: true, git: true, curl: true, tar: true, bash: true, linger: true,
-        repos: "/home/me/Repos".into(), claude: "2.1.325".into(), login: Login { ok: true, until: None }, remote_control: true, ..Default::default()
+        repos: "/home/me/Repos".into(), claude: "2.1.325".into(), remote_control: true, ..Default::default()
     }
 }
 

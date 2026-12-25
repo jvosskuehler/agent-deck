@@ -1,6 +1,8 @@
 // Der Server im Mock: ?remote=none (Vorgabe), missing (Prüfung mit Lücken), on
-// (eingerichtet, Remote-Modus an), down (nicht erreichbar), expiring (Anmeldung läuft ab).
+// (eingerichtet, Remote-Modus an), logins (dort fehlen Anmeldungen), down (nicht
+// erreichbar), expiring (Anmeldung läuft ab).
 
+import type { RemoteAccount } from "../../bindings/RemoteAccount";
 import type { RemoteCheck } from "../../bindings/RemoteCheck";
 import type { RemoteView } from "../../bindings/RemoteView";
 import type { Lang } from "../../logic/i18n";
@@ -13,14 +15,16 @@ const ok = (text: string): RemoteCheck => ({ ok: true, required: true, text, com
 
 export function createMockRemote(scene: string | null, lang: Lang): Handlers {
   const de = lang !== "en";
-  const good = [ok(de ? "Verbindung steht" : "Connected"), ok("Claude Code 2.1.325"), ok(de ? "Bei Claude angemeldet" : "Signed in to Claude")];
+  const good = [ok(de ? "Verbindung steht" : "Connected"), ok("Claude Code 2.1.325")];
   const gaps: RemoteCheck[] = [
     ok(de ? "Verbindung steht" : "Connected"),
     { ok: false, required: true, text: de ? "tmux fehlt" : "tmux is missing", command: "sudo apt install tmux", action: null },
     { ok: false, required: true, text: de ? "Claude Code fehlt" : "Claude Code is missing", command: null, action: "installClaude" },
   ];
-  const none: RemoteView = { host: "", configured: false, mode: false, link: "off", checks: [], reposRoot: "", loginOk: null, loginUntil: null, sessions: 0 };
-  const set: RemoteView = { ...none, host: "dev@server", configured: true, mode: true, link: "up", reposRoot: "/home/dev/repos", loginOk: true };
+  const acc = (id: string, label: string, state: RemoteAccount["state"], until: number | null = null): RemoteAccount => ({ id, label, state, until });
+  const signedIn = [acc("main", "Arbeit", "signedIn"), acc("a2", "Privat", "signedIn"), acc("a3", "Team", "signedIn")];
+  const none: RemoteView = { host: "", configured: false, mode: false, link: "off", checks: [], reposRoot: "", accounts: [], sessions: 0 };
+  const set: RemoteView = { ...none, host: "dev@server", configured: true, mode: true, link: "up", reposRoot: "/home/dev/repos", accounts: signedIn };
   let view: RemoteView =
     scene === "missing"
       ? { ...none, host: "dev@server", checks: gaps }
@@ -29,8 +33,10 @@ export function createMockRemote(scene: string | null, lang: Lang): Handlers {
         : scene === "down"
           ? { ...set, link: "unreachable" }
           : scene === "expiring"
-            ? { ...set, loginUntil: Date.now() / 1000 + 3 * 86_400 }
-            : none;
+            ? { ...set, accounts: [acc("main", "Arbeit", "signedIn", Date.now() / 1000 + 3 * 86_400), ...signedIn.slice(1)] }
+            : scene === "logins"
+              ? { ...set, checks: good, accounts: [signedIn[0], acc("a2", "Privat", "missing"), acc("a3", "Team", "expired")] }
+              : none;
   return {
     get_remote: () => view,
     remote_known: () => [

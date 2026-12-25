@@ -17,7 +17,7 @@ impl Deck {
     /// Unmittelbar vor einem Neustart fragen. `true` = noch nicht: der Chat wird gerade
     /// beendet (im nächsten Takt wieder fragen) oder ließ sich nicht beenden.
     pub(crate) fn background_holds(&mut self, slot: &str, now: f64) -> bool {
-        if !self.accounts_enabled() {
+        if !self.accounts_enabled() || self.on_server(slot) {
             return false;
         }
         if let Some(cell) = self.acc.stopping.get(slot).cloned() {

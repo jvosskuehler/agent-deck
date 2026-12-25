@@ -19,7 +19,7 @@ impl Deck {
         }
         let list = self.account_list();
         let (default, info, in_flight) = (self.default_account(&list), self.account_info(&list, now), HashMap::new());
-        let input = AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+        let input = AccountsInput { accounts: &list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server };
         let id = input.service_account(now);
         list.iter().find(|a| a.id == id && a.id != MAIN).map(|a| a.dir.clone())
     }
@@ -27,7 +27,7 @@ impl Deck {
     /// Das Konto, unter dem ein neuer Agent startet.
     pub(crate) fn start_account(&self, list: &[Account]) -> String {
         let (default, info, in_flight) = (self.default_account(list), self.account_info(list, crate::now()), HashMap::new());
-        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight };
+        let input = AccountsInput { accounts: list, default: &default, slots: &self.store.slot_accounts, info: &info, in_flight: &in_flight, on_server: &self.acc.on_server };
         input.start_account().to_string()
     }
 }

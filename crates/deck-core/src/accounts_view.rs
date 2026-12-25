@@ -43,11 +43,14 @@ pub struct AccountsInput<'a> {
     /// Slots, deren Fenster gerade unter einem anderen Konto neu aufgeht: Slot → Ziel, bei
     /// einem Neustart wegen des Modells [`MODEL_RESTART`] und der Name des Modells.
     pub in_flight: &'a HashMap<String, String>,
+    /// Slots auf dem Server und das Konto, dem sie dort folgen (`remote::choice`).
+    pub on_server: &'a BTreeMap<String, String>,
 }
 
 impl AccountsInput<'_> {
     pub fn agent(&self, slot: &str) -> AgentAccount {
-        agent_account(self.slots.get(slot), self.default, self.accounts)
+        let default = self.on_server.get(slot).map_or(self.default, String::as_str);
+        agent_account(self.slots.get(slot), default, self.accounts)
     }
 
     fn label(&self, id: &str) -> String {

@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::accounts::{AccountLogin, ServerAccount};
+
 /// Steigt, wenn sich eine Nachricht unverträglich ändert.
 pub const VERSION: u32 = 1;
 /// So oft meldet sich der Server ohne Anlass; bleibt das aus, gilt die Verbindung als tot.
@@ -15,6 +17,9 @@ pub const SILENT_S: u64 = 70;
 pub struct Live {
     pub name: String,
     pub session_id: String,
+    /// Unter welchem Konto des Laptops sie läuft; `None` = keines davon.
+    #[serde(default)]
+    pub account: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,8 +37,12 @@ pub enum ToDeck {
     /// Unterordner des Repos-Ordners mit `.git`.
     Repos { root: String, dirs: Vec<String> },
     Killed { name: String },
-    /// Anmeldung von Claude: gültig, und bis wann (Unix-Sekunden, soweit bekannt).
-    Login { ok: bool, until: Option<f64> },
+    /// Anmeldestand aller Konten aus [`ToServer::Accounts`].
+    Logins { accounts: Vec<AccountLogin> },
+    /// Verbrauch eines Kontos, wie ihn eine Statuszeile dort schrieb (`usage-live`).
+    Usage { account: String, text: String },
+    /// Ein Fehler auf dem Server fürs Protokoll des Decks.
+    Note { text: String },
     Ping,
 }
 
@@ -45,7 +54,9 @@ pub enum ToServer {
     Kill { name: String },
     /// Die Zustandsdateien dieser Sitzung noch einmal schicken.
     Resend { name: String },
-    /// Die Anmeldung jetzt neu prüfen.
+    /// Die Konten des Laptops: nach jedem Verbinden und wenn sich etwas daran ändert.
+    Accounts { accounts: Vec<ServerAccount> },
+    /// Die Anmeldungen jetzt neu prüfen.
     CheckLogin,
 }
 

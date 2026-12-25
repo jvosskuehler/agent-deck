@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use super::Dirs;
+use super::processes::{self, Process};
 
 const SOCKET: &str = "agent-deck";
-
 /// Man soll von `tmux` nichts merken: keine Leiste, keine Vorsatztaste (Strg+B gehört
 /// Claude), Mausrad blättert, Kopieren landet über OSC 52 in der Zwischenablage.
 /// Wer hochgeblättert hat und tippt, schreibt Claude und landet wieder unten (`Any`), wie in
@@ -84,6 +84,13 @@ impl Tmux {
 
     pub fn kill(&self, name: &str) {
         self.quiet(&["kill-session", "-t", &format!("={name}")]);
+    }
+
+    /// Alles, was in dieser Sitzung läuft.
+    pub fn family(&self, name: &str) -> Vec<Process> {
+        let out = self.command().args(["list-panes", "-s", "-t", &format!("={name}"), "-F", "#{pane_pid}"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        let roots: Vec<u32> = out.map(|o| String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.trim().parse().ok()).collect()).unwrap_or_default();
+        processes::family(&roots)
     }
 
     /// Text wie aus der Zwischenablage einfügen (`-p`: als Einfügen gekennzeichnet, so

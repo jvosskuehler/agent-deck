@@ -63,3 +63,65 @@ fn branch_titles_from_claude_code_are_dropped_but_a_rename_stays() {
     assert!(!out.contains("(Branch 2)"));
     assert!(out.contains("(Branch Office)"));
 }
+
+#[test]
+fn the_companion_folder_is_copied_with_all_subfolders_unchanged() {
+    let d = tempfile::tempdir().unwrap();
+    let from = d.path().join("old");
+    fs::create_dir_all(from.join("subagents")).unwrap();
+    fs::create_dir_all(from.join("tool-results")).unwrap();
+    fs::write(from.join("subagents").join("agent-a1.jsonl"), b"{\"sessionId\":\"old\"}\n").unwrap();
+    fs::write(from.join("subagents").join("agent-a1.meta.json"), b"{}").unwrap();
+    fs::write(from.join("tool-results").join("r.txt"), b"x").unwrap();
+    let to = d.path().join("new");
+    assert_eq!(copy_tree(&from, &to), TreeCopy { files: 3, failed: 0 });
+    assert_eq!(fs::read(to.join("subagents").join("agent-a1.jsonl")).unwrap(), b"{\"sessionId\":\"old\"}\n");
+    assert!(to.join("tool-results").join("r.txt").is_file());
+    assert!(from.join("subagents").join("agent-a1.jsonl").is_file(), "das Original bleibt");
+}
+
+#[test]
+fn a_session_without_companion_folder_has_nothing_to_copy() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("new");
+    assert_eq!(copy_tree(&d.path().join("fehlt"), &to), TreeCopy::default());
+    assert!(!to.exists());
+}
+
+#[test]
+fn a_folder_link_inside_is_skipped_not_followed() {
+    let d = tempfile::tempdir().unwrap();
+    let outside = d.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("secret.txt"), b"x").unwrap();
+    let from = d.path().join("old");
+    fs::create_dir_all(&from).unwrap();
+    fs::write(from.join("a.txt"), b"a").unwrap();
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_dir(&outside, from.join("link")).is_ok();
+    #[cfg(not(windows))]
+    let linked = std::os::unix::fs::symlink(&outside, from.join("link")).is_ok();
+    let to = d.path().join("new");
+    assert_eq!(copy_tree(&from, &to).files, 1);
+    if linked {
+        assert!(!to.join("link").exists(), "die Verknüpfung wird weder kopiert noch verfolgt");
+    }
+}
+
+#[test]
+fn the_copy_lies_beside_the_original_and_only_for_another_account_of_the_same_organisation() {
+    let d = tempfile::tempdir().unwrap();
+    let owner = |acc: &str, org: &str| format!("{{\"type\":\"session-owner\",\"sessionId\":\"old\",\"accountUuid\":\"{acc}\",\"organizationUuid\":\"{org}\"}}\n");
+    let log = d.path().join("old.jsonl");
+    fs::write(&log, owner("a", "o")).unwrap();
+    let config = d.path().join(".claude.json");
+    let sign_in = |acc: &str, org: &str| fs::write(&config, format!("{{\"oauthAccount\":{{\"accountUuid\":\"{acc}\",\"organizationUuid\":\"{org}\"}}}}")).unwrap();
+    sign_in("a", "o");
+    assert_eq!(copy_beside(&log, "old", &config, "new".into()).unwrap(), None);
+    sign_in("b", "other");
+    assert_eq!(copy_beside(&log, "old", &config, "new".into()).unwrap(), None);
+    sign_in("b", "o");
+    assert_eq!(copy_beside(&log, "old", &config, "new".into()).unwrap().unwrap().session_id, "new");
+    assert_eq!(last_owner(&fs::read(d.path().join("new.jsonl")).unwrap()).unwrap().account, "b");
+    assert_eq!(last_owner(&fs::read(&log).unwrap()).unwrap().account, "a");
+}

@@ -394,6 +394,7 @@ fn a_move_whose_window_never_shows_up_is_tried_once_more_and_then_given_up() {
     assert_eq!(launches(&r).len(), 1);
     r.deck.tick(T0 + SETTLE_S + 2.0 + LAUNCH_WAIT_S);
     assert_eq!(launches(&r).len(), 2, "zweiter Versuch");
+    assert!(launches(&r)[1].iter().any(|a| a == "deck-B4"), "im selben Slot, sonst verlöre er Festlegung und Konto");
     assert_eq!(r.last_spec()["account"], "Privat");
     r.deck.tick(T0 + SETTLE_S + 3.0 + 2.0 * LAUNCH_WAIT_S);
     r.deck.tick(T0 + SETTLE_S + 4.0 + 3.0 * LAUNCH_WAIT_S);

@@ -7,11 +7,13 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use deck_core::claude::usage_live;
 use deck_core::field::text;
 use deck_core::git_head::parse_gitdir;
+use deck_core::remote::accounts::ServerAccount;
 use deck_core::remote::proto::{Live, STATE_FILES, ToDeck};
 
-use super::Dirs;
+use super::{Dirs, accounts};
 use super::session::load_spec;
 
 /// Größtes Stück eines Transcripts je Nachricht.
@@ -23,6 +25,8 @@ const LINE_MAX: u64 = 64 * 1024 * 1024;
 pub struct Watch {
     pub deck: String,
     pub repos_root: String,
+    /// Die Konten des Laptops, sobald er sie geschickt hat.
+    pub accounts: Vec<ServerAccount>,
     /// `<name>/<file>` → Stempel, wie das Deck ihn hat.
     pub files: BTreeMap<String, String>,
     /// Transcript → schon gesendete Bytes.
@@ -35,6 +39,8 @@ pub struct Watch {
     read: BTreeSet<String>,
     heads: BTreeMap<String, String>,
     repos: Option<Vec<String>>,
+    /// Datei mit einem Verbrauch → Stempel beim letzten Senden.
+    usage: BTreeMap<PathBuf, String>,
 }
 
 #[derive(Default, Clone)]
@@ -123,7 +129,7 @@ impl Watch {
                 let now = stamp(&path);
                 if now.as_ref() == self.files.get(&key) {
                     if now.is_some() && self.read.insert(key) {
-                        self.learn(name, file, &fs::read_to_string(&path).unwrap_or_default());
+                        self.learn(name, file, &dirs.shared_paths(&fs::read_to_string(&path).unwrap_or_default()));
                     }
                     continue;
                 }
@@ -132,7 +138,7 @@ impl Watch {
                     out.push(ToDeck::Gone { name: name.clone(), file: file.into() });
                     continue;
                 };
-                let Ok(text) = fs::read_to_string(&path) else { continue };
+                let Ok(text) = fs::read_to_string(&path).map(|t| dirs.shared_paths(&t)) else { continue };
                 self.learn(name, file, &text);
                 self.read.insert(key.clone());
                 self.files.insert(key, now.clone());
@@ -222,9 +228,46 @@ impl Watch {
     }
 
     /// Die laufenden Sitzungen dieses Decks; `running` = Namen aus `tmux`.
-    pub fn live(&self, running: &[String]) -> Vec<Live> {
+    pub fn live(&self, dirs: &Dirs, running: &[String]) -> Vec<Live> {
         let prefix = format!("{}-", self.deck);
         let sid = |n: &String| self.seen.get(n).map(|s| s.session_id.clone()).unwrap_or_default();
-        running.iter().filter(|n| n.starts_with(&prefix)).map(|n| Live { name: n.clone(), session_id: sid(n) }).collect()
+        running
+            .iter()
+            .filter(|n| n.starts_with(&prefix))
+            .map(|n| Live { name: n.clone(), session_id: sid(n), account: self.account(dirs, n) })
+            .collect()
+    }
+
+    fn account(&self, dirs: &Dirs, name: &str) -> Option<String> {
+        accounts::account_of(dirs, &self.accounts, &load_spec(dirs, name)?)
+    }
+
+    /// Verbrauch, den die Statuszeilen der Sitzungen seit dem letzten Blick schrieben.
+    pub fn usage(&mut self, dirs: &Dirs) -> Vec<ToDeck> {
+        if self.accounts.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for name in dirs.names(&self.deck) {
+            for e in fs::read_dir(dirs.state(&name).join(usage_live::DIR_NAME)).into_iter().flatten().flatten() {
+                let path = e.path();
+                let Some(now) = stamp(&path).filter(|_| path.extension().is_some_and(|x| x == "json")) else { continue };
+                if self.usage.get(&path) == Some(&now) {
+                    continue;
+                }
+                // Eine Sitzung ohne Kontoangabe schreibt immer unter `main`, wem die
+                // Anmeldung auf dem Server auch gehört.
+                let id = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let account = match load_spec(dirs, &name) {
+                    Some(s) if s.account.is_some() => Some(id).filter(|id| self.accounts.iter().any(|a| a.id == *id)),
+                    Some(s) => accounts::account_of(dirs, &self.accounts, &s),
+                    None => None,
+                };
+                let Ok(text) = fs::read_to_string(&path) else { continue };
+                self.usage.insert(path, now);
+                out.extend(account.map(|account| ToDeck::Usage { account, text }));
+            }
+        }
+        out
     }
 }

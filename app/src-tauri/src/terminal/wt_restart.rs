@@ -58,6 +58,8 @@ pub(super) struct Entry {
     /// Reihenfolge des Blocks beim Beginn: gilt für jeden Neustart, der währenddessen im
     /// selben Block dazukommt (`arrange::order_in_restart`).
     order: Vec<String>,
+    /// Gerade öffnet der zweite Versuch: nur ihm steht der Name des Slots zu.
+    pub(super) again: bool,
 }
 
 pub(super) type Restarts = HashMap<String, Entry>;
@@ -155,7 +157,7 @@ impl WtHost {
         note(format!("Agent {slot}: wird neu geöffnet (pid {pid})"));
         let (failed, dropped) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let parked_now = Arc::new(AtomicBool::new(parked));
-        let entry = Entry { old_pid: pid, since: (self.clock)(), failed: failed.clone(), dropped: dropped.clone(), parked: parked_now.clone(), order: order.clone() };
+        let entry = Entry { old_pid: pid, since: (self.clock)(), failed: failed.clone(), dropped: dropped.clone(), parked: parked_now.clone(), order: order.clone(), again: false };
         self.restarts.insert(slot.to_string(), entry);
         self.closing.insert(slot.to_string());
         let path = self.setup.state_dir.join(format!("{slot}{}", wt::PID_SUFFIX));
@@ -217,6 +219,16 @@ impl WtHost {
         });
         self.alive_ts = -1.0;
         true
+    }
+
+    /// Das neue Fenster kam nie: noch einmal öffnen, im selben Slot. `false` = nicht gestartet.
+    pub fn retry_restart(&mut self, slot: &str, cwd: Option<&str>, args: &str, prompt: Option<&str>, account: Option<&LaunchAccount>) -> bool {
+        let win: String = slot.chars().take(1).collect();
+        let again = |r: &mut Restarts, on: bool| r.get_mut(slot).into_iter().for_each(|e| e.again = on);
+        again(&mut self.restarts, true);
+        let opened = self.resume_agent(self.env_of(slot), &win, slot, cwd, args, prompt, account);
+        again(&mut self.restarts, false);
+        opened.is_some()
     }
 
     /// Schließt das Deck diesen Agenten gerade (seine Shell lebt noch einen Moment)?

@@ -113,6 +113,8 @@ pub mod account_auto;
 pub mod account_commands;
 #[path = "accounts/account_list.rs"]
 pub mod account_list;
+#[path = "accounts/server_accounts.rs"]
+pub mod server_accounts;
 #[path = "accounts/account_menu.rs"]
 pub mod account_menu;
 #[path = "accounts/account_moves.rs"]
@@ -239,6 +241,12 @@ mod tests_refs;
 #[cfg(test)]
 #[path = "tests/tests_remote.rs"]
 mod tests_remote;
+#[cfg(test)]
+#[path = "tests/tests_server_accounts.rs"]
+mod tests_server_accounts;
+#[cfg(test)]
+#[path = "tests/server_world.rs"]
+mod tests_server_world;
 #[cfg(test)]
 #[path = "tests/tests_reopen_closed.rs"]
 mod tests_reopen_closed;

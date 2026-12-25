@@ -20,26 +20,13 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use deck_core::account_files::without_sign_in;
+pub use deck_core::account_files::{CLAUDE_JSON, CREDENTIALS, LINK_DIRS, LINK_FILES, MARKER, MEMORY_FILE, memory_import};
+use deck_core::claude::session_copy::{Owner, owner_of_config};
 use deck_win::junction::{self, Entry};
 use serde_json::Value;
 
 use crate::guard;
-
-/// Ordner, die ein weiteres Konto mit dem Hauptkonto teilt.
-pub const LINK_DIRS: [&str; 19] = [
-    "projects", "hooks", "scripts", "skills", "plugins", "themes", "file-history", "sessions", "session-env", "shell-snapshots",
-    "paste-cache", "ide", "jobs", "downloads", "backups", "agents", "commands", "todos", "output-styles",
-];
-/// Dateien, die es teilt.
-pub const LINK_FILES: [&str; 4] = ["settings.json", "keybindings.json", "history.jsonl", "agent-deck-wt.settings.json"];
-/// Wird nicht verknüpft, sondern importiert: Claude Code lädt `~/.claude/CLAUDE.md` unter
-/// `CLAUDE_CONFIG_DIR` nicht mehr und warnt, solange die Datei des Kontos sie nicht importiert.
-pub const MEMORY_FILE: &str = "CLAUDE.md";
-/// Liegt in jedem Ordner, den das Deck als Konto angelegt hat. Ohne sie entfernt das Deck
-/// nichts: ein verschriebener Pfad in den Einstellungen soll keinen fremden Ordner leeren.
-pub const MARKER: &str = ".agent-deck-account";
-pub const CREDENTIALS: &str = ".credentials.json";
-pub const CLAUDE_JSON: &str = ".claude.json";
 
 /// Wie ein Eintrag verknüpft wurde.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +88,8 @@ pub struct SignIn {
     pub signed_in: bool,
     /// E-Mail aus `.claude.json` (`oauthAccount.emailAddress`), klein.
     pub mail: Option<String>,
+    /// Wer angemeldet ist: daran erkennt ein Server, dass dort dasselbe Konto angemeldet wurde.
+    pub owner: Option<Owner>,
 }
 
 fn link_dir(target: &Path, link: &Path) -> Result<LinkKind, String> {
@@ -118,17 +107,6 @@ fn link_file(target: &Path, link: &Path) -> Result<LinkKind, String> {
         return Ok(LinkKind::HardLink);
     }
     fs::copy(target, link).map(|_| LinkKind::Copy).map_err(|e| e.to_string())
-}
-
-/// Die Importzeile auf die `CLAUDE.md` des Hauptkontos; liegt es am üblichen Ort, in der
-/// Form, die Claude Code in seiner Warnung selbst vorschlägt.
-pub fn memory_import(main: &Path, home: &Path) -> String {
-    let target = if main == home.join(".claude") {
-        format!("~/.claude/{MEMORY_FILE}")
-    } else {
-        main.join(MEMORY_FILE).to_string_lossy().replace('\\', "/")
-    };
-    format!("@{target}\n")
 }
 
 /// Die `CLAUDE.md` des Kontos als Import anlegen. Ein symbolischer Link aus älteren
@@ -184,9 +162,8 @@ fn copy_claude_json(main_json: &Path, dir: &Path) -> io::Result<()> {
     if junction::entry(&dst) != Entry::Missing {
         return Ok(());
     }
-    let Some(Value::Object(mut data)) = deck_core::paths::load_json(main_json) else { return Ok(()) };
-    data.remove("oauthAccount");
-    deck_core::paths::atomic_write(&dst, &serde_json::to_vec(&Value::Object(data))?)
+    let Some(Value::Object(data)) = deck_core::paths::load_json(main_json) else { return Ok(()) };
+    deck_core::paths::atomic_write(&dst, &serde_json::to_vec(&Value::Object(without_sign_in(data)))?)
 }
 
 /// Den Ordner eines neuen Kontos anlegen. Gibt es ihn schon als Konto ([`MARKER`]), wird
@@ -253,8 +230,10 @@ pub fn remove_in(dir: &Path) -> io::Result<()> {
 /// die E-Mail steht in seiner `.claude.json`.
 pub fn sign_in_at(credentials: &Path, claude_json: &Path) -> SignIn {
     let signed_in = deck_core::paths::load_json(credentials).is_some_and(|v| v.as_object().is_some_and(|o| !o.is_empty()));
-    let mail = deck_core::paths::load_json(claude_json).as_ref().and_then(crate::usage::account::cli_account_from);
-    SignIn { signed_in, mail: mail.filter(|_| signed_in) }
+    let config = deck_core::paths::load_json(claude_json);
+    let mail = config.as_ref().and_then(crate::usage::account::cli_account_from);
+    let owner = config.as_ref().and_then(owner_of_config);
+    SignIn { signed_in, mail: mail.filter(|_| signed_in), owner: owner.filter(|_| signed_in) }
 }
 
 /// Die Dateiarbeit an Konto-Ordnern, für die App hinter einem Trait (Tests: Attrappe).

@@ -1,10 +1,11 @@
 // Remote-Modus: was das Einstellungsfenster zum Stand des Servers sagt.
 
 import type { KnownServer } from "../bindings/KnownServer";
+import type { RemoteAccount } from "../bindings/RemoteAccount";
 import type { RemoteView } from "../bindings/RemoteView";
 import { t, type Lang } from "./i18n";
 
-/** So lange vor Ablauf der Claude-Anmeldung auf dem Server erscheint der Hinweis (Sekunden). */
+/** So lange vor Ablauf der Claude-Anmeldung auf dem Server erscheint der Hinweis (Sekunden, wie `accounts::RENEW_BEFORE_S`). */
 export const LOGIN_WARN_S = 7 * 86_400;
 
 export interface RemoteNotice {
@@ -13,16 +14,43 @@ export interface RemoteNotice {
   login: boolean;
 }
 
+function untilText(until: number, lang: Lang): string {
+  return new Date(until * 1000).toLocaleDateString(lang === "en" ? "en-GB" : "de-DE", { day: "numeric", month: "long" });
+}
+
+function endsSoon(a: RemoteAccount, now: number): boolean {
+  return a.state === "signedIn" && a.until !== null && a.until - now < LOGIN_WARN_S;
+}
+
+function signedOut(a: RemoteAccount): boolean {
+  return a.state === "missing" || a.state === "expired" || a.state === "other";
+}
+
+/** Führt „Anmelden“ durch dieses Konto? */
+export function needsLogin(a: RemoteAccount, now: number): boolean {
+  return signedOut(a) || endsSoon(a, now);
+}
+
+const STATE_TEXT = { signedIn: "accSignedIn", missing: "remoteAccMissing", expired: "remoteAccExpired", other: "remoteAccOther", notHere: "remoteAccNotHere" } as const;
+
+export function accountStateText(a: RemoteAccount, lang: Lang, now: number): string {
+  if (a.state === null) return t(lang, "remoteAccUnknown");
+  if (endsSoon(a, now) && a.until !== null) return t(lang, "remoteAccUntil", { date: untilText(a.until, lang) });
+  return t(lang, STATE_TEXT[a.state]);
+}
+
 export function remoteNotice(view: RemoteView, lang: Lang, now: number): RemoteNotice | null {
   if (!view.configured) return null;
   if (view.link === "unreachable") return { text: t(lang, "remoteUnreachable"), login: false };
   if (view.link === "denied") return { text: t(lang, "remoteDenied"), login: false };
   if (view.link === "broken") return { text: t(lang, "remoteBroken"), login: false };
-  if (view.loginOk === false) return { text: t(lang, "remoteLoginExpired"), login: true };
-  if (view.loginUntil !== null && view.loginUntil - now < LOGIN_WARN_S) {
-    const date = new Date(view.loginUntil * 1000).toLocaleDateString(lang === "en" ? "en-GB" : "de-DE", { day: "numeric", month: "long" });
-    return { text: t(lang, "remoteLoginSoon", { date }), login: true };
+  const out = view.accounts.filter(signedOut);
+  if (out.length > 0) {
+    const names = out.map((a) => a.label).join(", ");
+    return { text: view.accounts.length > 1 ? t(lang, "remoteLoginNames", { names }) : t(lang, "remoteLoginExpired"), login: true };
   }
+  const soon = view.accounts.filter((a) => endsSoon(a, now)).map((a) => a.until ?? 0);
+  if (soon.length > 0) return { text: t(lang, "remoteLoginSoon", { date: untilText(Math.min(...soon), lang) }), login: true };
   return null;
 }
 

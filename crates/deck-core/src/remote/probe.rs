@@ -6,9 +6,19 @@ use ts_rs::TS;
 
 use crate::i18n::Lang;
 
+/// Für `bash -lic` vor jedem Aufruf von `claude`: die üblichen Orte der Installation, ganz
+/// hinten im PATH. Wer eine andere Shell benutzt, hat sie oft nur in deren Startdatei stehen.
+/// Ohne einfaches Anführungszeichen, damit es in eines hineinpasst.
+#[macro_export]
+macro_rules! find_claude {
+    () => {
+        r#"for d in "$HOME/.local/bin" "$HOME/.claude/local" "$HOME/.npm-global/bin" "$HOME/.bun/bin" "$HOME/.volta/bin" /usr/local/bin "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/node*/bin; do [ -x "$d/claude" ] && PATH="$PATH:$d"; done; export PATH; "#
+    };
+}
+
 /// Läuft über `sh -s` auf dem Server; `bash -lic`, weil `claude` oft nur im PATH einer
 /// Login-Shell steht. Jede Antwortzeile beginnt mit [`MARK`]: Begrüßungen zählen nicht.
-pub const SCRIPT: &str = r#"
+pub const SCRIPT: &str = concat!("find='", find_claude!(), "'", r#"
 say() { printf 'agentdeck:%s=%s\n' "$1" "$2"; }
 say os "$(uname -s)"
 say arch "$(uname -m)"
@@ -17,11 +27,10 @@ for p in tmux git curl tar bash; do command -v "$p" >/dev/null 2>&1 && say "$p" 
 for m in apt-get dnf zypper pacman apk; do command -v "$m" >/dev/null 2>&1 && { say pkg "$m"; break; }; done
 [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] && say linger yes
 for d in Repos repos src code projects; do [ -d "$HOME/$d" ] && { say repos "$HOME/$d"; break; }; done
-say claude "$(bash -lic 'command -v claude && claude --version' 2>/dev/null </dev/null | tail -1)"
-say auth "$(bash -lic 'claude auth status --json || claude auth status' 2>/dev/null </dev/null | tr -d '\n')"
-bash -lic 'claude --help' 2>/dev/null </dev/null | grep -q -- --remote-control && say rc yes
+say claude "$(bash -lic "$find"'command -v claude && claude --version' 2>/dev/null </dev/null | tail -1)"
+bash -lic "$find"'claude --help' 2>/dev/null </dev/null | grep -q -- --remote-control && say rc yes
 say end yes
-"#;
+"#);
 const MARK: &str = "agentdeck:";
 
 /// Was der Server geantwortet hat.
@@ -40,7 +49,6 @@ pub struct Facts {
     /// Vorgeschlagener Repos-Ordner.
     pub repos: String,
     pub claude: String,
-    pub login: Login,
     pub remote_control: bool,
 }
 
@@ -66,7 +74,7 @@ pub fn parse_login(json: &str, now: f64) -> Login {
 }
 
 /// `None`: die Antwort ist unvollständig (keine sh, Verbindung riss ab).
-pub fn parse(out: &str, now: f64) -> Option<Facts> {
+pub fn parse(out: &str) -> Option<Facts> {
     let mut f = Facts::default();
     let mut done = false;
     for (k, v) in out.lines().filter_map(|l| l.trim().strip_prefix(MARK)?.split_once('=')) {
@@ -84,7 +92,6 @@ pub fn parse(out: &str, now: f64) -> Option<Facts> {
             "pkg" => f.package_manager = v.into(),
             "repos" => f.repos = v.into(),
             "claude" => f.claude = v.into(),
-            "auth" => f.login = parse_login(v, now),
             "rc" => f.remote_control = true,
             "end" => done = true,
             _ => {}
@@ -151,12 +158,6 @@ pub fn checks(f: &Facts, lang: Lang) -> Vec<RemoteCheck> {
         return out;
     }
     out.push(item(true, true, l("Claude Code ist da", "Claude Code is installed")));
-    if f.login.ok {
-        out.push(item(true, true, l("Bei Claude angemeldet", "Signed in to Claude")));
-    } else {
-        let text = if f.login.until.is_some() { l("Die Anmeldung bei Claude ist abgelaufen", "The Claude sign-in has expired") } else { l("Noch nicht bei Claude angemeldet", "Not signed in to Claude yet") };
-        out.push(RemoteCheck { action: Some(RemoteAction::Login), ..item(false, true, text) });
-    }
     if !f.linger {
         out.push(RemoteCheck {
             command: Some("sudo loginctl enable-linger $USER".into()),
@@ -174,18 +175,18 @@ pub fn ready(checks: &[RemoteCheck]) -> bool {
 mod tests {
     use super::*;
 
-    const GOOD: &str = "Welcome!\nagentdeck:os=Linux\nagentdeck:arch=x86_64\nagentdeck:home=/home/dev\nagentdeck:tmux=yes\nagentdeck:git=yes\nagentdeck:curl=yes\nagentdeck:tar=yes\nagentdeck:bash=yes\nagentdeck:pkg=apt-get\nagentdeck:linger=yes\nagentdeck:claude=2.1.325 (Claude Code)\nagentdeck:auth={\"loggedIn\": true}\nagentdeck:end=yes\n";
+    const GOOD: &str = "Welcome!\nagentdeck:os=Linux\nagentdeck:arch=x86_64\nagentdeck:home=/home/dev\nagentdeck:tmux=yes\nagentdeck:git=yes\nagentdeck:curl=yes\nagentdeck:tar=yes\nagentdeck:bash=yes\nagentdeck:pkg=apt-get\nagentdeck:linger=yes\nagentdeck:claude=2.1.325 (Claude Code)\nagentdeck:end=yes\n";
 
     #[test]
     fn a_good_server_is_ready_and_an_interrupted_answer_is_none() {
-        let f = parse(GOOD, 0.0).unwrap();
+        let f = parse(GOOD).unwrap();
         assert!(ready(&checks(&f, Lang::German)));
-        assert_eq!(parse(&GOOD.replace("agentdeck:end=yes", ""), 0.0), None);
+        assert_eq!(parse(&GOOD.replace("agentdeck:end=yes", "")), None);
     }
 
     #[test]
     fn missing_programs_name_the_command_of_that_distribution() {
-        let f = parse(&GOOD.replace("agentdeck:tmux=yes\n", "").replace("apt-get", "dnf"), 0.0).unwrap();
+        let f = parse(&GOOD.replace("agentdeck:tmux=yes\n", "").replace("apt-get", "dnf")).unwrap();
         let c = checks(&f, Lang::German);
         assert!(!ready(&c));
         assert_eq!(c[1].command.as_deref(), Some("sudo dnf install -y tmux"));
@@ -201,7 +202,7 @@ mod tests {
 
     #[test]
     fn an_optional_point_does_not_block_the_server() {
-        let f = parse(&GOOD.replace("agentdeck:linger=yes\n", ""), 0.0).unwrap();
+        let f = parse(&GOOD.replace("agentdeck:linger=yes\n", "")).unwrap();
         let c = checks(&f, Lang::English);
         assert!(ready(&c) && c.iter().any(|c| !c.ok));
     }

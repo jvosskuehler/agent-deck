@@ -13,7 +13,9 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
 
+use crate::api_stop::STOP_ERROR;
 use crate::paths::{load_json, progress_path, save_json, state_path};
+use crate::quiet_tile::SUBAGENTS;
 use crate::text::{first_line, take_chars};
 
 /// Ein Slot-Zustand, wie der report-Hook ihn schreibt.
@@ -32,6 +34,27 @@ pub fn write_state(dir: &Path, slot: &str, status: &str, now: f64) -> std::io::R
     rec.insert("status".into(), status.into());
     rec.insert("ts".into(), now.into());
     save_json(&path, &Value::Object(rec))
+}
+
+/// Die Session geht in einem neuen claude weiter (`--resume`), und kein Hook meldet sie neu:
+/// es steht an der Eingabezeile, also idle; eine ungelesene Antwort bleibt ungelesen. `sid` =
+/// womit es weitergeht, nach einem Kontowechsel oft eine Kopie neben dem alten Transcript.
+pub fn resumed(st: &mut SlotState, sid: Option<&str>, now: f64) {
+    if let Some(sid) = sid.filter(|s| st.get("session_id").and_then(Value::as_str) != Some(s)) {
+        // Auch auf Linux gelten beide Trenner: auf dem Laptop stehen hier Windows-Pfade.
+        let copy = st.get("transcript").and_then(Value::as_str).and_then(|t| Some(format!("{}{sid}.jsonl", &t[..=t.rfind(['/', '\\'])?])));
+        if let Some(t) = copy {
+            st.insert("transcript".into(), t.into());
+        }
+        st.insert("session_id".into(), sid.into());
+    }
+    if st.get("status").and_then(Value::as_str) != Some("done") {
+        st.insert("status".into(), "idle".into());
+        st.insert("ts".into(), now.into());
+    }
+    st.remove(STOP_ERROR);
+    st.remove(SUBAGENTS);
+    st.insert("activity".into(), "".into());
 }
 
 /// Zustandsdatei eines Slots entfernen (beim Schließen eines Agenten). Sonst erbt ein

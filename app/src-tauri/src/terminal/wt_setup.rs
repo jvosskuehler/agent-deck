@@ -11,6 +11,7 @@ use deck_core::claude::settings::read_values;
 use deck_core::i18n::Lang;
 use deck_core::paths::{STANDBY_RULE_FILE, WT_HOSTS_FILE};
 use deck_core::remote::Remote;
+use deck_core::remote::accounts::ServerAccount;
 use deck_core::remote::launch::{ServerSpec, WindowSpec, carried_settings, encode};
 use deck_core::remote::slots::server_slot;
 use deck_core::restore::Env;
@@ -92,7 +93,7 @@ pub struct RemoteLaunch {
 impl RemoteLaunch {
     /// Das Programm im Fenster samt Startangaben. Belegt zugleich die Sitzung für `slot`
     /// ([`Hub::open`]); `reattach` = Slot vor einem Neustart des Laptops.
-    pub fn command(&self, slot: &str, state_dir: &str, folder: &str, argv: &[String], reattach: Option<&str>) -> Result<Vec<String>, String> {
+    pub fn command(&self, slot: &str, state_dir: &str, folder: &str, argv: &[String], account: Option<&str>, reattach: Option<&str>) -> Result<Vec<String>, String> {
         let stamp = self.hub.stamp()?;
         let sid = argv.iter().position(|a| a == "--resume").and_then(|i| argv.get(i + 1));
         let name = self.hub.open(slot, sid.map(String::as_str), reattach);
@@ -100,7 +101,13 @@ impl RemoteLaunch {
         let cwd = self.remote.to_linux(folder).unwrap_or_else(|| self.remote.repos_root.clone());
         let values = read_values(&self.claude_settings);
         let place = cwd.rsplit('/').find(|p| !p.is_empty()).unwrap_or("Agent");
+        // Ohne E-Mail: die Angaben stehen auf dem Server in der Prozessliste.
+        // Kennt die Verbindung die Konten noch nicht, ergänzt der Server den Rest zur Id.
+        let of = |id: &str| self.hub.accounts().into_iter().find(|a| a.id == id).unwrap_or_else(|| ServerAccount { id: id.into(), ..Default::default() });
+        let account = account.map(|id| ServerAccount { mail: None, ..of(id) });
         let server = ServerSpec {
+            account,
+            renew: self.hub.renewal(&name),
             name,
             slot: own.clone(),
             remote_control: if self.remote.remote_control { format!("{place} {own}") } else { String::new() },

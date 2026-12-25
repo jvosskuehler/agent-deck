@@ -36,7 +36,7 @@ fn view(app: &AppHandle) -> RemoteView {
 }
 
 fn check(app: &AppHandle, host: &Host) -> RemoteView {
-    let found = probe(&RealSsh, host, crate::now());
+    let found = probe(&RealSsh, host);
     lock(&shared(app).deck).finish_remote_check(host, found);
     poll::nudge(app);
     view(app)
@@ -44,7 +44,12 @@ fn check(app: &AppHandle, host: &Host) -> RemoteView {
 
 #[tauri::command]
 pub async fn get_remote(app: AppHandle) -> Res<RemoteView> {
-    Ok(view(&app))
+    let s = shared(&app);
+    let d = lock(&s.deck);
+    if let Some(h) = d.remote.hub.as_ref().filter(|_| d.remote.env.is_some()) {
+        h.peek();
+    }
+    Ok(d.remote_view())
 }
 
 /// Vorschläge für das Feld „Server“.
@@ -63,13 +68,24 @@ pub async fn remote_check(app: AppHandle, host: String) -> Res<RemoteView> {
 #[tauri::command]
 pub async fn remote_step(app: AppHandle, host: String, action: RemoteAction) -> Res<RemoteView> {
     blocking(move || {
-        let (host, line, done) = {
+        let mut host = Host::parse(&host).map_err(String::from)?;
+        if action == RemoteAction::Login {
+            // Eine Anmeldung braucht das Programm dort; nach einem Update fehlt es vielleicht noch.
+            let (remote, hub) = {
+                let s = shared(&app);
+                let d = lock(&s.deck);
+                (d.remote.env.as_ref().and_then(AgentEnv::remote).cloned().ok_or("REMOTE_NOT_CONFIGURED")?, d.remote.hub.clone().ok_or("REMOTE_NOT_CONFIGURED")?)
+            };
+            hub.ensure_programs(&remote)?;
+            // Im Feld steht vielleicht schon ein anderer Server.
+            host = remote.host;
+        }
+        let (line, done) = {
             let s = shared(&app);
             let mut d = lock(&s.deck);
-            let host = Host::parse(&host).map_err(String::from)?;
             let done = d.paths.app_dir.join(format!("remote_step_{}.done", std::process::id()));
             let line = d.remote_step_line(action, &host, &done);
-            (host, line, done)
+            (line, done)
         };
         let _ = std::fs::remove_file(&done);
         note(format!("Server einrichten: {action:?} in eigenem Fenster"));

@@ -21,7 +21,7 @@ use deck_core::crash_resume::{Pending, ResumeMemo};
 use deck_core::deck_view::{DeckInput, StatusMemory, WindowInfo, build_deck_view, chat_worktree, slot_dirs};
 use deck_core::front::BackToggle;
 use deck_core::i18n::Lang;
-use deck_core::api_stop::{ApiStopWatch, STOP_ERROR};
+use deck_core::api_stop::ApiStopWatch;
 use deck_core::query_end::QueryWatch;
 use deck_core::restore::Env;
 use deck_core::slot_state::{SlotState, StateFolder};
@@ -320,16 +320,8 @@ impl Deck {
             // Jünger als die letzte Meldung ist nur die neue Shell: mit ihr endet das Mitnehmen.
             if stale && self.acc.carry.remove(&slot) {
                 if let Some(st) = self.states.get_mut(&slot) {
+                    deck_core::slot_state::resumed(st, self.acc.sessions.get(&slot).map(String::as_str), now);
                     st.insert("ts".into(), start.max(now).into());
-                    if let Some(sid) = self.acc.sessions.get(&slot) {
-                        name_session(st, sid);
-                    }
-                    if st.get("status").and_then(|v| v.as_str()) != Some("done") {
-                        st.insert("status".into(), "idle".into());
-                    }
-                    st.remove(STOP_ERROR);
-                    st.remove(deck_core::quiet_tile::SUBAGENTS);
-                    st.insert("activity".into(), "".into());
                     let _ = deck_core::paths::save_json(&deck_core::paths::state_path(&self.paths.state_dir, &slot), &serde_json::Value::Object(st.clone()));
                 }
             } else if stale {
@@ -434,6 +426,7 @@ impl Deck {
                 slots: &self.store.slot_accounts,
                 info: &info,
                 in_flight: &in_flight,
+                on_server: &self.acc.on_server,
             }),
             started_in: &self.restore.started_in,
             other_env: &other_env,
@@ -483,16 +476,4 @@ impl Deck {
     pub fn letter(slot: &str) -> String {
         slot.chars().take(1).collect()
     }
-}
-
-/// Session und Transcript einer Zustandsdatei auf `sid` umstellen (die Kopie liegt daneben).
-fn name_session(st: &mut SlotState, sid: &str) {
-    if st.get("session_id").and_then(|v| v.as_str()) == Some(sid) {
-        return;
-    }
-    let copy = st.get("transcript").and_then(|v| v.as_str()).map(|t| std::path::Path::new(t).with_file_name(format!("{sid}.jsonl")).to_string_lossy().into_owned());
-    if let Some(t) = copy {
-        st.insert("transcript".into(), t.into());
-    }
-    st.insert("session_id".into(), sid.into());
 }

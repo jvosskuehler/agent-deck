@@ -3,15 +3,17 @@
 //! * `deck-remote <spec>`: Herkunftsmarke schreiben (wie `deck-wsl`), dann per ssh an die
 //!   Sitzung hängen. Reißt die Verbindung, arbeitet der Agent dort weiter, und dieses
 //!   Fenster verbindet sich von selbst wieder.
-//! * `deck-remote key|install|login <server> [<datei>]`: die drei Schritte der Einrichtung, bei denen
+//! * `deck-remote key|install|login <server> [<datei>] [--spec=…]`: die drei Schritte der Einrichtung, bei denen
 //!   ein Mensch etwas eingibt; `<datei>` entsteht, wenn der Schritt vorbei ist.
 
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use deck_core::remote::accounts::LoginCall;
 use deck_core::remote::host::Host;
 use deck_core::remote::launch::{EXIT_LOST, EXIT_MISSING, EXIT_SSH, WindowSpec, decode, retry_after, ssh_exit};
+use deck_services::remote::sign_in;
 use deck_services::remote::ssh::ssh_exe;
 use windows::Win32::Foundation::WAIT_TIMEOUT;
 use windows::Win32::System::Console::{CONSOLE_MODE, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler, SetConsoleMode};
@@ -195,7 +197,10 @@ fn main() -> ExitCode {
             t.say("Claude Code wird auf dem Server installiert, das dauert etwa eine Minute …", "Installing Claude Code on the server, this takes about a minute …");
             ssh(&h, true, "bash -lc 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash'")
         }
-        (Some("login"), Some(h)) => ssh(&h, true, "bash -lic 'claude auth login'"),
+        (Some("login"), Some(h)) => match args.iter().find_map(|a| decode::<LoginCall>(a.strip_prefix("--spec=")?)) {
+            Some(c) => sign_in::run(&h, &c.program, &c.login),
+            None => false,
+        },
         (Some(raw), None) => {
             return match decode::<WindowSpec>(raw) {
                 Some(s) => window(&s),

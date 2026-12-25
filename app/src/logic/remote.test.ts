@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { KnownServer } from "../bindings/KnownServer";
+import type { RemoteAccount } from "../bindings/RemoteAccount";
 import type { RemoteView } from "../bindings/RemoteView";
-import { LOGIN_WARN_S, MAX_SUGGESTIONS, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "./remote";
+import { LOGIN_WARN_S, MAX_SUGGESTIONS, accountStateText, needsLogin, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "./remote";
 
 const NOW = 1_800_000_000;
+const acc = (label: string, state: RemoteAccount["state"] = "signedIn", until: number | null = null): RemoteAccount => ({ id: label, label, state, until });
 const view = (over: Partial<RemoteView>): RemoteView => ({
   host: "dev@box",
   configured: true,
@@ -11,8 +13,7 @@ const view = (over: Partial<RemoteView>): RemoteView => ({
   link: "up",
   checks: [],
   reposRoot: "/home/dev/repos",
-  loginOk: true,
-  loginUntil: null,
+  accounts: [acc("Konto 1")],
   sessions: 0,
   ...over,
 });
@@ -20,18 +21,37 @@ const view = (over: Partial<RemoteView>): RemoteView => ({
 describe("remoteNotice", () => {
   it("schweigt, solange alles stimmt oder kein Server eingerichtet ist", () => {
     expect(remoteNotice(view({}), "de", NOW)).toBeNull();
-    expect(remoteNotice(view({ link: "connecting", loginOk: null }), "de", NOW)).toBeNull();
+    expect(remoteNotice(view({ link: "connecting", accounts: [acc("Konto 1", null)] }), "de", NOW)).toBeNull();
     expect(remoteNotice(view({ configured: false, link: "unreachable" }), "de", NOW)).toBeNull();
   });
 
   it("nennt den Ablauf der Anmeldung erst in der letzten Woche", () => {
-    expect(remoteNotice(view({ loginUntil: NOW + LOGIN_WARN_S + 60 }), "de", NOW)).toBeNull();
-    expect(remoteNotice(view({ loginUntil: NOW + LOGIN_WARN_S - 60 }), "de", NOW)?.login).toBe(true);
+    expect(remoteNotice(view({ accounts: [acc("Konto 1", "signedIn", NOW + LOGIN_WARN_S + 60)] }), "de", NOW)).toBeNull();
+    expect(remoteNotice(view({ accounts: [acc("Konto 1", "signedIn", NOW + LOGIN_WARN_S - 60)] }), "de", NOW)?.login).toBe(true);
   });
 
   it("stellt eine fehlende Verbindung vor die Anmeldung, die dann niemand kennt", () => {
-    expect(remoteNotice(view({ link: "unreachable", loginOk: false }), "de", NOW)?.login).toBe(false);
-    expect(remoteNotice(view({ loginOk: false }), "de", NOW)?.login).toBe(true);
+    expect(remoteNotice(view({ link: "unreachable", accounts: [acc("Konto 1", "missing")] }), "de", NOW)?.login).toBe(false);
+    expect(remoteNotice(view({ accounts: [acc("Konto 1", "expired")] }), "de", NOW)?.login).toBe(true);
+  });
+
+  it("nennt bei mehreren Konten, wem die Anmeldung fehlt", () => {
+    const accounts = [acc("Arbeit"), acc("Privat", "missing"), acc("Team", "other"), acc("Neu", "notHere")];
+    expect(remoteNotice(view({ accounts }), "de", NOW)?.text).toBe("Auf dem Server fehlt die Anmeldung für Privat, Team.");
+  });
+});
+
+describe("die Konten auf dem Server", () => {
+  it("führt „Anmelden“ nur durch Konten, denen dort etwas fehlt", () => {
+    const states = [acc("a"), acc("b", "missing"), acc("c", "expired"), acc("d", "other"), acc("e", "notHere"), acc("f", null), acc("g", "signedIn", NOW + 60)];
+    expect(states.filter((a) => needsLogin(a, NOW)).map((a) => a.label)).toEqual(["b", "c", "d", "g"]);
+  });
+
+  it("sagt zu jedem Konto, was ist", () => {
+    expect(accountStateText(acc("a"), "de", NOW)).toBe("angemeldet");
+    expect(accountStateText(acc("a", "missing"), "de", NOW)).toBe("Anmeldung fehlt");
+    expect(accountStateText(acc("a", "expired"), "de", NOW)).toBe("Anmeldung abgelaufen");
+    expect(accountStateText(acc("a", null), "de", NOW)).toBe("wird geprüft …");
   });
 });
 

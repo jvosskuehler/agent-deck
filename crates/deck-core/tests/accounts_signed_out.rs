@@ -33,7 +33,7 @@ fn info() -> HashMap<String, AccountInfo> {
 
 fn with<T>(default: &str, info: &HashMap<String, AccountInfo>, f: impl FnOnce(AccountsInput) -> T) -> T {
     let (list, slots, in_flight) = (list(), BTreeMap::new(), HashMap::new());
-    f(AccountsInput { accounts: &list, default, slots: &slots, info, in_flight: &in_flight })
+    f(AccountsInput { accounts: &list, default, slots: &slots, info, in_flight: &in_flight, on_server: &BTreeMap::new() })
 }
 
 #[test]
