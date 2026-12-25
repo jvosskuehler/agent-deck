@@ -206,6 +206,11 @@ body:has(.settings) {
   text-align: left;
 }
 
+/* Eine Taste wie „Strg+#“ stünde von rechts gelesen verdreht da. */
+.set-path-value[data-key] {
+  direction: ltr;
+}
+
 .set-path-value[data-empty] {
   direction: ltr;
   color: var(--muted);

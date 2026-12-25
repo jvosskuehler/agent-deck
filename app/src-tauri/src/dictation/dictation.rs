@@ -99,11 +99,11 @@ fn listen(app: &AppHandle, keys: &Receiver<key_watch::Key>) {
     let mut last: Option<JoinHandle<()>> = None;
     loop {
         let key = keys.recv_timeout(Duration::from_millis(100));
-        let talk = dictation_key::current();
-        trigger.set_key(talk);
+        let (talk, mods) = dictation_key::current();
+        trigger.set_key(talk, mods);
         let action = match key {
             Ok(k) if dictation_key::choose(k) => None,
-            Ok(k) => trigger.key(k.vk, k.down, key_watch::now_ms(), terminal_in_front),
+            Ok(k) => trigger.key(k.vk, k.down, k.mods, key_watch::now_ms(), terminal_in_front),
             Err(RecvTimeoutError::Timeout) => trigger.tick(key_watch::now_ms(), key_watch::is_down(talk)),
             Err(RecvTimeoutError::Disconnected) => return,
         };

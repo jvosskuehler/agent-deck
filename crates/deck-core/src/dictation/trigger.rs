@@ -2,7 +2,7 @@
 //! sie, Esc verwirft sie. Eine andere Taste, solange sie unten ist, heißt Tastenkürzel
 //! (Strg+C). Umschalt beim Start oder beim Stopp lässt den Text danach glätten.
 
-use super::talk_key::{VK_LCONTROL, VK_RMENU};
+use super::talk_key::{VK_LCONTROL, VK_RMENU, modifier};
 
 pub const VK_SHIFT: u32 = 0x10;
 pub const VK_ESCAPE: u32 = 0x1B;
@@ -47,26 +47,35 @@ pub struct Trigger {
     state: State,
     shift: bool,
     key: u32,
+    mods: u32,
 }
 
 impl Default for Trigger {
     fn default() -> Self {
-        Trigger { state: State::Idle, shift: false, key: VK_RCONTROL }
+        Trigger { state: State::Idle, shift: false, key: VK_RCONTROL, mods: 0 }
     }
 }
 
 impl Trigger {
     /// Eine laufende Aufnahme bleibt und endet mit der neuen Taste.
-    pub fn set_key(&mut self, vk: u32) {
+    pub fn set_key(&mut self, vk: u32, mods: u32) {
         self.key = vk;
+        self.mods = mods;
     }
 
-    /// Eine Taste ging runter oder hoch. `agent_in_front` wird nur beim Start und bei Esc
+    /// Mit C als Sprechtaste bleibt Strg+C, was es ist. Eine Wiederholung zählt weiter, auch
+    /// wenn die Zusatztaste schon losgelassen ist.
+    fn is_tap(&self, vk: u32, mods: u32) -> bool {
+        let under_way = !matches!(self.state, State::Idle | State::Recording { .. });
+        vk == self.key && (under_way || modifier(vk).is_some() || mods == self.mods)
+    }
+
+    /// Eine Taste ging runter oder hoch, `mods` sind die Zusatztasten dabei. `agent_in_front` wird nur beim Start und bei Esc
     /// gefragt; stoppen geht aus jedem Fenster.
-    pub fn key(&mut self, vk: u32, down: bool, now: u64, agent_in_front: impl FnOnce() -> bool) -> Option<Action> {
+    pub fn key(&mut self, vk: u32, down: bool, mods: u32, now: u64, agent_in_front: impl FnOnce() -> bool) -> Option<Action> {
         match vk {
-            _ if vk == self.key && down => self.press(now, agent_in_front),
-            _ if vk == self.key => self.release(now),
+            _ if down && self.is_tap(vk, mods) => self.press(now, agent_in_front),
+            _ if !down && vk == self.key => self.release(now),
             // Gehört zu AltGr, kein Tastenkürzel.
             VK_LCONTROL if self.key == VK_RMENU => None,
             VK_SHIFT | VK_LSHIFT | VK_RSHIFT => {
@@ -163,15 +172,16 @@ impl Trigger {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dictation::talk_key::MOD_CTRL;
 
     const C: u32 = 0x43;
 
     fn press(t: &mut Trigger, vk: u32, now: u64) -> Option<Action> {
-        t.key(vk, true, now, || true)
+        t.key(vk, true, 0, now, || true)
     }
 
     fn release(t: &mut Trigger, vk: u32, now: u64) -> Option<Action> {
-        t.key(vk, false, now, || true)
+        t.key(vk, false, 0, now, || true)
     }
 
     fn tap(t: &mut Trigger, now: u64) -> [Option<Action>; 2] {
@@ -227,7 +237,7 @@ mod tests {
         let mut t = Trigger::default();
         assert_eq!(press(&mut t, VK_ESCAPE, 0), None);
         tap(&mut t, 100);
-        assert_eq!(t.key(VK_ESCAPE, true, 900, || false), None);
+        assert_eq!(t.key(VK_ESCAPE, true, 0, 900, || false), None);
         assert_eq!(press(&mut t, VK_ESCAPE, 1000), Some(Action::Cancel));
         assert_eq!(tap(&mut t, 2000), STARTED);
     }
@@ -263,11 +273,11 @@ mod tests {
     #[test]
     fn without_an_agent_in_front_it_never_starts_but_still_stops() {
         let mut t = Trigger::default();
-        assert_eq!(t.key(VK_RCONTROL, true, 0, || false), None);
+        assert_eq!(t.key(VK_RCONTROL, true, 0, 0, || false), None);
         assert_eq!(press(&mut t, VK_RCONTROL, 60), None, "Wiederholung nach Fensterwechsel startet nicht");
         assert_eq!(release(&mut t, VK_RCONTROL, 900), None);
         tap(&mut t, 1000);
-        t.key(VK_RCONTROL, true, 3000, || false);
+        t.key(VK_RCONTROL, true, 0, 3000, || false);
         assert_eq!(release(&mut t, VK_RCONTROL, 3080), Some(Action::Finish { polish: false }));
     }
 
@@ -299,21 +309,47 @@ mod tests {
     fn another_key_takes_over_and_right_ctrl_is_free_again() {
         const F9: u32 = 0x78;
         let mut t = Trigger::default();
-        t.set_key(F9);
+        t.set_key(F9, 0);
         assert_eq!(tap(&mut t, 0), [None, None]);
         assert_eq!([press(&mut t, F9, 1000), release(&mut t, F9, 1080)], STARTED);
-        t.set_key(VK_RCONTROL);
+        t.set_key(VK_RCONTROL, 0);
         assert_eq!(tap(&mut t, 5000), STOPPED, "umgestellt während der Aufnahme");
     }
 
     #[test]
     fn alt_gr_is_not_mistaken_for_a_shortcut_with_ctrl() {
         let mut t = Trigger::default();
-        t.set_key(VK_RMENU);
+        t.set_key(VK_RMENU, 0);
         press(&mut t, VK_LCONTROL, 0);
         assert_eq!(press(&mut t, VK_RMENU, 1), STARTED[0]);
         assert_eq!(press(&mut t, VK_LCONTROL, 500), None, "Tastenwiederholung");
         release(&mut t, VK_LCONTROL, 600);
         assert_eq!(release(&mut t, VK_RMENU, 601), STARTED[1]);
+    }
+
+    #[test]
+    fn a_letter_as_the_key_leaves_shortcuts_with_it_alone() {
+        let mut t = Trigger::default();
+        t.set_key(C, 0);
+        assert_eq!(t.key(C, true, MOD_CTRL, 0, || true), None);
+        assert_eq!(release(&mut t, C, 50), None);
+        assert_eq!([press(&mut t, C, 1000), release(&mut t, C, 1080)], STARTED);
+        assert_eq!(t.key(C, true, MOD_CTRL, 2000, || true), None);
+        assert_eq!(release(&mut t, C, 2050), None, "Strg+C beendet die Aufnahme nicht");
+        assert_eq!([press(&mut t, C, 3000), release(&mut t, C, 3080)], STOPPED);
+    }
+
+    #[test]
+    fn a_combination_counts_only_whole_and_in_any_order_of_release() {
+        let mut t = Trigger::default();
+        t.set_key(C, MOD_CTRL);
+        assert_eq!([press(&mut t, C, 0), release(&mut t, C, 80)], [None, None]);
+        press(&mut t, VK_LCONTROL, 990);
+        assert_eq!(t.key(C, true, MOD_CTRL, 1000, || true), STARTED[0]);
+        release(&mut t, VK_LCONTROL, 1040);
+        assert_eq!(press(&mut t, C, 1060), None, "Tastenwiederholung ohne Strg");
+        assert_eq!(release(&mut t, C, 1080), STARTED[1]);
+        assert_eq!(t.key(C, true, MOD_CTRL, 2000, || true), None);
+        assert_eq!(release(&mut t, C, 2080), STOPPED[1]);
     }
 }

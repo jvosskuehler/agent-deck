@@ -489,6 +489,9 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     let setup_ext = ext.clone();
 
     let app = tauri::Builder::default()
+        // Sonst meldet tao die Tastatur für Raw Input an, und Windows ruft den Tastatur-Hook
+        // (`key_watch`) nicht mehr auf, solange ein Fenster des Decks vorn ist.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // Ein zweiter Start öffnet kein zweites Deck, er klappt dieses auf.
             let app = app.clone();
