@@ -170,6 +170,7 @@ impl WtHost {
         let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).filter(|n| n.is_finite() && *n >= 1.0);
         let cell = load_json(&setup.hosts_file.with_file_name(CELL_FILE))
             .and_then(|v| Some((num(&v, "w")?, num(&v, "h")?)))
+            .filter(|c| wt::plausible_cell(*c))
             .unwrap_or(wt::CELL_DIP_DEFAULT);
         let reserve = ReserveState::load(&setup.hosts_file);
         let envs = env::SlotEnvs::load(&setup.hosts_file);

@@ -227,6 +227,12 @@ pub fn spot((x, y, w, h): (i64, i64, i64, i64), scale: f64, cell: (f64, f64)) ->
     Spot { x, y, cols: fit(w, CHROME_DIP.0, cell.0, 20), rows: fit(h, CHROME_DIP.1, cell.1, 5) }
 }
 
+/// Kann das eine Schrift sein? Eine Zelle ist gut doppelt so hoch wie breit; ein Fenster,
+/// das schon in seine Kachel gezogen wurde, ergibt ein anderes Verhältnis.
+pub fn plausible_cell((w, h): (f64, f64)) -> bool {
+    (4.0..=24.0).contains(&w) && (8.0..=48.0).contains(&h) && (1.5..=3.0).contains(&(h / w))
+}
+
 /// Zellgröße (Pixel bei 100 %) aus einem Fenster, das mit `spot` aufging und sichtbar
 /// `(w, h)` Pixel groß wurde. `None`, wenn das Ergebnis keine Schrift sein kann: dann
 /// hat jemand das Fenster schon gezogen, oder Windows Terminal hat es eingepasst.
@@ -234,7 +240,7 @@ pub fn learn_cell(spot: &Spot, (w, h): (i64, i64), scale: f64) -> Option<(f64, f
     let s = sane_scale(scale);
     let cw = (w as f64 / s - CHROME_DIP.0) / spot.cols.max(1) as f64;
     let ch = (h as f64 / s - CHROME_DIP.1) / spot.rows.max(1) as f64;
-    ((4.0..=24.0).contains(&cw) && (8.0..=48.0).contains(&ch)).then_some((cw, ch))
+    plausible_cell((cw, ch)).then_some((cw, ch))
 }
 
 /// Kommandozeile für einen neuen Agenten in einem eigenen Fenster. Mit `spot` geht es

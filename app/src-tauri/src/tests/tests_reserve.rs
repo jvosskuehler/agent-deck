@@ -135,6 +135,23 @@ fn a_new_agent_takes_over_the_reserve_without_starting_a_terminal() {
 }
 
 #[test]
+fn the_hidden_reserve_waits_in_the_size_of_its_tile_and_follows_it() {
+    let mut r = ready_reserve();
+    let placed = |r: &Rig| -> Vec<Rect> { r.desk.placed().into_iter().filter(|(h, _)| *h == WINDOW).map(|(_, t)| t).collect() };
+    let alone = *placed(&r).last().expect("schon beim Verstecken in Kachelgröße");
+    let n = placed(&r).len();
+    r.deck.tick(T0 + 6.0);
+    assert_eq!(placed(&r).len(), n, "gleiche Kachel, nichts zu tun");
+    r.desk.add_wt(Hwnd(90), "B2", Rect::new(2, 2, 1918, 1038), false);
+    r.wt_agent("B2", 91);
+    r.deck.tick(T0 + 9.0);
+    r.deck.tick(T0 + 12.0);
+    let beside = *placed(&r).last().unwrap();
+    assert!(beside.width() < alone.width(), "neben B2 schmaler: {alone:?} -> {beside:?}");
+    assert_eq!(r.desk.visibility(), vec![(WINDOW, false)], "und bleibt versteckt");
+}
+
+#[test]
 fn after_a_take_over_the_next_reserve_waits_for_the_next_quiet_minute() {
     let mut r = ready_reserve();
     r.desk.set_input_idle(0.0);

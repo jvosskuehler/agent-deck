@@ -105,6 +105,9 @@ fn the_cell_size_is_learned_from_a_window_that_opened_untouched() {
     // Schon in die Kachel gezogen oder eingepasst: keine Schrift, nichts lernen.
     assert_eq!(wt::learn_cell(&asked, (300, 200), 1.5), None);
     assert_eq!(wt::learn_cell(&asked, (9000, 1147), 1.5), None);
+    let half = wt::Spot { x: 0, y: 0, cols: 120, rows: 20 };
+    assert_eq!(wt::learn_cell(&half, (1734, 1147), 1.5), None, "doppelt so hoch gezogen");
+    assert!(!wt::plausible_cell((7.48, 36.99)) && wt::plausible_cell((9.24, 19.0)));
 }
 
 #[test]

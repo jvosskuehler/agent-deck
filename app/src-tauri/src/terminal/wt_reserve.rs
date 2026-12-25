@@ -52,6 +52,8 @@ pub struct ReserveState {
     outcome: OutcomeSlot,
     /// Dieser Lauf legt `current` gerade an; das Ergebnis steht noch aus.
     spawning: bool,
+    /// Die Kachel, in deren Größe die Reserve wartet.
+    fitted: Option<Rect>,
     file: PathBuf,
     /// Aus der Reserve übernommene Slots, bis das Deck sie abholt
     /// ([`WtHost::take_from_reserve`]).
@@ -88,6 +90,7 @@ impl ReserveState {
     fn set(&mut self, r: Option<Reserve>) {
         if r.is_none() {
             self.spawning = false;
+            self.fitted = None;
         }
         self.current = r;
         match &self.current {
@@ -145,7 +148,7 @@ impl WtHost {
             retry_after: self.reserve.retry_after,
         });
         match plan {
-            Plan::Keep => {}
+            Plan::Keep => self.fit_reserve(),
             // Ein verdorbener Versuch ist kein Fehlschlag: die nächste kommt nach der
             // nächsten ruhigen Minute, das reicht als Pause.
             Plan::Retire(why) => self.retire_reserve(why, now, why != reserve::LEFT_OVER && why != reserve::SPOILED),
@@ -155,6 +158,27 @@ impl WtHost {
                 }
             }
         }
+    }
+
+    /// Die wartende Reserve auf die Kachel legen, die sie beim Übernehmen bekäme. Claude
+    /// zeichnet nur für die Größe, die es kennt: aus einem kleineren Fenster übernommen,
+    /// stünde die Eingabe weit oben, bis es neu zeichnet.
+    fn fit_reserve(&mut self) {
+        let Some(r) = self.reserve.current.clone().filter(|r| r.ready && !r.spoiled) else { return };
+        let target = self.next_spot(&r.recipe.win).0.map(|(_, t)| t);
+        if target.is_none() || target == self.reserve.fitted {
+            return;
+        }
+        self.reserve.fitted = target;
+        let d = self.fx.desktop.clone();
+        self.worker.run(move || {
+            // Inzwischen übernommen (sichtbar): dann liegt sie schon richtig.
+            if let (Some(h), Some(t)) = (d.find_window(wt::WINDOW_CLASS, &r.slot), target)
+                && !d.is_alive(h)
+            {
+                let _ = d.place(h, t);
+            }
+        });
     }
 
     /// Ergebnis des Anlegens abholen: fertig → übernehmbar; sonst abräumen.
@@ -200,6 +224,7 @@ impl WtHost {
         let outcome: OutcomeSlot = Arc::new(Mutex::new(None));
         self.reserve.outcome = outcome.clone();
         self.reserve.spawning = true;
+        self.reserve.fitted = target;
         let (launcher, d, hold) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone());
         note(format!("Reserve-Agent {name} wird angelegt"));
         self.worker.run(move || {
@@ -357,6 +382,10 @@ fn spawn_hidden(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launcher, line:
         // Wer vorher vorn war, bekommt die Tastatur sofort zurück, nicht erst nach der
         // Nachschau unten: jede Millisekunde vorn ist eine, in der Tasten verloren gehen.
         give_back(d, before.as_ref(), h, name);
+        // Gleich in Kachelgröße, noch bevor Claude zum ersten Mal zeichnet.
+        if let Some(t) = target {
+            let _ = d.place(h, t);
+        }
         // Zeigt es sich doch noch einmal, gleich wieder weg (unter dem Vorhang).
         let settle = Instant::now() + HIDE_SETTLE;
         while Instant::now() < settle {
