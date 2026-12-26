@@ -356,7 +356,10 @@ fn generate(cfg: &SummaryConfig, run: &Run, sid: &str, cwd: Option<&str>, lang: 
             }
             let out = out.ok();
             // Den Titel zeigt die Statuszeile ab ihrem nächsten Takt (`deck-hooks/src/statusline.rs`).
-            finish_title(&cfg.cache_dir, sid, out.as_deref(), prompts, now_unix(), Default::default());
+            if finish_title(&cfg.cache_dir, sid, out.as_deref(), prompts, now_unix(), Default::default()).is_some() {
+                // Ohne den Text: er kann Namen von Kunden enthalten und steht in `title_history`.
+                run.health.note(format!("Titel: Session {} hat nach {prompts} Nachrichten einen neuen", sid.get(..8).unwrap_or(sid)));
+            }
             finish_summary(&cfg.cache_dir, sid, out.as_deref(), size, lang, now_unix(), cached)
         }
     }

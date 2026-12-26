@@ -134,7 +134,7 @@ fn a_run_writes_the_live_file_and_always_returns_a_line() {
 }
 
 #[test]
-fn without_an_own_name_the_deck_title_stands_in_header_and_live_file() {
+fn the_deck_title_beats_claude_codes_but_not_a_rename() {
     let dir = tempfile::tempdir().unwrap();
     let env = env_in(dir.path(), Some("A1"));
     let cache = env.state_dir.join("summaries").join("s1.json");
@@ -142,9 +142,19 @@ fn without_an_own_name_the_deck_title_stands_in_header_and_live_file() {
     let out = run(&env, Some(json!({"session_id": "s1"}).to_string().as_bytes()));
     assert!(out.starts_with("\x1b[1mA1 · Agent Deck: Chat-Titel\x1b[0m"), "{out:?}");
     assert_eq!(load_json(&live_path(&env.state_dir, "A1")).unwrap()["session_name"], "Agent Deck: Chat-Titel");
-    // Eigenes Umbenennen (`/rename`) geht vor.
-    run(&env, Some(json!({"session_id": "s1", "session_name": "Mein Name"}).to_string().as_bytes()));
-    assert_eq!(load_json(&live_path(&env.state_dir, "A1")).unwrap()["session_name"], "Mein Name");
+    let transcript = dir.path().join("s1.jsonl");
+    let shown = |name: &str| {
+        run(&env, Some(json!({"session_id": "s1", "session_name": name, "transcript_path": transcript}).to_string().as_bytes()));
+        let live = load_json(&live_path(&env.state_dir, "A1")).unwrap();
+        (live["session_name"].as_str().unwrap().to_string(), live["claude_name"].as_str().map(String::from))
+    };
+    let automatic = ("Agent Deck: Chat-Titel".to_string(), Some("DEMO-1 Titel".to_string()));
+    assert_eq!(shown("DEMO-1 Titel"), automatic, "ohne lesbares Transcript");
+    std::fs::write(&transcript, "{\"type\":\"ai-title\",\"aiTitle\":\"DEMO-1 Titel\"}\n").unwrap();
+    assert_eq!(shown("DEMO-1 Titel"), automatic);
+    assert_eq!(shown("Agent Deck: Chat-Titel"), ("Agent Deck: Chat-Titel".into(), None));
+    std::fs::write(&transcript, "{\"type\":\"custom-title\",\"customTitle\":\"Mein Name\"}\n").unwrap();
+    assert_eq!(shown("Mein Name"), ("Mein Name".into(), None));
 }
 
 // ── PR (aus Python `test_hooks_report.py`, Stand 2856494) ──────────────────────────────

@@ -17,8 +17,11 @@
 //! (`deck_core::field`). Prozent und Kosten behalten in `live.json` ihren JSON-Typ,
 //! Token-Zahlen sind ganze Zahlen.
 
+use std::path::Path;
+
 use deck_core::claude::hook_setup::STATUSLINE_REFRESH_S;
-use deck_core::claude::summary_cache::{read_cache, summary_dir};
+use deck_core::claude::resume_title::{has_own_name, read_tail};
+use deck_core::claude::summary_cache::{deck_title, summary_dir};
 use deck_core::claude::usage_live::{self, Live};
 use deck_core::i18n::Lang;
 use deck_core::paths::{live_path, load_json, save_json, state_path};
@@ -214,12 +217,20 @@ pub fn line_for(rec: &Map<String, Value>, slot: &str, refs: &TileRefs, lang: Lan
     if head.is_empty() { body } else { format!("{head}\n{body}") }
 }
 
-/// Der Titel, den das Deck dem Chat gegeben hat (`deck_core::claude::title`, Feld
-/// `title` im Summary-Cache). Gilt nur ohne eigenen Namen (`/rename`).
-fn deck_title(env: &HookEnv, data: &Map<String, Value>) -> Option<String> {
-    let sid = text(data.get("session_id"))?;
-    let cache = read_cache(&summary_dir(&env.state_dir), sid)?;
-    Some(text(cache.get("title"))?.trim().to_string()).filter(|t| !t.is_empty())
+/// Den Titel des Decks (`deck_core::claude::title`) vor Claude Codes automatischen setzen, der
+/// als `claude_name` stehen bleibt. Ein eigener Name (`/rename`) geht beiden vor; aus
+/// `session_name` allein ist er nicht zu erkennen, darum der Blick ins Transcript.
+fn prefer_deck_title(env: &HookEnv, data: &Map<String, Value>, rec: &mut Map<String, Value>) {
+    let Some(title) = text(data.get("session_id")).and_then(|sid| deck_title(&summary_dir(&env.state_dir), sid)) else { return };
+    let claude = text(data.get("session_name")).filter(|n| *n != title);
+    if let Some(name) = claude {
+        let own = text(data.get("transcript_path")).and_then(|p| read_tail(Path::new(p)).ok()).is_some_and(|t| has_own_name(&t));
+        if own {
+            return;
+        }
+        rec.insert("claude_name".into(), name.into());
+    }
+    rec.insert("session_name".into(), title.into());
 }
 
 /// Hat die Sitzung seit dem letzten Lauf eine Antwort bekommen? Ohne früheren Stand: nein.
@@ -242,11 +253,8 @@ pub fn run(env: &HookEnv, stdin: Option<&[u8]>) -> String {
     // Deck-Zustand ist Beiwerk: ein Fehler hier macht nie die Statuszeile kaputt.
     let (mut shown_slot, mut refs) = (String::new(), TileRefs::default());
     let slot = env.resolve_slot();
-    if slot.is_some()
-        && rec.get("session_name").is_none_or(Value::is_null)
-        && let Some(t) = deck_title(env, &data)
-    {
-        rec.insert("session_name".into(), Value::String(t));
+    if slot.is_some() {
+        prefer_deck_title(env, &data, &mut rec);
     }
     // `rate_limits` sind die Zahlen der letzten Antwort DIESER Sitzung. Eine ruhende Sitzung
     // meldet alle 15 s ihren alten Stand und überschriebe sonst den einer arbeitenden.

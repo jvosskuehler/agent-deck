@@ -215,7 +215,7 @@ impl DeckInput<'_> {
             branches: &branches,
             dirs: &dirs,
             statusline_pr: lv.and_then(|l| l.get("pr")).and_then(|p| p.get("number")).and_then(serde_json::Value::as_u64),
-            title: lv.and_then(|l| text(l.get("session_name"))),
+            title: lv.and_then(|l| text(l.get("claude_name")).or_else(|| text(l.get("session_name")))),
             chat: if TICKET_AUTODETECT_ON_CARD { chat } else { None },
             worktree_branch: wt_branch.map(String::as_str),
             prefix: self.ticket_prefix,

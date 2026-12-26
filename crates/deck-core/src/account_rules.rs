@@ -160,6 +160,13 @@ pub fn after_cut_prompt(lang: Lang) -> &'static str {
     )
 }
 
+/// Ist das einer der Anstöße, die das Deck selbst eintippt?
+pub fn is_deck_prompt(text: &str) -> bool {
+    ["Dein Konto war am Limit, das Agent Deck ", "Dein Modell war an seinem Wochenlimit, das Agent Deck ", "Das Agent Deck hat die Sitzung ", "Your account hit its limit, Agent Deck ", "Your model hit its weekly limit, Agent Deck ", "Agent Deck resumed the session ", "Agent Deck moved the session "]
+        .iter()
+        .any(|p| text.starts_with(p))
+}
+
 /// Anstoß nach einem Umzug auf den Server, bei dem der Chat ruhte, aber Arbeiter mitkamen:
 /// was auf sie wartete, endete mit dem alten Fenster.
 pub fn after_crew_prompt(lang: Lang) -> &'static str {

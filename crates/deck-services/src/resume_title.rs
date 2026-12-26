@@ -7,12 +7,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use deck_core::claude::resume_title::{TAIL_BYTES, line_to_append, running_session};
+use deck_core::claude::resume_title::{line_to_append, read_tail, running_session};
 use deck_core::claude::summary_cache::{read_cache, transcript_path};
 use serde_json::Value;
 
@@ -113,15 +113,6 @@ fn session_of(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let sid = name.strip_suffix(".json")?;
     (sid.len() == 36 && sid.chars().all(|c| c.is_ascii_hexdigit() || c == '-')).then(|| sid.to_owned())
-}
-
-fn read_tail(path: &Path) -> std::io::Result<Vec<u8>> {
-    let mut f = fs::File::open(path)?;
-    let len = f.metadata()?.len();
-    f.seek(SeekFrom::Start(len.saturating_sub(TAIL_BYTES)))?;
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf)?;
-    Ok(buf)
 }
 
 /// Den Thread starten (die App, nur für Agenten unter Windows).

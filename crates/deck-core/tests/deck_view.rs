@@ -232,7 +232,7 @@ fn branch_folder_statusline_and_title_are_read_from_the_agents_folders_and_live_
     f.live = map(json!({"B1": {"session_name": "ABC-3773 PR 180 Review", "pr": {"number": 347, "review_state": "approved"}}}));
     f.branches.clear();
     assert_eq!(refs_of(&f.tile("B1")), (rv("ABC-3773", RefSource::Title, true), rv("#347", RefSource::Statusline, false)));
-    f.live = map(json!({"B1": {"session_name": "PR 180 Review"}}));
+    f.live = map(json!({"B1": {"session_name": "Rechte: Konzept", "claude_name": "PR 180 Review"}}));
     assert_eq!(refs_of(&f.tile("B1")).1, rv("#180", RefSource::Title, true));
     assert_eq!(f.dirs("B1"), ["C:/Repos"]);
 }

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::claude::ref_scan::RefScan;
 use crate::claude::refs::Refs;
@@ -352,20 +352,36 @@ pub fn finish_summary(
 }
 
 /// Titel-Vorschlag aus der Antwort durch die Bremse (`title::decide`) schicken und den
-/// Stand speichern. Liefert den geltenden Titel (leer = noch keiner). Ein neu gesetzter
-/// Titel trägt seinen Bereich in die Bereichsliste ein.
-pub fn finish_title(dir: &Path, session_id: &str, output: Option<&str>, prompts: usize, now: f64, rules: TitleRules) -> String {
+/// Stand speichern. Liefert den Titel, wenn er neu ist. Er trägt seinen Bereich in die
+/// Bereichsliste ein und steht mit Zeitpunkt in `title_history`.
+pub fn finish_title(dir: &Path, session_id: &str, output: Option<&str>, prompts: usize, now: f64, rules: TitleRules) -> Option<String> {
     let cache = read_cache(dir, session_id).unwrap_or_default();
     let old = TitleState::from_cache(&cache);
     let proposal = output.and_then(briefing::parse_title).and_then(|t| title::clean(&t));
     let new = title::decide(&old, proposal.as_deref(), prompts, rules);
-    if new != old {
-        let _ = merge_cache(dir, session_id, new.fields());
-        if new.title != old.title {
-            title::remember_area(dir, &new.title, now);
-        }
+    if new == old {
+        return None;
     }
-    new.title
+    let changed = new.title != old.title;
+    let mut fields = new.fields();
+    if changed {
+        let mut history = cache.get("title_history").and_then(Value::as_array).cloned().unwrap_or_default();
+        history.push(json!({"title": new.title, "prompts": prompts, "ts": now}));
+        let extra = history.len().saturating_sub(TITLE_HISTORY_MAX);
+        fields.push(("title_history", history.split_off(extra).into()));
+        title::remember_area(dir, &new.title, now);
+    }
+    let _ = merge_cache(dir, session_id, fields);
+    changed.then_some(new.title)
+}
+
+/// So viele frühere Titel merkt sich der Cache.
+const TITLE_HISTORY_MAX: usize = 20;
+
+/// Der geltende Titel des Decks.
+pub fn deck_title(dir: &Path, session_id: &str) -> Option<String> {
+    let title = text_field(&read_cache(dir, session_id)?, "title");
+    Some(title.trim().to_string()).filter(|t| !t.is_empty())
 }
 
 /// Cache-Dateien längst geschlossener Sessions entfernen (best effort, beim Start).

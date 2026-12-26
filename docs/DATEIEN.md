@@ -380,14 +380,22 @@ Kontos tragen: die Anfrage lief dort (`worker::rules::from_left_account`).
 
 Das Deck gibt jedem Chat einen Titel im Muster `Bereich: Thema` (`deck_core::claude::title`).
 Das Lagebild-Modell schreibt bei jedem Lauf eine Zeile `Titel:` mit; die App schickt sie
-durch die Bremse (erste Prüfung ab der 3. getippten Nachricht, dann alle 3, ein Wechsel
-gilt erst nach 2 gleichen Vorschlägen hintereinander) und legt den Stand im Summary-Cache
-ab: `title`, `title_cand`, `title_hits`, `title_checked_at`. Kein Ticket, kein PR im
+durch die Bremse (bis zur 3. getippten Nachricht gilt jeder Vorschlag sofort, danach wird
+alle 2 geprüft, und ein Wechsel gilt erst nach 2 gleichen Vorschlägen hintereinander) und legt
+den Stand im Summary-Cache ab: `title`, `title_cand`, `title_hits`, `title_checked_at`, dazu
+in `title_history` die letzten 20 Titel mit Nachrichtenzahl und Zeitpunkt. Anstöße, die das
+Deck selbst eintippt (Kontowechsel), zählen nicht als Nachricht. Kein Ticket, kein PR im
 Titel, die Kopfzeile zeigt beide schon.
 
 Die Statuszeile (`deck-statusline`) liest `title` und trägt ihn als `session_name` in
-`<slot>.live.json` ein, solange Claude Code keinen eigenen Namen meldet (`/rename` geht
-vor). So kommt er in die Kopfzeile und auf die Kachel.
+`<slot>.live.json` ein. So kommt er in die Kopfzeile und auf die Kachel. Er geht Claude Codes
+automatischem Titel vor, der dann als `claude_name` daneben steht: die Ticket-Erkennung liest
+den, denn im Titel des Decks steht nie ein Ticket. Nur ein eigener Name (`/rename`) schlägt
+beide; zu erkennen ist er am letzten `custom-title` im Transcript, „… (Branch)“ zählt nicht.
+
+Den Cache gibt es nur auf dem Laptop. Für Agenten auf einem Server schickt das Deck die Titel
+hin (`ToServer::Titles`: beim Verbinden, danach bei Änderung höchstens alle 20 s), der Server legt
+sie unter `sessions/<name>/state/summaries/` ab.
 
 Für `/resume` hängt das Deck ihn als `{"type":"ai-title","aiTitle":…,"sessionId":…}` an das
 Transcript eines geschlossenen Chats (`deck_services::resume_title`, alle 30 s). Geschlossen
@@ -405,7 +413,8 @@ dem alten). Ohne diese Pause startete das Deck bei erreichtem Limit alle paar Se
 einen neuen `claude`-Prozess.
 
 `summaries\areas.json`: Bereich → zuletzt benutzt (Unix-Sekunden). Das Modell bekommt die
-Bereiche der letzten 30 Tage, damit derselbe Bereich gleich heißt; es darf neue bilden.
+Bereiche der letzten 30 Tage, damit derselbe Bereich gleich heißt; es darf neue bilden. Ein
+Bereich, der wie ein Repo geschrieben ist (`my-service`), wird abgelehnt.
 
 ## Agenten in WSL: Pfade und Umgebung
 

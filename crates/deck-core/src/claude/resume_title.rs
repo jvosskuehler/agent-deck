@@ -11,7 +11,13 @@
 //! * **Ein `custom-title` bleibt.** Ob `/rename` oder Abzweigung: der Nutzer sieht ihn
 //!   schon, und `/resume` zöge ihn dem `ai-title` ohnehin vor.
 
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+
 use serde_json::{Value, json};
+
+use crate::claude::session_copy::is_branch_name;
 
 /// So viel vom Ende des Transcripts wird gelesen. Claude Code schreibt seine Titelzeilen
 /// laufend mit, im letzten MB steht also jede, die noch gilt.
@@ -33,6 +39,24 @@ pub fn line_to_append(tail: &[u8], session_id: &str, deck_title: &str) -> Option
         }
     }
     (last_ai.as_deref() != Some(title)).then(|| format!("{}\n", json!({"type": "ai-title", "aiTitle": title, "sessionId": session_id})))
+}
+
+/// Hat der Nutzer den Chat selbst benannt (`/rename`)? Claude Codes „… (Branch)“ zählt nicht.
+pub fn has_own_name(tail: &[u8]) -> bool {
+    title_entries(tail)
+        .find(|v| v.get("type").and_then(Value::as_str) == Some("custom-title"))
+        .and_then(|v| v.get("customTitle").and_then(Value::as_str).map(|t| !t.trim().is_empty() && !is_branch_name(t)))
+        .unwrap_or(false)
+}
+
+/// Die letzten [`TAIL_BYTES`] eines Transcripts.
+pub fn read_tail(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(TAIL_BYTES)))?;
+    let mut tail = Vec::new();
+    file.take(TAIL_BYTES).read_to_end(&mut tail)?;
+    Ok(tail)
 }
 
 /// Titelzeilen von hinten nach vorn. Die erste Zeile des Ausschnitts kann angeschnitten

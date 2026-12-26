@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
+use deck_core::claude::summary_cache::{merge_cache, summary_dir};
 use deck_core::remote::accounts::{AccountLogin, ServerAccount};
-use deck_core::remote::proto::{CostPiece, PING_S, ToDeck, ToServer, VERSION, decode, encode};
+use deck_core::remote::proto::{CostPiece, PING_S, SessionTitle, ToDeck, ToServer, VERSION, decode, encode};
 use deck_core::remote::slots::valid_name;
 
 use super::tmux::Tmux;
@@ -146,6 +147,16 @@ fn failed_note(code: &str, r: std::io::Result<()>) -> Vec<ToDeck> {
     r.err().map(|e| ToDeck::Note { text: format!("{code}: {:?}", e.kind()) }).into_iter().collect()
 }
 
+/// Dorthin legen, wo die Statuszeile der Sitzung den Titel sucht wie auf dem Laptop.
+fn take_titles(dirs: &Dirs, deck: &str, titles: &BTreeMap<String, SessionTitle>) -> std::io::Result<()> {
+    for name in dirs.names(deck) {
+        if let Some(t) = titles.get(&name) {
+            merge_cache(&summary_dir(&dirs.state(&name)), &t.session_id, vec![("title", t.title.clone().into())])?;
+        }
+    }
+    Ok(())
+}
+
 fn serve(dirs: &Dirs, tmux: &Tmux, w: &mut Watch, rx: &Receiver<Event>, tx: &Sender<Event>, out: &mut impl Write) -> std::io::Result<()> {
     let (mut live_due, mut heads_due, mut repos_due) = (Due(None, LIVE_EVERY), Due(None, HEADS_EVERY), Due(None, REPOS_EVERY));
     let (mut login_due, mut ping_due) = (Due(None, LOGIN_EVERY), Due(Some(Instant::now()), Duration::from_secs(PING_S)));
@@ -240,6 +251,7 @@ fn serve(dirs: &Dirs, tmux: &Tmux, w: &mut Watch, rx: &Receiver<Event>, tx: &Sen
             Event::Command(ToServer::Budget { usage, live, limits }) => {
                 send(out, &failed_note("WORKER_BUDGET_UNSAVED", workers::take_budget(dirs, &w.deck, usage, live, &limits)))?;
             }
+            Event::Command(ToServer::Titles { titles }) => send(out, &failed_note("REMOTE_TITLES_UNSAVED", take_titles(dirs, &w.deck, &titles)))?,
             Event::Command(ToServer::CheckLogin) => login_due.0 = None,
             Event::Command(ToServer::Accounts { accounts }) => {
                 let (list, failed) = accounts::apply(dirs, &w.deck, accounts);

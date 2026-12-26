@@ -8,17 +8,19 @@
 //! * **Muster `Bereich: Thema`.** Der Bereich ist der Teil des Produkts, so wie der
 //!   Entwickler ihn nennt („Kundenservice“, „Feature-Flags“), nicht das Repo. Ticket und
 //!   PR stehen nicht im Titel: die Kopfzeile „B3 · DEMO-4264 · Titel“ zeigt sie schon.
-//! * **Bremse.** Geprüft wird nur alle [`TitleRules::every`] getippten Nachrichten, das
-//!   erste Mal ab [`TitleRules::first_at`]. Ein neuer Titel gilt erst, wenn
-//!   [`TitleRules::confirm`] Prüfungen hintereinander ihn vorschlagen: eine Nebenfrage
+//! * **Bremse.** Bis zur [`TitleRules::free_until`]. getippten Nachricht ist der Titel
+//!   vorläufig und jeder Vorschlag gilt sofort. Danach wird nur alle [`TitleRules::every`]
+//!   Nachrichten geprüft, und ein neuer Titel gilt erst, wenn [`TitleRules::confirm`]
+//!   Prüfungen hintereinander ihn vorschlagen: eine Nebenfrage
 //!   ist bei der nächsten Prüfung wieder weg. Damit „derselbe Vorschlag“ wörtlich gleich
 //!   ist, bekommt das Modell den Titel und den vorgemerkten Vorschlag zum Abschreiben.
 //! * **Bereichsliste.** Damit derselbe Bereich immer gleich heißt, bekommt das Modell die
 //!   Bereiche der letzten Wochen (`areas.json` im Cache-Ordner). Es darf jederzeit einen
-//!   neuen bilden; die Liste wächst mit jedem gesetzten Titel.
+//!   neuen bilden; die Liste wächst mit jedem gesetzten Titel. Repo-Namen lehnt [`clean`] ab.
 //!
 //! Angezeigt wird der Titel über die Statuszeile (`deck-hooks/src/statusline.rs`): sie
-//! trägt ihn als `session_name` in `live.json` ein, von dort kommt er auf die Kachel.
+//! trägt ihn als `session_name` in `live.json` ein, von dort kommt er auf die Kachel. Er geht
+//! Claude Codes automatischem Titel vor, nur ein eigener Name (`/rename`) schlägt ihn.
 //! Claude Code bekommt ihn nicht als `sessionTitle`, sonst stünde er oben rechts im
 //! Eingabefeld. Für `/resume` hängt ihn `resume_title` an geschlossene Chats an.
 
@@ -34,8 +36,8 @@ use crate::text::{char_len, squash_ws, take_chars};
 /// Wann geprüft wird und wann ein Wechsel gilt.
 #[derive(Debug, Clone, Copy)]
 pub struct TitleRules {
-    /// Erste Prüfung ab so vielen getippten Nachrichten (davor gilt Claude Codes Titel).
-    pub first_at: usize,
+    /// Bis zu so vielen getippten Nachrichten gilt jeder Vorschlag sofort.
+    pub free_until: usize,
     /// Danach alle so viele getippte Nachrichten.
     pub every: usize,
     /// So viele Prüfungen hintereinander müssen denselben neuen Titel vorschlagen.
@@ -44,7 +46,7 @@ pub struct TitleRules {
 
 impl Default for TitleRules {
     fn default() -> Self {
-        TitleRules { first_at: 3, every: 3, confirm: 2 }
+        TitleRules { free_until: 3, every: 2, confirm: 2 }
     }
 }
 
@@ -94,11 +96,16 @@ pub fn clean(raw: &str) -> Option<String> {
     let t = t.trim().trim_end_matches(['.', ',', ';']).trim();
     let (area, topic) = t.split_once(':')?;
     let (area, topic) = (area.trim().trim_matches(['·', ',', '-']).trim(), topic.trim().trim_matches(['·', ',', '-']).trim());
-    if area.is_empty() || topic.is_empty() || char_len(area) > 30 {
+    if area.is_empty() || topic.is_empty() || char_len(area) > 30 || is_repo_name(area) {
         return None;
     }
     let t = format!("{area}: {topic}");
     Some(if char_len(&t) > TITLE_MAX { format!("{}…", take_chars(&t, TITLE_MAX - 1).trim_end()) } else { t })
+}
+
+/// Ein Bereich, der wie ein Repo oder Ordner geschrieben ist („my-service“, „apps/web“).
+fn is_repo_name(area: &str) -> bool {
+    area.contains(['-', '_', '/', '\\']) && !area.contains(' ') && !area.chars().any(char::is_uppercase)
 }
 
 /// Vergleichsform: Groß/klein und Leerraum zählen nicht.
@@ -115,13 +122,14 @@ pub fn area_of(title: &str) -> Option<&str> {
 /// Neuen Stand ausrechnen. `proposal` ist schon gesäubert (`clean`), `prompts` die Zahl
 /// der getippten Nachrichten. Kein Prüfzeitpunkt oder kein Vorschlag: unverändert.
 pub fn decide(state: &TitleState, proposal: Option<&str>, prompts: usize, rules: TitleRules) -> TitleState {
-    if prompts < rules.first_at || (state.checked_at > 0 && prompts < state.checked_at + rules.every) {
+    let free = prompts <= rules.free_until;
+    let gap = if free { 1 } else { rules.every };
+    if prompts == 0 || (state.checked_at > 0 && prompts < state.checked_at + gap) {
         return state.clone();
     }
     let Some(p) = proposal.filter(|p| !p.is_empty()) else { return state.clone() };
     let mut next = TitleState { checked_at: prompts, ..state.clone() };
-    if state.title.is_empty() {
-        // Der erste eigene Titel ersetzt den aus der ersten Nachricht sofort.
+    if state.title.is_empty() || free {
         next.title = p.to_string();
         next.cand.clear();
         next.hits = 0;
@@ -141,13 +149,13 @@ pub fn decide(state: &TitleState, proposal: Option<&str>, prompts: usize, rules:
 }
 
 /// Zahl der getippten Nachrichten im Transcript (ohne Unteragenten, eingespielte
-/// Meldungen und `/compact`-Zusammenfassungen): der Takt der Prüfungen.
+/// Meldungen, `/compact`-Zusammenfassungen und Anstöße des Decks): der Takt der Prüfungen.
 pub fn typed_prompts(records: &[Value]) -> usize {
     records
         .iter()
         .filter(|r| r.get("isSidechain").and_then(Value::as_bool) != Some(true))
         .filter_map(crate::claude::summarize::turn_of)
-        .filter(|(role, _)| role == "user")
+        .filter(|(role, text)| role == "user" && !crate::account_rules::is_deck_prompt(text))
         .count()
 }
 
@@ -166,7 +174,7 @@ pub fn recent_areas(dir: &Path, now: f64) -> Vec<String> {
     let mut v: Vec<(String, f64)> = m
         .into_iter()
         .filter_map(|(k, ts)| ts.as_f64().map(|t| (k, t)))
-        .filter(|(_, t)| now - t <= AREAS_DAYS * 86_400.0)
+        .filter(|(k, t)| now - t <= AREAS_DAYS * 86_400.0 && !is_repo_name(k))
         .collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1));
     v.into_iter().take(AREAS_MAX).map(|(k, _)| k).collect()
@@ -189,15 +197,15 @@ pub fn remember_area(dir: &Path, title: &str, now: f64) {
 pub fn instruction(lang: &str, state: &TitleState, areas: &[String]) -> String {
     let en = lang == "english";
     let mut out = String::from(if en {
-        "Then a fifth line:\nTitle: Area: Topic. Area is the part of the product or the tool this is about, the way the developer would name it (for example Customer service, Matrix bot, Feature flags), not the repo name. Topic says what it is about in that area, 2 to 5 words, no work step, no status. At most 45 characters. No ticket or PR numbers, no dashes. What counts is what the chat mainly works on, not the latest side question."
+        "Then a fifth line:\nTitle: Area: Topic. Area is the part of the product or the tool this is about, the way the developer would name it (for example Customer service, Matrix bot, Feature flags). Never a repo or folder name (my-service), never just the name of the company or of the whole product when the part is known. Topic says what it is about in that area, 2 to 5 words, no work step, no status. At most 45 characters. No ticket or PR numbers, no dashes. What counts is what the chat mainly works on, not the latest side question."
     } else {
-        "Danach eine fünfte Zeile:\nTitel: Bereich: Thema. Bereich ist der Teil des Produkts oder das Werkzeug, um das es geht, so wie der Entwickler ihn nennt (zum Beispiel Kundenservice, Matrixbot, Feature-Flags), nicht der Repo-Name. Thema sagt, worum es in diesem Bereich geht, 2 bis 5 Wörter, kein Arbeitsschritt, kein Status. Höchstens 45 Zeichen. Keine Ticket- oder PR-Nummern, keine Gedankenstriche. Maßgeblich ist, woran der Chat hauptsächlich arbeitet, nicht die letzte Nebenfrage."
+        "Danach eine fünfte Zeile:\nTitel: Bereich: Thema. Bereich ist der Teil des Produkts oder das Werkzeug, um das es geht, so wie der Entwickler ihn nennt (zum Beispiel Kundenservice, Matrixbot, Feature-Flags). Nie ein Repo- oder Ordnername (my-service), nie nur der Name der Firma oder des ganzen Produkts, wenn der Teil bekannt ist. Thema sagt, worum es in diesem Bereich geht, 2 bis 5 Wörter, kein Arbeitsschritt, kein Status. Höchstens 45 Zeichen. Keine Ticket- oder PR-Nummern, keine Gedankenstriche. Maßgeblich ist, woran der Chat hauptsächlich arbeitet, nicht die letzte Nebenfrage."
     });
     if !areas.is_empty() {
         out += &if en {
-            format!(" Areas already in use: {}. If one fits, use exactly that name; otherwise form a new one.", areas.join(", "))
+            format!(" Areas already in use: {}. If one fits, use exactly that name, the most specific one; otherwise form a new one.", areas.join(", "))
         } else {
-            format!(" Schon benutzte Bereiche: {}. Passt einer, nimm genau diesen Namen; sonst bilde einen neuen.", areas.join(", "))
+            format!(" Schon benutzte Bereiche: {}. Passt einer, nimm genau diesen Namen, bei mehreren den genauesten; sonst bilde einen neuen.", areas.join(", "))
         };
     }
     if !state.title.is_empty() {

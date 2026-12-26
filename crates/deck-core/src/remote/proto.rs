@@ -34,6 +34,13 @@ pub struct ServerWorker {
     pub owner: Owner,
 }
 
+/// Der Titel des Decks für das Gespräch einer Sitzung.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionTitle {
+    pub session_id: String,
+    pub title: String,
+}
+
 /// Neues aus einem Transcript für die Kostenrechnung (`crate::costs::slim`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CostPiece {
@@ -96,6 +103,8 @@ pub enum ToServer {
     Budget { usage: BTreeMap<String, Value>, live: BTreeMap<String, Value>, limits: Value },
     /// Ab jetzt [`ToDeck::Costs`] schicken; `seen` = Transcript → schon ausgewertete Bytes.
     Costs { seen: BTreeMap<String, u64> },
+    /// Titel je Sitzung, für ihre Statuszeile.
+    Titles { titles: BTreeMap<String, SessionTitle> },
     /// Die Anmeldungen jetzt neu prüfen.
     CheckLogin,
     /// Ist der Abgleich an? Ohne ihn meldet der Server Erinnerungen, Arbeit und Ports nicht.

@@ -53,3 +53,13 @@ fn a_running_session_is_read_from_its_file() {
     assert_eq!(running_session(file).as_deref(), Some("a17a483b"));
     assert_eq!(running_session(b"kaputt"), None);
 }
+
+#[test]
+fn only_a_rename_is_an_own_name() {
+    let ai = r#"{"type":"ai-title","aiTitle":"KI","sessionId":"s"}"#;
+    let named = |n: &str| format!(r#"{{"type":"custom-title","customTitle":"{n}","sessionId":"s"}}"#);
+    assert!(!has_own_name(&lines(&[ai])));
+    assert!(has_own_name(&lines(&[&named("Mein Name"), ai])), "auch wenn danach noch ein automatischer kommt");
+    assert!(!has_own_name(&lines(&[&named("Alter Titel (Branch 2)"), ai])));
+    assert!(has_own_name(&lines(&[&named("Alter Titel (Branch)"), &named("Mein Name")])), "der letzte zählt");
+}

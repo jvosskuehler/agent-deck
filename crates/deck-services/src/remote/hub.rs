@@ -14,7 +14,7 @@ use deck_core::paths::{load_json, save_json};
 use deck_core::remote::Remote;
 use deck_core::remote::accounts::{AccountLogin, LoginState, ServerAccount};
 use deck_core::remote::launch::{retry_after, server_program};
-use deck_core::remote::proto::{ServerWorker, ToServer};
+use deck_core::remote::proto::{ServerWorker, SessionTitle, ToServer};
 use deck_core::remote::slots::{FILE, RemoteSlots, fresh_name};
 
 use super::bundle::Bundle;
@@ -29,6 +29,7 @@ mod call;
 mod link;
 mod sessions;
 mod synced;
+mod titles;
 
 pub use call::is_busy;
 
@@ -91,6 +92,8 @@ struct Inner {
     plugins: Option<deck_core::remote::sync::Plugins>,
     /// Zuletzt geschickter Verbrauch ([`ToServer::Budget`]).
     budget: Option<ToServer>,
+    /// Zuletzt geschickte Titel ([`ToServer::Titles`]).
+    titles: BTreeMap<String, SessionTitle>,
     /// Sitzung → verlangter Neustart (`ServerSpec::renew`).
     renews: BTreeMap<String, u64>,
     /// Fassung der Programme auf dem Server.

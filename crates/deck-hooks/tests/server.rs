@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use deck_core::remote::launch::{EXIT_BUSY, GitCall, encode};
-use deck_core::remote::proto::{ToDeck, ToServer};
+use deck_core::remote::proto::{SessionTitle, ToDeck, ToServer};
 use server_support::*;
 
 #[test]
@@ -89,6 +89,21 @@ fn the_feed_reports_the_state_the_transcript_the_branch_and_ends_a_session() {
     f.until("beendet", |m| matches!(m, ToDeck::Killed { .. }));
     assert_eq!(b.tmux(&["list-sessions"]), "");
     assert!(!b.home().join(".local/share/agent-deck/sessions/d1-A1-1").exists());
+}
+
+#[test]
+fn a_title_of_the_deck_lands_where_the_status_line_of_its_session_looks() {
+    let b = Box_::new();
+    let _win = b.attach(&b.spec("d1-A1-1", &[]));
+    let sessions = b.home().join(".local/share/agent-deck/sessions");
+    wait("Sitzung", || sessions.join("d1-A1-1/state").exists());
+    let mut f = Feed::open(&b, start(&b));
+    f.until("Begrüßung", |m| matches!(m, ToDeck::Hello { .. }));
+    let title = |t: &str| SessionTitle { session_id: "s1".into(), title: t.into() };
+    f.send(ToServer::Titles { titles: [("d1-A1-1".into(), title("Mails: Spam")), ("d1-A9-9".into(), title("x"))].into() });
+    let file = sessions.join("d1-A1-1/state/summaries/s1.json");
+    wait("Titel", || std::fs::read_to_string(&file).is_ok_and(|t| t.contains("Mails: Spam")));
+    assert!(!sessions.join("d1-A9-9").exists(), "eine beendete Sitzung lebt davon nicht auf");
 }
 
 #[test]

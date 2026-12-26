@@ -104,7 +104,7 @@ fn is_branch_title(line: &[u8]) -> bool {
 }
 
 /// „Titel (Branch)“ oder „Titel (Branch 2)“.
-fn is_branch_name(name: &str) -> bool {
+pub(crate) fn is_branch_name(name: &str) -> bool {
     let Some(rest) = name.strip_suffix(')') else { return false };
     let Some(at) = rest.rfind("(Branch") else { return false };
     let number = &rest[at + "(Branch".len()..];
