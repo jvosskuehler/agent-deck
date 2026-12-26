@@ -101,25 +101,6 @@ fn the_feed_ends_with_its_connection() {
 }
 
 #[test]
-fn adopted_rules_never_overwrite_without_keeping_the_old_file() {
-    let b = Box_::new();
-    let inc = b.home().join(".local/share/agent-deck/incoming/.claude");
-    let dst = b.home().join(".claude/CLAUDE.md");
-    std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
-    std::fs::write(&dst, "vom Server").unwrap();
-    for text in ["eins", "zwei"] {
-        std::fs::create_dir_all(inc.join("rules")).unwrap();
-        std::fs::write(inc.join("CLAUDE.md"), text).unwrap();
-        std::fs::write(inc.join("rules/a.md"), "neu").unwrap();
-        assert!(b.server(&["adopt"]).status().unwrap().success());
-    }
-    assert_eq!(std::fs::read_to_string(&dst).unwrap(), "zwei");
-    assert_eq!(std::fs::read_to_string(b.home().join(".claude/CLAUDE.md.before-agent-deck")).unwrap(), "vom Server");
-    assert_eq!(std::fs::read_to_string(b.home().join(".claude/rules/a.md")).unwrap(), "neu");
-    assert!(!b.home().join(".local/share/agent-deck/incoming").exists());
-}
-
-#[test]
 fn a_worktree_somebody_works_in_is_never_removed_and_uncommitted_work_never_lost() {
     let b = Box_::new();
     let sh = |line: &str| {

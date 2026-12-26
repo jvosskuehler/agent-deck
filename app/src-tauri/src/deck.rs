@@ -217,6 +217,7 @@ impl Deck {
         self.settle_moves(now);
         let mut view = self.view(now);
         self.sync_restore(&view, now);
+        self.drive_to_server(&view, now);
         // Wer auf ein anderes Konto soll und gerade nichts tut, zieht jetzt um.
         self.drive_moves(&view, now);
         self.drive_model_fallback(&view, now);
@@ -233,6 +234,7 @@ impl Deck {
         self.services.prefetch(now, &sessions, &settled, self.lang);
         // Erst jetzt: alles darüber richtet sich nach dem eigenen Status der Chats.
         self.fill_quiet_tiles(&mut view, now);
+        self.mark_leaving(&mut view);
         view
     }
 

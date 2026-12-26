@@ -7,10 +7,12 @@
 //! * [`accounts`]: die Claude-Konten des Laptops auf dem Server.
 //! * [`host`]: Adresse des Servers und die Argumente für `ssh`.
 //! * [`launch`]: was Fenster und Server zum Start bekommen.
+//! * [`moving`]: ein Chat zieht vom Laptop auf den Server um.
 //! * [`slots`]: welche Sitzung auf dem Server zu welchem Slot gehört.
 //! * [`proto`]: was Server und Deck über die ständige Verbindung austauschen.
 //! * [`probe`]: Prüfung des Servers im Einstellungsfenster.
 //! * [`ssh_config`]: Server, die der Laptop schon kennt, als Vorschläge.
+//! * [`sync`]: gleiche Regeln, Erinnerungen und Projekte auf beiden Seiten.
 //!
 //! **Spiegel.** Hooks und Transcripts liegen auf dem Server. Der Server schickt, was sich
 //! ändert, und das Deck legt es unter `<App-Ordner>\remote\<Server>\…` ab, Pfad für Pfad
@@ -20,10 +22,13 @@ pub mod accounts;
 pub mod choice;
 pub mod host;
 pub mod launch;
+pub mod crew;
+pub mod moving;
 pub mod probe;
 pub mod proto;
 pub mod slots;
 pub mod ssh_config;
+pub mod sync;
 pub mod view;
 
 use serde_json::{Map, Value, json};
@@ -98,6 +103,16 @@ pub fn is_plain_path(p: &str) -> bool {
     p.starts_with('/') && !p.contains('\0') && p.split('/').all(|c| c != ".." && c != ".")
 }
 
+/// Der Linux-Pfad `p` unterhalb von `root` (Windows-Pfad).
+fn under(root: &str, p: &str) -> String {
+    let mut out = root.to_string();
+    for part in p.split('/').filter(|c| !c.is_empty()) {
+        out.push('\\');
+        out.push_str(&escape(part));
+    }
+    out
+}
+
 impl Remote {
     /// Aus `deck_settings.json`; `None` ohne brauchbaren Eintrag. `app_dir` = App-Ordner.
     pub fn from_settings(s: &Map<String, Value>, app_dir: &str) -> Option<Remote> {
@@ -123,12 +138,7 @@ impl Remote {
         if !is_plain_path(p) {
             return p.to_string();
         }
-        let mut out = self.mirror.clone();
-        for part in p.split('/').filter(|c| !c.is_empty()) {
-            out.push('\\');
-            out.push_str(&escape(part));
-        }
-        out
+        under(&self.mirror, p)
     }
 
     /// Platz im Spiegel → Linux-Pfad; ein Linux-Pfad bleibt. `None`: liegt woanders.
@@ -155,6 +165,17 @@ impl Remote {
     /// Claudes Transcripts im Spiegel.
     pub fn projects_dir(&self) -> String {
         self.to_windows(&format!("{}/.claude/projects", self.home))
+    }
+
+    /// Verbrauch aller Transcripts dort, gekürzt (`costs::slim`), aufgebaut wie `projects`.
+    pub fn costs_dir(&self) -> String {
+        format!("{}\\costs", self.mirror)
+    }
+
+    /// Platz eines Transcripts (Pfad unter `projects`) in [`Remote::costs_dir`]; `None`: kein sauberer Pfad.
+    pub fn cost_file(&self, path: &str) -> Option<String> {
+        let p = format!("/{path}");
+        (is_plain_path(&p) && p.ends_with(".jsonl")).then(|| under(&self.costs_dir(), &p))
     }
 }
 

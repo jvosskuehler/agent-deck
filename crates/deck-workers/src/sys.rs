@@ -1,6 +1,6 @@
 //! Was der Aufseher nach außen tut, hinter Traits: Junctions, claude starten, Konten und
-//! Auslastung lesen, Zeit. Die echten Fassungen stehen in [`super::real`], Tests nehmen
-//! Attrappen.
+//! Auslastung lesen, Zeit. Die echten Fassungen stehen je
+//! System woanders (`lib.rs`), Tests nehmen Attrappen.
 
 use std::io;
 use std::path::{Path, PathBuf};

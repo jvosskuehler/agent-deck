@@ -13,7 +13,7 @@ use deck_core::git_head::parse_gitdir;
 use deck_core::remote::accounts::ServerAccount;
 use deck_core::remote::proto::{Live, STATE_FILES, ToDeck};
 
-use super::{Dirs, accounts};
+use super::{Dirs, accounts, workers};
 use super::session::load_spec;
 
 /// Größtes Stück eines Transcripts je Nachricht.
@@ -242,14 +242,15 @@ impl Watch {
         accounts::account_of(dirs, &self.accounts, &load_spec(dirs, name)?)
     }
 
-    /// Verbrauch, den die Statuszeilen der Sitzungen seit dem letzten Blick schrieben.
+    /// Verbrauch, den Statuszeilen und Arbeiter seit dem letzten Blick schrieben.
     pub fn usage(&mut self, dirs: &Dirs) -> Vec<ToDeck> {
         if self.accounts.is_empty() {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for name in dirs.names(&self.deck) {
-            for e in fs::read_dir(dirs.state(&name).join(usage_live::DIR_NAME)).into_iter().flatten().flatten() {
+        let chats = dirs.names(&self.deck).into_iter().map(|n| (dirs.state(&n), Some(n)));
+        for (folder, name) in chats.chain([(workers::root(dirs, &self.deck), None)]) {
+            for e in fs::read_dir(folder.join(usage_live::DIR_NAME)).into_iter().flatten().flatten() {
                 let path = e.path();
                 let Some(now) = stamp(&path).filter(|_| path.extension().is_some_and(|x| x == "json")) else { continue };
                 if self.usage.get(&path) == Some(&now) {
@@ -258,10 +259,12 @@ impl Watch {
                 // Eine Sitzung ohne Kontoangabe schreibt immer unter `main`, wem die
                 // Anmeldung auf dem Server auch gehört.
                 let id = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                let account = match load_spec(dirs, &name) {
-                    Some(s) if s.account.is_some() => Some(id).filter(|id| self.accounts.iter().any(|a| a.id == *id)),
-                    Some(s) => accounts::account_of(dirs, &self.accounts, &s),
-                    None => None,
+                let own = Some(id).filter(|id| self.accounts.iter().any(|a| a.id == *id));
+                let account = match name.as_ref().map(|n| load_spec(dirs, n)) {
+                    None => own,
+                    Some(Some(s)) if s.account.is_some() => own,
+                    Some(Some(s)) => accounts::account_of(dirs, &self.accounts, &s),
+                    Some(None) => None,
                 };
                 let Ok(text) = fs::read_to_string(&path) else { continue };
                 self.usage.insert(path, now);

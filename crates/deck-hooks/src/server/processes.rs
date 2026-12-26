@@ -22,6 +22,11 @@ fn read(pid: u32) -> Option<Entry> {
     (!gone).then_some(Entry { pid, parent: fields.get(1)?.parse().ok()?, started: fields.get(19)?.parse().ok()? })
 }
 
+/// Startzeit in Takten seit dem Hochfahren; `None` = es gibt ihn nicht (mehr).
+pub fn started(pid: u32) -> Option<u64> {
+    read(pid).map(|e| e.started)
+}
+
 /// `roots` und alles, was sie gestartet haben. Ohne Prozesse anderer Nutzer (`sudo`): die
 /// ließen sich nicht beenden, und `claude` ist nie einer davon.
 pub fn family(roots: &[u32]) -> Vec<Process> {

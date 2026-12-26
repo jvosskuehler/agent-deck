@@ -11,8 +11,11 @@ use crate::field::{flag, text};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Init { session_id: String },
-    /// `doing` = Tätigkeit in Worten ([`super::doing`]), wenn ein Werkzeug darin steht.
-    Assistant { doing: Option<String> },
+    /// `doing` = Tätigkeit in Worten ([`super::doing`]), wenn ein Werkzeug darin steht;
+    /// `tools` = so viele Werkzeuge beginnen damit. Die eines Unteragenten zählen nicht.
+    Assistant { doing: Option<String>, tools: usize },
+    /// So viele Werkzeuge der Sitzung selbst sind fertig.
+    ToolsDone(usize),
     Result { is_error: bool, subtype: String, text: String },
     RateLimit(Live),
     /// Wie viele Hintergrundaufgaben gerade laufen (`background_tasks_changed`).
@@ -28,6 +31,7 @@ impl Event {
         match self {
             Event::Init { .. } => "init".into(),
             Event::Assistant { .. } => "assistant".into(),
+            Event::ToolsDone(_) => "user".into(),
             Event::Result { .. } => "result".into(),
             Event::RateLimit(_) => "rate_limit".into(),
             Event::Background { .. } => "background_tasks_changed".into(),
@@ -37,6 +41,15 @@ impl Event {
     }
 }
 
+/// Wie viele Blöcke dieser Art eine Zeile der Sitzung selbst enthält.
+fn blocks(v: &Value, kind: &str) -> usize {
+    if text(v.get("parent_tool_use_id")).is_some() {
+        return 0;
+    }
+    let content = v.get("message").and_then(|m| m.get("content")).and_then(Value::as_array);
+    content.map_or(0, |c| c.iter().filter(|b| text(b.get("type")) == Some(kind)).count())
+}
+
 /// Eine Zeile lesen; keine JSON-Zeile oder ohne `type` = `None`.
 pub fn parse(line: &str, now: f64) -> Option<Event> {
     let v: Value = serde_json::from_str(line.trim()).ok()?;
@@ -44,7 +57,8 @@ pub fn parse(line: &str, now: f64) -> Option<Event> {
     let subtype = text(v.get("subtype")).unwrap_or("");
     Some(match (kind, subtype) {
         ("system", "init") => Event::Init { session_id: text(v.get("session_id"))?.to_string() },
-        ("assistant", _) => Event::Assistant { doing: super::doing::doing(&v) },
+        ("assistant", _) => Event::Assistant { doing: super::doing::doing(&v), tools: blocks(&v, "tool_use") },
+        ("user", _) if blocks(&v, "tool_result") > 0 => Event::ToolsDone(blocks(&v, "tool_result")),
         ("result", _) => Event::Result {
             is_error: flag(v.get("is_error")),
             subtype: subtype.to_string(),

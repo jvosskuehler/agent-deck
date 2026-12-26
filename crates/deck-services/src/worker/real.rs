@@ -1,31 +1,27 @@
-//! Die echten Fassungen der Traits aus [`super::sys`].
+//! Die Windows-Fassungen der Traits aus `deck_workers::sys`.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::process::{Command, Stdio};
 
-use deck_core::account_choice::Standing;
 use deck_core::accounts::{self, MAIN};
-use deck_core::claude::usage::{self, UsageSnapshot};
 use deck_core::claude::usage_live::{self, Live};
 use deck_core::i18n::Lang;
-use deck_core::isotime::parse_iso;
 use deck_core::paths::{SETTINGS_FILE, load_json};
-use deck_core::worker::args::CLEARED_ENV;
 use deck_core::worker::limits::Limits;
 use deck_core::worker::record::Proc;
-use deck_win::junction;
+use deck_win::junction::{self, Entry};
+use deck_workers::child;
+use deck_workers::ledger::{self, Known};
 use serde_json::{Map, Value};
 
 use super::files::read_limits;
-use super::places::{Places, remove_slot};
-use super::sys::{AccountInfo, ClaudeProc, Clock, Launcher, Ledger, Line, Links};
+use super::places::Places;
+use super::sys::{AccountInfo, ClaudeProc, Launcher, Ledger, Links};
 use crate::guard;
-use crate::usage::per_account;
-use crate::usage::shared::{CACHE_FILE, default_dir};
+use crate::usage::per_account::usage_cache;
+use crate::usage::shared::default_dir;
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -55,7 +51,11 @@ impl Links for DiskLinks {
 
     fn remove(&self, link: &Path) -> io::Result<bool> {
         guard::check("Slot-Junction entfernen")?;
-        remove_slot(link)
+        // Nur `remove_dir` auf die Verknüpfung selbst, nie rekursiv.
+        match junction::entry(link) {
+            Entry::DirLink => std::fs::remove_dir(link).map(|()| true),
+            _ => Ok(false),
+        }
     }
 }
 
@@ -66,72 +66,9 @@ pub struct ClaudeLauncher {
 impl Launcher for ClaudeLauncher {
     fn spawn(&self, args: &[String], cwd: &Path, config_dir: &Path) -> io::Result<Box<dyn ClaudeProc>> {
         guard::check("claude starten")?;
-        let mut cmd = Command::new(&self.exe);
-        cmd.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        for key in CLEARED_ENV {
-            cmd.env_remove(key);
-        }
-        cmd.env("CLAUDE_CONFIG_DIR", config_dir).creation_flags(CREATE_NO_WINDOW);
-        let mut child = cmd.spawn()?;
-        let pid = child.id();
-        let started = deck_win::procs::process_start(pid).unwrap_or(0);
-        let lines = read_lines(child.stdout.take().ok_or_else(|| other("kein stdout"))?);
-        if let Some(mut err) = child.stderr.take() {
-            // Nur leeren, damit claude nicht an einem vollen Puffer hängt; der Text kann aus dem Verlauf stammen.
-            std::thread::spawn(move || io::copy(&mut err, &mut io::sink()));
-        }
-        let stdin = child.stdin.take();
-        Ok(Box::new(RealProc { child, stdin, lines, proc: Proc { pid, started } }))
-    }
-}
-
-fn read_lines(out: impl Read + Send + 'static) -> Receiver<String> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(out).lines() {
-            let Ok(line) = line else { break };
-            if tx.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    rx
-}
-
-struct RealProc {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    lines: Receiver<String>,
-    proc: Proc,
-}
-
-impl ClaudeProc for RealProc {
-    fn proc(&self) -> Proc {
-        self.proc
-    }
-
-    fn send(&mut self, line: &str) -> io::Result<()> {
-        let stdin = self.stdin.as_mut().ok_or_else(|| other("stdin ist zu"))?;
-        stdin.write_all(line.as_bytes())?;
-        stdin.write_all(b"\n")?;
-        stdin.flush()
-    }
-
-    fn close_stdin(&mut self) {
-        self.stdin = None;
-    }
-
-    fn next_line(&mut self, wait: Duration) -> Line {
-        match self.lines.recv_timeout(wait) {
-            Ok(l) => Line::Text(l),
-            Err(RecvTimeoutError::Timeout) => Line::Idle,
-            Err(RecvTimeoutError::Disconnected) => Line::Closed,
-        }
-    }
-
-    fn wait_exit(&mut self) -> Option<i32> {
-        self.stdin = None;
-        self.child.wait().ok().and_then(|s| s.code())
+        let mut cmd = child::command(&self.exe, args, cwd, config_dir);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        child::spawn(cmd, deck_win::procs::process_start)
     }
 }
 
@@ -154,7 +91,7 @@ impl DiskLedger {
         DiskLedger { claude_dir: deck_core::paths::claude_dir_in(inherited.as_deref(), &home), app_dir, home, usage_dir: default_dir(), places: places.clone() }
     }
 
-    fn settings(&self) -> Map<String, Value> {
+    pub fn settings(&self) -> Map<String, Value> {
         load_json(&self.app_dir.join(SETTINGS_FILE)).and_then(|v| v.as_object().cloned()).unwrap_or_default()
     }
 
@@ -162,13 +99,9 @@ impl DiskLedger {
         self.app_dir.join("state")
     }
 
-    fn snapshot(&self, id: &str, now: f64) -> Option<UsageSnapshot> {
-        let file = if id == MAIN { self.usage_dir.join(CACHE_FILE) } else { per_account::cache_dir(&self.usage_dir, id).join(CACHE_FILE) };
-        let cache = load_json(&file)?;
-        let data = cache.get("data").filter(|d| d.is_object())?;
-        let mut snap = UsageSnapshot::default();
-        usage::apply(&mut snap, data, cache.get("data_ts").and_then(Value::as_f64), None, now, Lang::German);
-        Some(snap)
+    /// Der Cache des Pollers für dieses Konto.
+    fn cache(&self, id: &str) -> Option<Value> {
+        load_json(&usage_cache(&self.usage_dir, id))
     }
 }
 
@@ -182,13 +115,8 @@ impl Ledger for DiskLedger {
                 let claude_json = if a.id == MAIN { self.home.join(".claude.json") } else { a.dir.join(".claude.json") };
                 // Wie im Deck: das Hauptkonto zählt immer als angemeldet (API-Schlüssel ohne `.credentials.json`).
                 let signed_in = a.id == MAIN || crate::account_dirs::sign_in_at(&a.dir.join(".credentials.json"), &claude_json).signed_in;
-                let snap = self.snapshot(&a.id, now);
-                let live = usage_live::read(&self.state_dir(), &a.id);
-                let mut resets: Vec<f64> = snap.iter().flat_map(|s| &s.limits).filter_map(|l| l.resets_at.as_deref().and_then(parse_iso)).collect();
-                resets.extend(live.iter().flat_map(|l| [l.session, l.week]).flatten().filter_map(|w| w.resets_at));
-                resets.extend(limits.week.get(&a.id).and_then(|l| l.until));
-                let standing = limits.apply(&a.id, Standing::of(snap.as_ref(), live.as_ref(), now), now);
-                AccountInfo { standing, models: deck_core::model_limit::ModelLimits::of(snap.as_ref(), &[], now), id: a.id, dir: a.dir, signed_in, resets }
+                let (cache, live) = (self.cache(&a.id), usage_live::read(&self.state_dir(), &a.id));
+                ledger::info(Known { id: a.id, dir: a.dir, signed_in, cache, live }, &limits, now)
             })
             .collect()
     }
@@ -202,27 +130,20 @@ impl Ledger for DiskLedger {
     }
 }
 
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> f64 {
-        crate::fsutil::now_unix()
-    }
-
-    fn sleep(&self, secs: f64) {
-        std::thread::sleep(Duration::from_secs_f64(secs.max(0.0)));
-    }
-}
-
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
 pub struct SystemProcs;
 
+/// Lebt genau dieser Prozess noch (PID und Startzeit)?
+pub fn alive(p: Proc) -> bool {
+    deck_win::procs::process_start(p.pid) == Some(p.started)
+}
+
 impl super::control::Procs for SystemProcs {
     fn alive(&self, p: Proc) -> bool {
-        deck_win::procs::process_start(p.pid) == Some(p.started)
+        alive(p)
     }
 
     fn kill(&self, p: Proc) -> io::Result<()> {

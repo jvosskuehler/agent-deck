@@ -8,7 +8,7 @@ use crate::remote::bundle::PROGRAMS;
 use crate::remote::ssh::{Link, Output};
 use deck_core::remote::host::Host;
 use deck_core::claude::session_copy::Owner;
-use deck_core::remote::proto::Live;
+use deck_core::remote::proto::{CostPiece, Live};
 use std::io::Read;
 use std::sync::mpsc::Receiver;
 
@@ -19,6 +19,10 @@ struct FakeSsh {
     dead: Mutex<bool>,
     uploads: Mutex<usize>,
     links: Mutex<Vec<Far>>,
+    /// Antworten auf einzelne Aufrufe und was dabei ankam.
+    answers: Mutex<BTreeMap<&'static str, String>>,
+    calls: Mutex<Vec<(String, Vec<u8>)>>,
+    forwards: Mutex<Vec<u16>>,
 }
 
 struct Far {
@@ -52,8 +56,24 @@ impl Write for Hears {
     }
 }
 
+impl FakeSsh {
+    fn called(&self, what: &str) -> usize {
+        self.calls.lock().unwrap().iter().filter(|c| c.0.starts_with(what)).count()
+    }
+}
+
 impl Ssh for FakeSsh {
-    fn run(&self, _: &Host, _: &str, _: &[u8], _: Duration) -> Result<Output, String> {
+    fn forward(&self, _: &Host, port: u16) -> Result<Link, String> {
+        self.forwards.lock().unwrap().push(port);
+        Ok(Link { input: Box::new(std::io::sink()), output: Box::new(std::io::empty()), finish: Box::new(|| (0, String::new())), abort: Box::new(|| {}) })
+    }
+
+    fn run(&self, _: &Host, command: &str, input: &[u8], _: Duration) -> Result<Output, String> {
+        let word = command.split(' ').nth(1).unwrap_or_default();
+        if let Some(a) = self.answers.lock().unwrap().get(word) {
+            self.calls.lock().unwrap().push((command.split_once(' ').unwrap().1.into(), input.to_vec()));
+            return Ok(Output { stdout: a.clone(), ..Output::default() });
+        }
         *self.uploads.lock().unwrap() += 1;
         *self.installed.lock().unwrap() = true;
         Ok(Output::default())
@@ -100,7 +120,7 @@ fn wait(what: &str, mut f: impl FnMut() -> bool) {
 impl World {
     fn new(mode: bool) -> World {
         let dir = tempfile::tempdir().unwrap();
-        let p = HubPaths { state_dir: dir.path().join("state"), linux_dir: dir.path().join("linux"), claude_dir: dir.path().join("claude") };
+        let p = HubPaths { state_dir: dir.path().join("state"), linux_dir: dir.path().join("linux"), claude_dir: dir.path().join("claude"), app_dir: dir.path().join("app"), usage_dir: dir.path().join("usage") };
         std::fs::create_dir_all(&p.linux_dir).unwrap();
         std::fs::create_dir_all(&p.state_dir).unwrap();
         for f in PROGRAMS {
@@ -135,6 +155,12 @@ impl Far {
     fn say(&self, m: ToDeck) {
         let _ = self.say.send(encode(&m).into_bytes());
     }
+    /// Womit jede Verbindung beginnt: was das Deck von Zuständen und Transcripts schon hat.
+    fn start(&self) -> (ToServer, BTreeMap<String, u64>) {
+        let start = self.hear();
+        let ToServer::Costs { seen } = self.hear() else { panic!("Stand der Kosten fehlt") };
+        (start, seen)
+    }
     fn hear(&self) -> ToServer {
         decode(&String::from_utf8(self.heard.recv_timeout(Duration::from_secs(10)).unwrap()).unwrap()).unwrap()
     }
@@ -149,7 +175,7 @@ fn missing_programs_are_copied_once_and_the_state_reaches_the_slot() {
     let w = World::new(true);
     let far = w.far();
     assert_eq!(*w.ssh.uploads.lock().unwrap(), 1);
-    assert!(matches!(far.hear(), ToServer::Start { deck, .. } if deck == "d1"));
+    assert!(matches!(far.start(), (ToServer::Start { deck, .. }, _) if deck == "d1"));
     far.say(ToDeck::Hello { v: 1, now: unix_now() });
     wait("verbunden", || w.hub.status().link == LinkState::Up);
     let name = w.hub.open("A1", None, None);
@@ -174,7 +200,7 @@ fn closing_offline_ends_the_session_as_soon_as_the_server_is_back() {
     *w.ssh.dead.lock().unwrap() = false;
     w.hub.retry_now();
     let far = w.far();
-    assert!(matches!(far.hear(), ToServer::Start { .. }));
+    let _ = far.start();
     assert_eq!(far.hear(), ToServer::Kill { name: name.clone() });
     far.say(file(&name));
     far.say(ToDeck::Killed { name });
@@ -213,6 +239,21 @@ fn a_gap_in_a_transcript_reconnects_with_the_real_length() {
 }
 
 #[test]
+fn costs_land_on_disk_and_the_next_connection_goes_on_from_there() {
+    let w = World::new(true);
+    let far = w.far();
+    assert!(far.start().1.is_empty());
+    let piece = CostPiece { path: "p/a.jsonl".into(), to: 700, lines: "{}\n".into() };
+    far.say(ToDeck::Costs { pieces: vec![piece] });
+    let file = PathBuf::from(w.remote.cost_file("p/a.jsonl").unwrap());
+    wait("Kosten", || std::fs::read_to_string(&file).is_ok_and(|t| t == "{}\n"));
+    drop(far.say.send(vec![]));
+    wait("getrennt", || matches!(w.hub.status().link, LinkState::Down(_)));
+    w.hub.retry_now();
+    assert_eq!(w.far().start().1, BTreeMap::from([("p/a.jsonl".to_string(), 700)]));
+}
+
+#[test]
 fn git_never_runs_on_another_server_than_the_one_it_was_meant_for() {
     let w = World::new(false);
     let before = *w.ssh.uploads.lock().unwrap();
@@ -228,11 +269,12 @@ fn the_accounts_go_out_with_every_connection_and_their_state_comes_back() {
     let w = World::new(true);
     let list = vec![ServerAccount { id: "main".into(), ..Default::default() }, ServerAccount { id: "zwei".into(), ..Default::default() }];
     let far = w.far();
-    let _ = far.hear();
+    let _ = far.start();
     far.say(ToDeck::Hello { v: 1, now: unix_now() - 100.0 });
     w.hub.set_accounts(list.clone());
     w.hub.set_accounts(list.clone());
     assert_eq!(far.hear(), ToServer::Accounts { accounts: list.clone() });
+    assert!(matches!(far.hear(), ToServer::Budget { .. }));
     assert_eq!(w.hub.status().login("zwei"), None);
     let state = |id: &str, state| AccountLogin { id: id.into(), state, until: None };
     far.say(ToDeck::Logins { accounts: vec![state("main", LoginState::SignedIn), state("zwei", LoginState::Expired)] });
@@ -260,7 +302,7 @@ fn the_accounts_go_out_with_every_connection_and_their_state_comes_back() {
     *w.ssh.dead.lock().unwrap() = false;
     w.hub.retry_now();
     let far = w.far();
-    let _ = far.hear();
+    let _ = far.start();
     assert_eq!(far.hear(), ToServer::Accounts { accounts: list });
 }
 
@@ -306,3 +348,34 @@ fn somebody_else_under_the_same_id_counts_as_unchecked_until_the_server_says_so(
     w.hub.set_accounts(vec![owned("b")]);
     assert_eq!(w.hub.status().login("main"), None);
 }
+
+#[test]
+fn workers_on_the_server_get_the_laptops_usage_and_limits_and_show_up_here() {
+    let w = World::new(true);
+    let at = |p: &str| w.dir.path().join(p);
+    save_json(&at("app/worker_limits.json"), &serde_json::json!({"max_workers": 3, "week": {"zwei": {"percent": 98}}})).unwrap();
+    save_json(&at("usage/accounts/zwei/usage.json"), &serde_json::json!({"data": {"five_hour": {}}, "data_ts": 1000.0, "account": "geheim"})).unwrap();
+    let far = w.far();
+    let _ = far.start();
+    w.hub.set_accounts(vec![ServerAccount { id: "zwei".into(), ..Default::default() }]);
+    let _ = far.hear();
+    far.say(ToDeck::Hello { v: 1, now: unix_now() - 100.0 });
+    let ToServer::Budget { usage, live, limits } = far.hear() else { panic!("kein Verbrauch") };
+    assert!((usage["zwei"]["data_ts"].as_f64().unwrap() - 900.0).abs() < 5.0, "nach der Uhr des Servers");
+    assert!(usage["zwei"].get("account").is_none() && live.is_empty());
+    assert_eq!((&limits["max_workers"], &limits["week"]["zwei"]["percent"]), (&3.into(), &98.into()));
+
+    let worker = ServerWorker { name: "w1".into(), phase: deck_core::worker::record::Phase::Running, owner: Default::default() };
+    far.say(ToDeck::Workers { all: vec![worker.clone()] });
+    wait("Arbeiter", || w.hub.workers() == [worker.clone()]);
+
+    // Unverändert bleibt es still, eine neue Antwort geht mit dem nächsten Lebenszeichen hinaus.
+    far.say(ToDeck::Ping);
+    let live = deck_core::claude::usage_live::Live { ts: unix_now(), session: Some(deck_core::claude::usage_live::Window { percent: 77, resets_at: None }), week: None };
+    std::thread::sleep(Duration::from_millis(50));
+    deck_core::claude::usage_live::write(&w.state(""), "zwei", live).unwrap();
+    far.say(ToDeck::Ping);
+    assert!(matches!(far.hear(), ToServer::Budget { live, .. } if live["zwei"]["session"]["percent"] == 77));
+}
+
+mod synced;

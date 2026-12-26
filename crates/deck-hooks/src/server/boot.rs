@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::session::{self, ended, load_spec};
 use super::tmux::Tmux;
-use super::{Dirs, own_bin};
+use super::{Dirs, own_bin, workers};
 
 const UNIT: &str = "agent-deck-sessions.service";
 /// `KillMode=process`: die `tmux`-Sitzungen gehören zu diesem Dienst und sollen ein
@@ -40,6 +40,7 @@ pub fn boot(dirs: &Dirs) {
             eprintln!("REMOTE_BOOT_FAILED {name}: {e}");
         }
     }
+    workers::resume_lost(dirs);
 }
 
 /// Dienst eintragen und `bin/current` auf diese Fassung zeigen lassen. Ohne systemd

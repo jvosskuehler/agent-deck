@@ -16,6 +16,6 @@ export type Helper = { id: string; title: string; doing: string; startedAt: numb
 
 declare module 'claude-code' {
   interface PluginState {
-    'arbeiter-zeile': { workers: Worker[]; helpers: Helper[]; now: number; isOpen: boolean }
+    'arbeiter-zeile': { workers: Worker[]; helpers: Helper[]; now: number; isOpen: boolean; picked: string }
   }
 }

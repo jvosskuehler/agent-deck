@@ -22,7 +22,7 @@ fn ev(line: &str) -> Event {
 fn the_stream_lines_the_supervisor_needs_are_recognised() {
     let cases: &[(&str, Event)] = &[
         (r#"{"type":"system","subtype":"init","session_id":"s1"}"#, Event::Init { session_id: "s1".into() }),
-        (r#"{"type":"assistant","message":{}}"#, Event::Assistant { doing: None }),
+        (r#"{"type":"assistant","message":{}}"#, Event::Assistant { doing: None, tools: 0 }),
         (
             r#"{"type":"result","subtype":"success","is_error":false,"result":"fertig"}"#,
             Event::Result { is_error: false, subtype: "success".into(), text: "fertig".into() },
@@ -70,7 +70,7 @@ fn result(is_error: bool, subtype: &str) -> Event {
 fn stdin_closes_only_after_a_result_with_no_open_turn_and_no_background_task() {
     let init = Event::Init { session_id: "s".into() };
     let cases: Vec<(&str, Vec<Event>, bool)> = vec![
-        ("noch keine Antwort", vec![init.clone(), Event::Assistant { doing: None }], false),
+        ("noch keine Antwort", vec![init.clone(), Event::Assistant { doing: None, tools: 0 }], false),
         ("Ergebnis, nichts im Hintergrund", vec![init.clone(), result(false, "success")], true),
         ("Ergebnis, aber ein Unteragent läuft", vec![Event::Background { running: 1 }, result(false, "success")], false),
         (
@@ -95,7 +95,7 @@ fn stdin_closes_only_after_a_result_with_no_open_turn_and_no_background_task() {
 fn an_ending_is_done_only_after_a_clean_result_and_a_crash_or_api_error_is_retried() {
     let cases: Vec<(&str, Vec<Event>, Ending)> = vec![
         ("sauber fertig", vec![result(false, "success")], Ending::Done),
-        ("Absturz ohne Ergebnis", vec![Event::Assistant { doing: None }], Ending::Retry),
+        ("Absturz ohne Ergebnis", vec![Event::Assistant { doing: None, tools: 0 }], Ending::Retry),
         ("Absturz mit laufendem Unteragenten", vec![Event::Background { running: 1 }, result(false, "success")], Ending::Retry),
         ("Limit oder API-Fehler", vec![result(true, "success")], Ending::Retry),
         ("Rundengrenze erreicht", vec![result(true, "error_max_turns")], Ending::Failed),

@@ -50,7 +50,7 @@ impl Links for FakeLinks {
 pub(super) struct FakeLauncher {
     runs: RefCell<VecDeque<Vec<String>>>,
     pub(super) args: RefCell<Vec<Vec<String>>>,
-    sent: Rc<RefCell<Vec<String>>>,
+    pub(super) sent: Rc<RefCell<Vec<String>>>,
 }
 
 struct FakeProc {
@@ -171,7 +171,7 @@ pub(super) fn rig(runs: Vec<Vec<&str>>, accounts: Vec<AccountInfo>) -> Rig {
 
 impl Rig {
     fn run(&self, account: Option<&str>) -> Phase {
-        let world = World { places: &self.places, links: &self.links, launcher: &self.launcher, ledger: &self.ledger, clock: &self.clock, alive: &|_| true };
+        let world = World { places: &self.places, links: &self.links, launcher: &self.launcher, ledger: &self.ledger, clock: &self.clock, alive: &|_| true, kill: &|_| Ok(()) };
         let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), account: account.map(String::from), ..Spec::default() };
         supervise(&world, &spec, Proc { pid: 7, started: 1 })
     }
@@ -233,12 +233,10 @@ fn an_answer_still_from_the_left_account_is_not_counted_for_the_new_one() {
 fn with_no_account_left_the_worker_waits_for_the_reset_and_then_starts() {
     let r = rig(vec![vec![INIT, OK]], vec![account("main", 95, 50)]);
     let world_clock = WakeClock { inner: &r.clock, accounts: &r.ledger.accounts };
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &world_clock, alive: &|_| true };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &world_clock, alive: &|_| true, kill: &|_| Ok(()) };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
-    let slept = r.clock.slept.borrow();
-    assert_eq!(slept.len(), 1);
-    assert!((60.0..=1800.0).contains(&slept[0]));
+    assert!((60.0..=1800.0).contains(&r.clock.slept.borrow().iter().sum::<f64>()));
 }
 
 /// Nach dem ersten Schlaf haben alle Konten wieder Luft.
@@ -271,7 +269,7 @@ fn a_pinned_account_that_is_not_signed_in_fails_without_starting_claude() {
 #[test]
 fn a_resumed_worker_no_longer_insists_on_the_account_it_was_started_with() {
     let r = rig(vec![vec![INIT, OK]], vec![account("main", 95, 50), account("a2", 10, 100)]);
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &r.clock, alive: &|_| true };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &r.clock, alive: &|_| true, kill: &|_| Ok(()) };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), account: Some("main".into()), resume: Some("s1".into()), ..Spec::default() };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
     assert_eq!(read_record(&r.places, "w1").unwrap().account, "a2");
@@ -293,7 +291,7 @@ fn a_worker_with_a_model_starts_on_an_account_with_room_for_that_model() {
         a
     };
     let r = rig(vec![vec![INIT, OK]], vec![account("main", 10, 50), full_model(account("a2", 10, 20))]);
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &r.clock, alive: &|_| true };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &r.clock, alive: &|_| true, kill: &|_| Ok(()) };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), model: Some("fable".into()), ..Spec::default() };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
     assert_eq!(read_record(&r.places, "w1").unwrap().account, "main", "a2 hätte die frühere Woche, aber kein Fable mehr");
@@ -309,10 +307,10 @@ fn an_empty_success_after_the_subagents_died_at_the_limit_resumes_the_same_sessi
     let tasks = r#"{"type":"system","subtype":"task_notification","task_id":"a","status":"failed"}"#;
     let r = rig(vec![vec![INIT, BG1, full, tasks, BG0, EMPTY], vec![INIT, OK]], vec![account("main", 10, 50)]);
     let clock = WakeClock { inner: &r.clock, accounts: &r.ledger.accounts };
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock, alive: &|_| true };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock, alive: &|_| true, kill: &|_| Ok(()) };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
-    assert_eq!(r.clock.slept.borrow().len(), 1, "am vollen Konto auf den Reset gewartet");
+    assert!(r.clock.slept.borrow().iter().sum::<f64>() >= 60.0, "am vollen Konto auf den Reset gewartet");
     let args = r.launcher.args.borrow();
     assert_eq!(args.len(), 2, "nicht nach dem leeren Ergebnis aufhören");
     assert!(args[1].windows(2).any(|w| w == ["--resume", "s1"]));
@@ -324,11 +322,11 @@ fn a_due_worker_without_a_target_starts_no_new_turn_and_waits_for_the_reset() {
     let r = rig(vec![vec![INIT, BG1, busy, OK], vec![INIT, OK]], vec![account("main", 10, 50)]);
     let clock = WakeClock { inner: &r.clock, accounts: &r.ledger.accounts };
     let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock, alive: &|_| true };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock, alive: &|_| true, kill: &|_| Ok(()) };
     assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
     let closes = r.launcher.sent.borrow().iter().filter(|s| *s == "<close>").count();
     assert_eq!(closes, 2, "nach der laufenden Antwort stdin zu, obwohl ein Unteragent noch lief");
-    assert_eq!(r.clock.slept.borrow().len(), 1, "auf den Reset gewartet");
+    assert!(r.clock.slept.borrow().iter().sum::<f64>() >= 60.0, "auf den Reset gewartet");
     assert!(r.launcher.args.borrow()[1].windows(2).any(|w| w == ["--resume", "s1"]));
     assert!(std::fs::read_to_string(r.places.events("w1")).unwrap().contains("\"hold\""));
 }

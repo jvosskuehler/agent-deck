@@ -51,6 +51,9 @@ noch der nächste Start (`instance_guard`, Format in `deck_services::heartbeat`)
 Tage als Zahlen und Ticket-Ids, je Transcript die gelesene Länge), damit ein Start nicht
 alle Transcripts neu liest. Gilt nur für dieselben Preise und dasselbe Ticket-Kürzel,
 sonst liest er neu; löschen schadet nicht.
+`remote\<Server>\costs\`: Verbrauch vom Server, je Transcript eine Datei mit gekürzten Zeilen
+(31 Tage), dazu `seen.json` (Transcript → ausgewertete Bytes, wann gemeldet). Löschen schadet
+nicht, der Server schickt dann alles neu.
 `statusline.before.wsl.json`: wie `statusline.before.json` (unten), für die
 Claude-Einstellungen in der WSL-Distro (`deck-setup install --wsl`); `deck-statusline`
 führt sie in der Distro aus (`wsl.exe -d <Distro> -e sh -c`), wenn der Agent dort läuft.
@@ -117,6 +120,8 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 | `remote_servers` | Liste | fehlt | – | Server für den Remote-Modus, je `{host, home, repos_root, remote_control}`; heute gilt der erste. Eingetragen erst, wenn die Prüfung alles fand |
 | `remote_mode` | Schalter | fehlt = aus | – | neue Agenten starten auf dem Server |
 | `remote_deck_id` | Text | fehlt | – | Kennung dieses Rechners in den Sitzungsnamen; entsteht beim ersten Server |
+| `remote_sync` | Schalter | fehlt = an | – | Regeln, Einstellungen, Erinnerungen und Projekte mit dem Server abgleichen |
+| `remote_sync_folders` | Liste | fehlt | – | weitere Ordner ohne git unter dem Repos-Ordner, die der Laptop hinschickt (`["werkzeug"]`) |
 | `server_accounts` | Schalter | fehlt | – | einmal gesetzt: die Festlegungen auf das Hauptkonto aus der Zeit, als es auf dem Server nur ein Konto gab, sind gelöst |
 | `pinned_folders` | Liste von Pfaden | fehlt | – | Angeheftete Ordner im Menü der ＋-Karte (`deck_core::start_folders`), als Windows-Pfade wie in `wt_hosts.json` (in WSL `\\wsl.localhost\…`); die letzte Nadel nimmt den Schlüssel mit |
 
@@ -349,14 +354,14 @@ unterbrochene Unteragenten danach per SendMessage fortsetzen.
 
 ## Arbeiter ohne Fenster: `slots\`, `workers\`
 
-`deck-worker` (`deck_core::worker`, `deck_services::worker`) legt unter
+`deck-worker` (`deck_core::worker`, `deck_workers`, unter Windows `deck_services::worker`) legt unter
 `%LOCALAPPDATA%\claude-agent-deck` ab, oder unter dem Ordner aus `AGENT_DECK_WORKER_HOME`
 (Tests, Probeläufe):
 
 | Datei | Inhalt |
 |---|---|
 | `slots\<name>` | Junction auf den Kontoordner (`~/.claude` oder `accounts\<id>`); claude läuft mit `CLAUDE_CONFIG_DIR` = dieser Pfad. Liegt bewusst nicht unter `accounts\`. Weggenommen nur mit `remove_dir` auf die Junction selbst, nie rekursiv, und nur wenn `junction::entry` sie als Verknüpfung zeigt. |
-| `workers\<name>.json` | Zustand, atomar, nur der Aufseher schreibt (verwaist: `list`/`wait`, gestoppt: `stop`). Felder: `name`, `phase` (`queued`, `starting`, `running`, `waiting`, `done`, `failed`, `stopped`), `supervisor`/`claude` (`{pid, started}` mit Startzeit als FILETIME), `session_id`, `owner` (`{session, shell}`: Chat, der ihn gestartet oder fortgesetzt hat, und die Herkunftsmarke seines Fensters; leer = von Hand gestartet), `doing` (Tätigkeit in Worten, nie Verlaufstext), `account` (aktuelles Junction-Ziel), `slot`, `cwd`, `model`, `started_at`, `updated_at`, `ended_at`, `restarts`, `switches`, `last_switch_at`, `last_event`, `last_event_at`, `wait_until`, `after` (Vorgänger), `priority`, `queued_for` (auf wen ein `queued` wartet; leer = auf einen Platz), `lost` (Aufseher gestorben), `result_file`, `error` (kurzer Grund, nie Verlaufstext), `exit_code`. Zeiten in Unix-Sekunden. |
+| `workers\<name>.json` | Zustand, atomar, nur der Aufseher schreibt (verwaist: `list`/`wait`, gestoppt: `stop`). Felder: `name`, `phase` (`queued`, `starting`, `running`, `waiting`, `done`, `failed`, `stopped`), `supervisor`/`claude` (`{pid, started}` mit Startzeit als FILETIME), `session_id`, `owner` (`{session, shell}`: Chat, der ihn gestartet oder fortgesetzt hat, und die Herkunftsmarke seines Fensters; leer = von Hand gestartet), `doing` (Tätigkeit in Worten, nie Verlaufstext), `account` (aktuelles Junction-Ziel), `slot`, `cwd`, `model`, `started_at`, `updated_at`, `ended_at`, `restarts`, `switches`, `last_switch_at`, `last_event`, `last_event_at`, `wait_until`, `after` (Vorgänger), `priority`, `queued_for` (auf wen ein `queued` wartet; leer = auf einen Platz), `lost` (Aufseher gestorben), `parked` (hält still, sein Chat zieht um), `result_file`, `error` (kurzer Grund, nie Verlaufstext), `exit_code`. Zeiten in Unix-Sekunden. |
 | `workers\<name>.result.md` | Text des letzten `result`. |
 | `workers\<name>.events.jsonl` | Ereignisprotokoll: je Zeile `t`, `type` und nur Zahlen oder Ids (`five_hour`, `five_hour_reset`, `week`, `week_reset`, `running`, `pid`, `from`/`to` beim Wechsel). Nie Prompt- oder Antworttext. Über 2 MB fängt es neu an. |
 | `workers\<name>.spec.json` | Auftrag samt Argumenten für den Aufseher; weg, sobald der Arbeiter `done` ist (sonst braucht ihn `resume`). |
@@ -364,6 +369,7 @@ unterbrochene Unteragenten danach per SendMessage fortsetzen.
 | `mod\arbeiter-zeile\` | Mod für Claude Code (Zeile unter der Eingabe), von der App bei jedem Start auf Stand gebracht; liest `workers\*.json`. |
 | `worker_limits.json` | `max_workers`, `per_account`, `week` (Konto-Id → `{"percent", "until"}`, `until` in Unix-Sekunden oder weggelassen; fehlt `week`, gilt `worker_week_limit` aus `deck_settings.json`). Schreibt nur `deck-worker limit`; bewusst nicht in `deck_settings.json`, die das Deck ganz überschreibt. |
 | `workers\<name>.inbox\*.json`, `workers\<name>.switch` | Aufträge von `send` und `switch`; der Aufseher nimmt sie binnen einer Sekunde und löscht sie. |
+| `workers\<name>.park` | Auftrag des Decks, für einen Umzug stillzuhalten: `hard_at` (ab dann auch mitten in einem Schritt), `until` (danach gilt er nicht mehr; leer = wartet auf den Server), `gone` (der Server führt ihn weiter). |
 
 Jede `rate_limit_event` schreibt der Aufseher nach `state\usage-live\<konto>.json` für
 das Konto, auf das die Junction gerade zeigt (immer unter dem echten App-Ordner). Bis
@@ -459,6 +465,18 @@ lokal macht das `drop_inherited`): kein Hook meldet es, und „denkt“ hielte s
 Wechsel fest. `done` bleibt; hat der Nutzer die Antwort hier schon gelesen, macht dieselbe
 Meldung sie nicht wieder ungelesen (`remote/mirror.rs`, `keep_read`).
 
+Kam ein Chat vom Laptop, liegen unter `moved/<session>/` der Hinweis für `claude` (`note.md`, als
+`moved.md` im Ordner der Sitzung, die ihn fortsetzt) und `seen.json`: je angelegtem Ordner der Stand
+seiner Dateien. Nur was noch so aussieht, darf ein zweiter Umzug desselben Chats ersetzen.
+`crew.json` nennt die Arbeiter, die mitkamen; beim Öffnen des Chats werden daraus Arbeiter unter
+`workers/<remote_deck_id>/`, und die Datei verschwindet.
+
+Arbeiter liegen je Laptop unter `workers/<remote_deck_id>/` (nennt den Chats
+`AGENT_DECK_WORKER_HOME`): `slots/`, `workers/` und `worker_limits.json` wie auf dem Laptop
+(oben), `usage-live/` aus ihren Antworten, `budget.json` (Verbrauch laut Laptop, Zeiten nach der
+Uhr des Servers) und `logins.json` (letzter Anmeldestand). `started` ist dort die Startzeit aus
+`/proc` samt Kennung des Hochfahrens.
+
 Daneben die Konten (`docs/BETRIEB.md`, „Agenten auf einem Server“):
 
 - `accounts/<accountUuid>_<organizationUuid>/`: Claudes Ordner je Konto, benannt nach dem
@@ -474,6 +492,17 @@ Daneben die Konten (`docs/BETRIEB.md`, „Agenten auf einem Server“):
   offen ist.
 - `locks/<name>`: Sperre je Sitzung, damit zwei Fenster denselben Neustart nicht doppelt
   ausführen.
+
+**Abgleich.** Auf dem Laptop liegt unter `<App-Ordner>\remote-sync\<Server>` der letzte
+gemeinsame Stand: `index.json` (Pfad auf dem Server → Prüfsumme, dazu die zuletzt geschickten
+Einstellungen), `base\<Prüfsumme des Pfads>` (sein Text, zum Zusammenführen) und
+`replaced\<Tag>\` (was der Abgleich hier ersetzt oder entfernt hat, 60 Tage). Auf dem Server
+unter `sync/`: `settings.json` (was vom Laptop kam; der Rest von `~/.claude/settings.json`
+gehört dem Server), `saved/<zeit>/…` (was dort ersetzt wurde), `since` (ältere Arbeit geht den
+Laptop nichts an), `seen.json` (Checkouts, die ein Chat holte). `asks/<remote_deck_id>/`:
+`<id>.ask` und `<id>.answer` von `deck-laptop`, `up` (Lebenszeichen der Verbindung),
+`ports.json`. In den Repos dort: `refs/agent-deck/in…` (kam vom Laptop) und
+`refs/agent-deck/out/<branch>` (wartet auf ihn), hier `refs/remotes/server/<branch>`.
 
 Was über die ständige Verbindung läuft, steht in `deck_core::remote::proto` (je Zeile ein
 JSON-Objekt); ändert sich dort etwas unverträglich, steigt `VERSION`.

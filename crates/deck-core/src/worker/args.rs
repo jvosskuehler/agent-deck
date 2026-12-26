@@ -56,6 +56,8 @@ pub struct Spec {
     /// Weitere claude-Argumente nach `--`; stehen zuletzt, weil manche Schalter
     /// (`--allowedTools`) alle folgenden Wörter schlucken.
     pub extra: Vec<String>,
+    /// Was er wissen muss, bevor er weitermacht (Umzug auf den Server).
+    pub news: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

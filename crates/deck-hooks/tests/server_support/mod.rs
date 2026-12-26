@@ -138,11 +138,20 @@ impl Feed {
     }
 
     pub fn until(&mut self, what: &str, f: impl Fn(&ToDeck) -> bool) -> ToDeck {
+        self.within(Duration::from_secs(15), what, f)
+    }
+
+    /// Für alles, wonach der Server nur alle 20 s sieht.
+    pub fn wait_longer(&mut self, what: &str, f: impl Fn(&ToDeck) -> bool) -> ToDeck {
+        self.within(Duration::from_secs(40), what, f)
+    }
+
+    fn within(&mut self, time: Duration, what: &str, f: impl Fn(&ToDeck) -> bool) -> ToDeck {
         // Die Reihenfolge der Meldungen ist frei: auch schon Angekommenes zählt.
         if let Some(m) = self.got.iter().find(|m| f(m)) {
             return m.clone();
         }
-        let end = Instant::now() + Duration::from_secs(15);
+        let end = Instant::now() + time;
         loop {
             let left = end.saturating_duration_since(Instant::now());
             let m = self.rx.recv_timeout(left).unwrap_or_else(|_| panic!("{what} kam nicht; da war: {:?}", self.got));

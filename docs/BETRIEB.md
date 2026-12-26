@@ -217,7 +217,7 @@ Windows-Prozesse; Dev-Server, die ein WSL-Agent startet, laufen weiter.
 ## Agenten auf einem Server (Remote-Modus)
 
 Ein Schalter im Einstellungsfenster: an = jeder neue Agent startet auf dem eingerichteten
-Linux-Server, aus = wieder auf dem Laptop. Laufende Agenten bleiben, wo sie sind. Ohne
+Linux-Server, aus = wieder auf dem Laptop. Laufende Agenten bleiben, wo sie sind, bis man sie umzieht. Ohne
 eingerichteten Server ändert sich nichts. Rechnen und Formate: `deck_core::remote`,
 Verbindung: `deck_services::remote`, Verdrahtung: `app/src-tauri/src/chats/remote.rs`.
 
@@ -241,6 +241,7 @@ kommen Zustände, neue Transcript-Zeilen und Branches, in die andere Richtung Be
 | Netz weg, Laptop zu | der Agent arbeitet weiter, die Kachel sagt „Server getrennt“, das Fenster verbindet sich von selbst wieder |
 | Laptop neu gestartet | `restore.rs` öffnet die Fenster, jedes findet seine laufende Sitzung (`remote_slots.json`) |
 | Server neu gestartet | `agent-deck-sessions.service` setzt offene Sessions mit fester Id fort (`--resume`); braucht `loginctl enable-linger` |
+| Arbeiter (`deck-worker`) | laufen dort weiter, auch ohne Chat und Laptop; nach einem Neustart des Servers werden sie fortgesetzt |
 | Kachel geschlossen | die Sitzung endet auch dort; ist der Server weg, sobald er wieder da ist |
 | Nur das Fenster geschlossen | die Sitzung endet nach 60 s, nicht aber beim Herunterfahren von Windows |
 | Server nicht erreichbar beim ＋ | ein Menü fragt: auf dem Laptop starten oder warten. Nie still auf dem Laptop |
@@ -248,6 +249,61 @@ kommen Zustände, neue Transcript-Zeilen und Branches, in die andere Richtung Be
 
 Kennt das `claude` dort `--remote-control`, ist jede Sitzung auch auf claude.ai und am Handy
 zu sehen („repos A2“).
+
+**Laufenden Chat umziehen.** Rechtsklick auf die Kachel, „Auf den Server umziehen“; geht auch
+bei ausgeschaltetem Remote-Modus (`to_server.rs`, `deck_core::remote::moving`,
+`deck_services::remote::moving`, `deck-hooks/src/server/moving.rs`).
+
+- **Sanft** wartet, bis Antwort und Unteragenten fertig sind, auf Arbeiter höchstens 30 Minuten.
+  Sind bis dahin alle fertig, löst der Umzug drüben keine Antwort aus. **Sofort** bricht die
+  Antwort mit Esc ab, nimmt laufende Arbeiter mit und stößt den Chat dort an.
+- **Arbeiter, die noch laufen**, kommen mit (`crew.rs`, `deck_core::remote::crew`,
+  `deck_workers::park`): Der Aufseher beendet claude, sobald das Ergebnis des laufenden
+  Werkzeugs da ist und nichts im Hintergrund läuft, spätestens nach 5 Minuten (Sofort: 10 s),
+  und hält still. Der Server startet sie in derselben Sitzung, wenn der Chat dort aufgeht.
+  Erst wenn er sie meldet, stehen sie hier auf `stopped` („läuft auf dem Server weiter“).
+  Scheitert der Umzug, arbeiten sie hier weiter; endet das Deck vorher, nach 5 Minuten auch.
+  Jeder liest dort sein Gespräch einmal neu ein, das kostet Tokens.
+- **Auf dem Laptop bleiben** Arbeiter, deren Ordner es dort nicht gibt, die mit einer Datei
+  außerhalb gestartet wurden, deren Name dort schon läuft, die auf einen Bleibenden warten
+  (`--after`), und solche, deren Aufseher älter ist als diese Fassung. Der Hinweis nennt sie.
+- Mit gehen das Gespräch, seine Unteragenten und je git-Checkout, in dem er arbeitet, Branch,
+  Commits und nicht Committetes (dort wieder nicht committet). Nicht mit gehen ignorierte
+  Dateien (`.env`, `node_modules`) und Ordner ohne git. Das steht im Hinweis, den `claude` dort
+  beim Start bekommt.
+- Unter dem Repos-Ordner gilt derselbe Pfad wie hier. Ist der Ordner dort in Gebrauch, hat er
+  eigene Änderungen oder ist er ein anderes Repo, bleibt er unberührt und der Stand kommt nach
+  `wt/<name>-moved`.
+- Auf dem Laptop bleibt alles liegen, auch das Gespräch. Kopiert wird, während der Chat hier noch
+  offen ist; scheitert etwas, läuft er hier weiter.
+- Einen Weg zurück gibt es nicht.
+
+**Abgleich.** Chats auf dem Server sollen dasselbe wissen und können wie hier. Der Laptop führt;
+der Abgleich läuft von selbst (`remote_sync`, abschaltbar): beim Start des Decks und stündlich,
+auch wenn dort kein Agent läuft; steht die Verbindung, außerdem nach jeder Änderung hier (alle
+30 s nachgesehen) oder dort. Ist der Laptop zu, ruht er und holt es danach nach. Rechnen:
+`deck_core::remote::sync`, Laptop: `deck_services::remote::sync`, Server:
+`deck-hooks/src/server/{sync,repos,outbox,laptop,ports}.rs`.
+
+| Was | Richtung | Regeln |
+|---|---|---|
+| `~/.claude`: `CLAUDE.md`, `rules`, `skills`, `commands`, `agents`, `output-styles`, Skripte aus `hooks` und `scripts`; im Repos-Ordner `CLAUDE.md` und `.claude/…` | hin | nur diese Namen, nie der ganze Ordner: daneben liegen Anmeldungen und Schlüssel |
+| Einstellungen | hin | eine feste Liste (`sync::settings`); Hooks nur, wenn sie unter Linux laufen, Variablen nie, wenn sie nach Schlüssel klingen. Eigenes auf dem Server bleibt |
+| Plugins | hin | eingeschaltete mit öffentlichem Marktplatz, einmal eingerichtet |
+| Erinnerungen (`projects/*/memory`) | beide | Projektordner unter dem Repos-Ordner heißen dort nach dem Pfad dort. Zwei Änderungen am selben Text werden zusammengeführt (`git merge-file --union`), geändert gewinnt gegen gelöscht |
+| Repos direkt unter dem Repos-Ordner | hin | fehlende klont der Server von origin, saubere auf dem Standardbranch rücken stündlich vor |
+| Name und E-Mail für git | hin | nur wenn der Server keine hat: ohne sie scheitert dort jeder Commit |
+| Arbeit nur auf dem Laptop | hin, auf Anfrage | `deck-laptop checkout wt/4500-api` im Chat dort bringt Branch, Commits und nicht Committetes |
+| Arbeit nur auf dem Server | zurück | alle 2 Minuten als `server/<branch>`, nicht Committetes als `server/<branch>+open`; am Arbeitsstand hier ändert sich nichts. Dort erledigt = hier wieder weg |
+
+- Claude erfährt das alles aus `~/.claude/rules/agent-deck-server.md`, die das Deck dort schreibt.
+- Nichts geht verloren: was ein Abgleich ersetzt oder entfernt, bleibt liegen (hier `replaced`,
+  dort `sync/saved`). Sollen auf einmal mehr als die Hälfte der Erinnerungen verschwinden, hält er
+  an (`REMOTE_SYNC_TOO_MANY_DELETIONS`), bis jemand „Jetzt abgleichen“ drückt.
+- **Webseiten:** Hört in einem Chat dort etwas auf einen Port von 1024 bis 32767, öffnet das Deck
+  denselben Port auf dem Laptop (nur 127.0.0.1). Für Container: `deck-laptop port 5000`. Ist er hier
+  belegt, bleibt er, wie er ist, und die Einstellungen sagen es.
+- Nicht dabei: Anmeldungen, MCP-Server, ignorierte Dateien, Programme.
 
 **Bilder.** Alt+V in einem Fenster des Servers holt das Bild aus der Zwischenablage des
 Laptops, kopiert es in den Ordner der Sitzung (`pictures/`) und fügt Claude den Pfad ein
@@ -295,6 +351,9 @@ wenn kein Laptop das Konto mehr führt und keine Sitzung darin läuft
   bestätigt, höchstens 90 s bei stehender Verbindung, zählt der des Decks
   (`REMOTE_MOVE_UNCONFIRMED`).
 - Verbrauch und Limits der Agenten dort zählen je Konto mit (`usage-live`).
+- Die Tokenkosten im Kostenfenster zählen alles unter `~/.claude/projects` des Servers mit:
+  `deck-hooks/src/server/costs.rs` sieht alle 30 s nach und schickt je Antwort Verbrauch,
+  Ordner, Branch und Pfade (`deck_core::costs::slim`), keine Texte.
 
 **Was nicht geht:** Endet das Deck innerhalb der 60 s nach dem Schließen eines Fensters,
 läuft diese Sitzung weiter. Wird ein Server aus den Einstellungen entfernt, bleiben Kontenordner
@@ -302,7 +361,10 @@ und Anmeldungen dort liegen. Teilen sich zwei Laptops einen Server und einer hat
 älter, kann dieser nach einem Neustart des Servers Agenten unter `~/.claude` fortsetzen, bis das
 neuere Deck sich verbindet.
 
-**Diagnose.** Im Protokoll „Server: …“, je Wechsel eine Zeile, mit `REMOTE_UNREACHABLE`,
+**Diagnose.** Umzug eines Chats: „Agent B4: … Umzug auf den Server gescheitert … (Grund)“ mit
+`REMOTE_MOVE_NO_ACCOUNT` (kein Konto dort angemeldet), `REMOTE_MOVE_NEVER_QUIET` (es wurde ständig
+weitergeschrieben), `REMOTE_MOVE_TOO_BIG` (über 1 GB), `REMOTE_MOVE_LOG_UNREADABLE`,
+`REMOTE_MOVE_UNREADABLE` oder `REMOTE_MOVE_FAILED`. Im Protokoll „Server: …“, je Wechsel eine Zeile, mit `REMOTE_UNREACHABLE`,
 `REMOTE_ACCESS_DENIED` oder `REMOTE_BROKEN`. Zu Konten: „Agent B1: läuft auf dem Server unter
 Konto a2“, `REMOTE_MOVE_UNCONFIRMED`, `REMOTE_USAGE_UNSAVED`; vom Server
 kommen `REMOTE_ACCOUNT_DIR_FAILED`, `REMOTE_ACCOUNT_REMOVE_FAILED` und
@@ -511,15 +573,36 @@ beim Aufwachen (höchstens 30 Minuten). Chats mit Fenster beachten die Grenze ni
 Grenzen liegen in `worker_limits.json`; solange die Datei keine Wochengrenze nennt, gilt der
 frühere Eintrag `worker_week_limit` aus `deck_settings.json`.
 
-**Unter der Eingabe** zeigt jeder Chat eine Zeile mit seinen Arbeitern und Subagents; ein
-Klick klappt die Liste auf. Das ist eine Mod von Claude Code (`resources/mod/arbeiter-zeile`),
+**Auf dem Server** (Remote-Modus) gibt es dasselbe `deck-worker`, im PATH jedes Chats dort
+(`deck-server worker`, `deck-hooks/src/server/workers.rs`; der Ablauf ist derselbe Code,
+`crates/deck-workers`). Der Arbeiter läuft auf dem Server weiter, wenn der Laptop aus ist oder
+sein Chat endet. Unterschiede:
+
+- Statt der Junction ist der Slot ein symbolischer Link, umgehängt mit `rename`. Claude Code
+  liest die Anmeldung auch unter Linux bei jeder Anfrage neu (gemessen mit 2.1.358).
+- Konten sind die des Laptops, soweit sie auf dem Server angemeldet sind. Verbrauch und Grenzen
+  schickt der Laptop beim Verbinden und bei jeder Änderung; ist er aus, zählen die Antworten
+  dort. `limit` zeigt die Grenzen nur, geändert werden sie auf dem Laptop. Plätze zählt jede
+  Seite für sich.
+- Nach einem Neustart des Servers setzt `deck-server boot` verlorene Arbeiter fort, ohne systemd
+  die nächste Verbindung des Decks.
+- Zu welchem Chat ein Arbeiter gehört, sagt neben der Sitzung ihr Name in `tmux`: auf dem Server
+  steht er in `AGENT_DECK_SHELL`.
+- Wird der Server aus den Einstellungen entfernt, laufen Arbeiter dort zu Ende.
+- Codes: `WORKER_DECK_UNKNOWN` (Aufruf außerhalb eines Chats bei mehreren Decks),
+  `WORKER_BUDGET_UNSAVED`, `WORKER_LOGINS_UNSAVED` (im Protokoll des Decks).
+
+**Unter der Eingabe**, hinter dem Hinweis auf den Modus, zeigt jeder Chat, wie viele Arbeiter
+und Subagents er hat. Bei leerer Eingabe klappt ↓ die Liste auf und geht durch die Subagents,
+Enter öffnet einen, ↑ führt zurück und klappt zu. Das ist eine Mod von Claude Code (`resources/mod/arbeiter-zeile`),
 in die App eingebaut, beim Start nach `mod\arbeiter-zeile` geschrieben und von `wt_agent.ps1`
-über `CLAUDE_CODE_PLUGIN_DIRS` geladen. Offene Chats laden sie erst, wenn sie neu starten.
+über `CLAUDE_CODE_PLUGIN_DIRS` geladen; auf dem Server liegt sie neben den Programmen, und
+`deck-server run` nennt sie. Offene Chats laden sie erst, wenn sie neu starten.
 Sie zeigt nur Arbeiter, deren `owner` dieser Chat ist (wer sie gestartet oder fortgesetzt
 hat), liest alle 3 Sekunden die Zustandsdateien und blendet Claudes eigene Subagent-Zeilen
 aus. Bricht ein Arbeiter ab, schickt sie dem Chat eine Nachricht mit Grund und Befehl zum
 Fortsetzen, einmal je Abbruch. Prüfen: `claude plugin validate` und `claude plugin test`
-auf den Ordner. Zeichnen kann sie nur in `PromptHint`: `StatusLine` nimmt keine Knöpfe.
+auf den Ordner. Tasten löst der Testlauf nicht aus, die prüft man in einem echten Chat.
 
 Beobachten: `workers\<name>.json` und `workers\<name>.events.jsonl` (`docs/DATEIEN.md`).
 

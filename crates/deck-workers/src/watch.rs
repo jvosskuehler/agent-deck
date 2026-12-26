@@ -21,16 +21,9 @@ pub struct WorkerWatch {
     live: Vec<WorkerRecord>,
 }
 
-fn runs(p: Proc) -> bool {
-    deck_win::procs::process_start(p.pid) == Some(p.started)
-}
-
 impl WorkerWatch {
-    pub fn new(places: Places) -> WorkerWatch {
-        WorkerWatch::with_alive(places, runs)
-    }
-
-    pub fn with_alive(places: Places, alive: fn(Proc) -> bool) -> WorkerWatch {
+    /// `alive`: lebt genau dieser Prozess noch?
+    pub fn new(places: Places, alive: fn(Proc) -> bool) -> WorkerWatch {
         WorkerWatch { places, alive, looked: f64::NEG_INFINITY, seen: HashMap::new(), live: Vec::new() }
     }
 
@@ -80,7 +73,7 @@ mod tests {
             write_record(&places, &r).unwrap();
         }
         fs::write(places.spec("a"), "{}").unwrap();
-        let mut w = WorkerWatch::with_alive(places.clone(), |p| p.pid == 1);
+        let mut w = WorkerWatch::new(places.clone(), |p| p.pid == 1);
         let names = |l: &[WorkerRecord]| l.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(w.live(0.0)), ["a"]);
         write_record(&places, &worker("a", Phase::Done, 1)).unwrap();

@@ -104,6 +104,8 @@ pub struct WorkerRecord {
     pub queued_for: Option<String>,
     /// Der Aufseher starb (Abmelden, Neustart): `resume --lost` setzt fort.
     pub lost: bool,
+    /// Hält still, weil sein Chat gerade umzieht (`deck_workers::park`).
+    pub parked: bool,
     pub result_file: String,
     /// Kurzer Grund eines Scheiterns, nie Text aus dem Verlauf.
     pub error: Option<String>,

@@ -1,8 +1,8 @@
 //! Arbeiter ohne Fenster: ein eigener `claude -p`-Prozess je Arbeitsstrang, bewacht von
-//! einem losgelösten Aufseher (`deck-worker`, Wirkung in `deck_services::worker`).
+//! einem losgelösten Aufseher (`deck-worker`, Wirkung in `deck_workers`).
 //!
 //! Claude Code liest die Anmeldung bei jeder Anfrage neu aus seinem `CLAUDE_CONFIG_DIR`.
-//! Zeigt der auf eine Junction (`slots\<name>`), wechselt der Aufseher das Konto, indem
+//! Zeigt der auf eine Verknüpfung (`slots\<name>`), wechselt der Aufseher das Konto, indem
 //! er sie umhängt: ohne Neustart, Unteragenten wechseln mit, der Cache bleibt. In
 //! Sitzungen mit Fenster sperrt Claude Code das; darum gibt es den Weg nur für `-p`.
 //!
@@ -19,3 +19,6 @@ pub mod limits;
 pub mod progress;
 pub mod record;
 pub mod rules;
+
+/// Ordner der Mod für die Zeile unter der Eingabe, neben den Programmen bzw. im App-Ordner.
+pub const LINE_MOD: &str = "mod/arbeiter-zeile";

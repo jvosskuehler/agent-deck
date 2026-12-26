@@ -170,7 +170,9 @@ export interface Commands {
   /** Repos-Ordner auf dem Server; abgelehnt, wenn es ihn dort nicht gibt. */
   remote_set_repos: { args: { path: string }; ret: RemoteView };
   /** Eigene Claude-Regeln und Erinnerungen auf den Server kopieren; Antwort: Zahl der Dateien. */
-  remote_copy_rules: { args: Record<string, never>; ret: number };
+  remote_set_sync: { args: { on: boolean }; ret: RemoteView };
+  /** Sofort abgleichen, auch wenn dabei viele Erinnerungen verschwinden. */
+  remote_sync_now: { args: Record<string, never>; ret: RemoteView };
   /** Server entfernen; abgelehnt, solange dort Agenten laufen. */
   remote_remove: { args: Record<string, never>; ret: RemoteView };
   /** Klick auf den Kontoknopf: die Kontenliste (eigenes Fenster) auf, beim zweiten Klick zu. */

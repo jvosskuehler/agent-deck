@@ -32,6 +32,10 @@ pub struct Link {
 pub trait Ssh: Send + Sync {
     fn run(&self, host: &Host, command: &str, stdin: &[u8], timeout: Duration) -> Result<Output, String>;
     fn open(&self, host: &Host, command: &str) -> Result<Link, String>;
+    /// `port` des Servers unter 127.0.0.1 auf diesem Rechner, bis die Verbindung endet.
+    fn forward(&self, _: &Host, _: u16) -> Result<Link, String> {
+        Err("nicht vorgesehen".into())
+    }
 }
 
 /// Warum eine Verbindung nicht zustande kam.
@@ -76,10 +80,10 @@ pub fn ssh_exe() -> PathBuf {
 pub struct RealSsh;
 
 impl RealSsh {
-    fn command(host: &Host, command: &str) -> Result<Command, String> {
+    fn command(host: &Host, extra: &[String], command: &str) -> Result<Command, String> {
         crate::guard::check("ssh aufrufen").map_err(|e| e.to_string())?;
         let mut c = Command::new(ssh_exe());
-        c.args(host.ssh_args(false, true)).arg(command).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW);
+        c.args(extra).args(host.ssh_args(false, true)).arg(command).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW);
         Ok(c)
     }
 }
@@ -96,7 +100,7 @@ fn drain(from: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Ve
 
 impl Ssh for RealSsh {
     fn run(&self, host: &Host, command: &str, stdin: &[u8], timeout: Duration) -> Result<Output, String> {
-        let mut child = Self::command(host, command)?.spawn().map_err(|e| format!("ssh nicht startbar ({:?})", e.kind()))?;
+        let mut child = Self::command(host, &[], command)?.spawn().map_err(|e| format!("ssh nicht startbar ({:?})", e.kind()))?;
         let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
         let (mut input, data) = (child.stdin.take(), stdin.to_vec());
         std::thread::spawn(move || input.as_mut().map(|i| i.write_all(&data)));
@@ -117,7 +121,19 @@ impl Ssh for RealSsh {
     }
 
     fn open(&self, host: &Host, command: &str) -> Result<Link, String> {
-        let mut child = Self::command(host, command)?.spawn().map_err(|e| format!("ssh nicht startbar ({:?})", e.kind()))?;
+        Self::link(host, &[], command)
+    }
+
+    fn forward(&self, host: &Host, port: u16) -> Result<Link, String> {
+        let extra = ["-o".into(), "ExitOnForwardFailure=yes".into(), "-L".into(), format!("127.0.0.1:{port}:localhost:{port}")];
+        // `cat` statt `-N`: endet das Deck, geht seine Eingabe zu und die Verbindung mit ihr.
+        Self::link(host, &extra, "cat")
+    }
+}
+
+impl RealSsh {
+    fn link(host: &Host, extra: &[String], command: &str) -> Result<Link, String> {
+        let mut child = Self::command(host, extra, command)?.spawn().map_err(|e| format!("ssh nicht startbar ({:?})", e.kind()))?;
         let err = drain(child.stderr.take());
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else { return Err("ssh ohne Ein- und Ausgabe".into()) };
         let child = std::sync::Arc::new(std::sync::Mutex::new(child));

@@ -1,5 +1,6 @@
 //! Der Remote-Modus: ist er an, startet jeder neue Agent auf dem eingerichteten Server
-//! (`deck_core::remote`). Läuft ein Agent schon, bleibt er, wo er ist. Die Verbindung
+//! (`deck_core::remote`). Läuft ein Agent schon, bleibt er, wo er ist, bis der Nutzer ihn umzieht
+//! (`to_server.rs`). Die Verbindung
 //! hält `deck_services::remote::hub::Hub`; hier steht, was das Deck damit tut.
 
 use std::path::{Path, PathBuf};
@@ -41,6 +42,8 @@ pub struct RemoteDeck {
     /// Zuletzt geprüfter, noch nicht eingerichteter Server.
     draft: String,
     checks: Vec<RemoteCheck>,
+    pub(crate) to_server: crate::to_server::ToServer,
+    pub(crate) crew: crate::crew::Crew,
     /// Sitzungen ohne Fenster: Name, wann sie enden.
     ending: Vec<(String, f64)>,
 }
@@ -72,6 +75,9 @@ impl Deck {
             state_dir: self.paths.state_dir.clone(),
             linux_dir: self.paths.exe_dir.join("linux"),
             claude_dir: deck_core::paths::claude_dir(),
+            app_dir: self.paths.app_dir.clone(),
+            // Neben dem App-Ordner, wie `usage::shared::default_dir`; so lesen Tests nie den echten.
+            usage_dir: self.paths.app_dir.with_file_name("claude-usage"),
         };
         let hub = Hub::new(ssh, paths, Arc::new(|m| note(format!("Server: {m}"))));
         self.services.set_server(&hub);
@@ -104,6 +110,7 @@ impl Deck {
             self.services.set_mirror(&self.paths.state_dir, env.as_ref().and_then(crate::second_env::projects_of));
             self.remote.env = env;
         }
+        self.refresh_sync();
     }
 
     fn remote_wanted(&self) -> bool {
@@ -244,6 +251,7 @@ impl Deck {
             repos_root: r.map(|r| r.repos_root.clone()).unwrap_or_default(),
             accounts: self.remote_accounts(&status),
             sessions: self.remote_sessions(),
+            sync: self.remote.hub.as_ref().filter(|_| r.is_some()).map(Hub::sync_view).unwrap_or_default(),
         }
     }
 

@@ -12,7 +12,7 @@ use deck_core::worktree_cleanup::in_use;
 use super::{Dirs, session};
 
 /// Arbeitsordner aller lesbaren Prozesse und alles, was die Sitzungen aller Decks melden.
-fn places(dirs: &Dirs) -> Vec<String> {
+pub fn places(dirs: &Dirs) -> Vec<String> {
     let procs = std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| std::fs::read_link(e.path().join("cwd")).ok());
     let mut out: Vec<String> = procs.map(|p| p.to_string_lossy().into_owned()).collect();
     for name in dirs.names("") {

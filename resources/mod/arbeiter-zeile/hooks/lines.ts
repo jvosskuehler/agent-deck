@@ -8,9 +8,8 @@ const SILENT = 600
 const FAILED_FOR = 12 * 3600
 // So lange hat das Deck, einen verlorenen Arbeiter nach dem Neustart selbst fortzusetzen.
 const LOST_GRACE = 300
-export const GAP = 3
 
-export type Part = { text: string; color?: string; bold?: boolean }
+export type Part = { text: string; color?: string }
 export type Row = { key: string; mark: Part; name: string; doing: Part; time: string; agentId?: string }
 
 export const parse = (raw: string): Worker | null => {
@@ -79,16 +78,22 @@ const sorted = (all: Worker[]) => ({
   wait: all.filter(w => w.phase === 'waiting' || w.phase === 'queued'),
 })
 
-/** Die eine Zeile, vom Ende her gekürzt, bis sie in `columns` passt; leer = nichts zu zeigen. */
-export const summary = (all: Worker[], helpers: Helper[], columns: number): Part[] => {
+/** Die Anzahlen hinter dem Hinweis unter der Eingabe; leer = nichts zu zeigen. */
+export const summary = (all: Worker[], helpers: Helper[]) => {
   const { run, wait } = sorted(all)
   const live = run.length + wait.length
-  const parts: Part[] = []
-  if (live) parts.push({ text: `● ${live} Arbeiter`, color: run.length ? BLUE : GREY, bold: true })
-  if (helpers.length) parts.push({ text: `● ${helpers.length} ${helpers.length === 1 ? 'Subagent' : 'Subagents'}`, color: BLUE, bold: true })
-  const width = () => parts.reduce((sum, p) => sum + p.text.length + GAP, 0)
-  while (parts.length > 1 && width() > columns) parts.pop()
-  return parts
+  return [live ? `${live} Arbeiter` : '', helpers.length ? `${helpers.length} ${helpers.length === 1 ? 'Subagent' : 'Subagents'}` : ''].filter(Boolean).join(' · ')
+}
+
+export type Move = { isOpen: boolean; picked: string; view?: string }
+
+/** Was eine Taste bei leerer Eingabe tut; `null` = sie gehört Claude Code. */
+export const move = (key: string, isOpen: boolean, picked: string, subs: string[]): Move | null => {
+  if (!isOpen) return key === 'down' ? { isOpen: true, picked: '' } : null
+  const at = subs.indexOf(picked)
+  if (key === 'return') return at < 0 ? null : { isOpen: false, picked: '', view: picked }
+  if (key === 'down') return at + 1 < subs.length ? { isOpen, picked: subs[at + 1]! } : null
+  return at < 0 ? { isOpen: false, picked: '' } : { isOpen, picked: subs[at - 1] ?? '' }
 }
 
 export const rows = (all: Worker[], helpers: Helper[], now: number): Row[] => {

@@ -39,6 +39,11 @@ pub fn projects_of(env: &AgentEnv) -> Option<PathBuf> {
 }
 
 impl Deck {
+    /// Verbrauch aller Sitzungen auf dem Server, für den Kostendienst.
+    pub fn server_costs(&self) -> Option<PathBuf> {
+        self.remote.env.as_ref()?.remote().map(|r| PathBuf::from(r.costs_dir()))
+    }
+
     /// Die Umgebungen, in denen neue Agenten starten können, die eingestellte zuerst.
     pub fn envs(&self) -> Vec<Env> {
         std::iter::once(self.env.kind()).chain(self.other.iter().chain(&self.remote.env).map(AgentEnv::kind)).collect()

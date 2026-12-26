@@ -4,8 +4,11 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::accounts::{AccountLogin, ServerAccount};
+use super::sync::ask::{Ask, Port};
+use crate::worker::record::{Owner, Phase};
 
 /// Steigt, wenn sich eine Nachricht unverträglich ändert.
 pub const VERSION: u32 = 1;
@@ -20,6 +23,26 @@ pub struct Live {
     /// Unter welchem Konto des Laptops sie läuft; `None` = keines davon.
     #[serde(default)]
     pub account: Option<String>,
+}
+
+/// Ein Arbeiter auf dem Server, soweit ihn eine Kachel braucht.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ServerWorker {
+    pub name: String,
+    pub phase: Phase,
+    #[serde(default)]
+    pub owner: Owner,
+}
+
+/// Neues aus einem Transcript für die Kostenrechnung (`crate::costs::slim`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CostPiece {
+    /// Unter `~/.claude/projects`, mit `/`.
+    pub path: String,
+    /// Bis zu diesem Byte ist das Transcript damit ausgewertet.
+    pub to: u64,
+    /// Ganze Zeilen; leer = bis dahin stand nichts für die Kosten darin.
+    pub lines: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,8 +62,20 @@ pub enum ToDeck {
     Killed { name: String },
     /// Anmeldestand aller Konten aus [`ToServer::Accounts`].
     Logins { accounts: Vec<AccountLogin> },
-    /// Verbrauch eines Kontos, wie ihn eine Statuszeile dort schrieb (`usage-live`).
+    /// Verbrauch eines Kontos, wie ihn eine Statuszeile oder ein Arbeiter dort schrieb (`usage-live`).
     Usage { account: String, text: String },
+    /// Alle Arbeiter dieses Decks, die noch nicht zu Ende sind.
+    Workers { all: Vec<ServerWorker> },
+    /// Ändert sich, wenn dort Erinnerungen dazukommen oder sich ändern.
+    Memories { stamp: String },
+    /// Ein Chat dort will etwas vom Laptop.
+    Ask { ask: Ask },
+    /// Repo unter dem Repos-Ordner → Stand der Arbeit, die nur der Server hat.
+    Out { repos: BTreeMap<String, String> },
+    /// Ports, auf denen die Chats dort etwas anbieten.
+    Ports { all: Vec<Port> },
+    /// Verbrauch aus allen Transcripts dort, auch von Arbeitern und Chats ohne dieses Deck.
+    Costs { pieces: Vec<CostPiece> },
     /// Ein Fehler auf dem Server fürs Protokoll des Decks.
     Note { text: String },
     Ping,
@@ -56,8 +91,15 @@ pub enum ToServer {
     Resend { name: String },
     /// Die Konten des Laptops: nach jedem Verbinden und wenn sich etwas daran ändert.
     Accounts { accounts: Vec<ServerAccount> },
+    /// Wonach Arbeiter ihr Konto wählen, je Konto-Id: Cache des Pollers und Stand aus der
+    /// letzten Antwort, dazu `worker_limits.json`. Zeiten nach der Uhr des Servers.
+    Budget { usage: BTreeMap<String, Value>, live: BTreeMap<String, Value>, limits: Value },
+    /// Ab jetzt [`ToDeck::Costs`] schicken; `seen` = Transcript → schon ausgewertete Bytes.
+    Costs { seen: BTreeMap<String, u64> },
     /// Die Anmeldungen jetzt neu prüfen.
     CheckLogin,
+    /// Ist der Abgleich an? Ohne ihn meldet der Server Erinnerungen, Arbeit und Ports nicht.
+    Sync { on: bool },
 }
 
 /// Zustandsdateien, die der Server schickt (hinter `<slot>.`).

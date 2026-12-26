@@ -6,6 +6,9 @@
 //! mit dem Hauptkonto: gleiche Ordner werden darum nur einmal gelesen (aufgelöster Pfad),
 //! und eine Antwort, die trotzdem zweimal auftaucht, zählt der Ledger einmal.
 //!
+//! Was auf einem Server läuft, meldet dieser gekürzt (`deck_core::costs::slim`); es liegt
+//! in einem Ordner derselben Bauart (`remote::costs`) und wird genauso gelesen.
+//!
 //! Gelesen wird inkrementell: je Datei der Byte-Versatz bis zur letzten vollständigen
 //! Zeile; eine Zeile ohne `\n` am Ende schreibt Claude Code gerade noch. Dateien, die seit
 //! 31 Tagen nicht geändert wurden, werden nicht geöffnet.
@@ -21,7 +24,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use deck_core::costs::{CostLedger, CostView, TicketRules};
+use deck_core::costs::{KEEP_S, CostLedger, CostView, TicketRules};
 
 use crate::fsutil::now_unix;
 
@@ -31,9 +34,6 @@ use cache::Cache;
 
 /// Takt des Dienstes.
 pub const SCAN_SECONDS: u64 = 60;
-/// So weit zurück wird gelesen und gemerkt (die Ansicht zeigt höchstens 30 Tage und den
-/// Vergleich mit dem Zeitraum davor, soweit die Transcripts reichen).
-const KEEP_S: f64 = 31.0 * 86_400.0;
 
 /// Protokoll der App (eine Zeile je Aufruf).
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;

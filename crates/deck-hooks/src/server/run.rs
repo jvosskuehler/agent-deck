@@ -7,12 +7,15 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use deck_core::accounts::{ENV_ID, ENV_LABEL};
+use deck_core::orphans::MARKER_VAR;
 use deck_core::remote::launch::ServerSpec;
+use deck_core::worker::LINE_MOD;
 use deck_core::wsl::{ENV_CLAUDE_DIR, ENV_STATE};
 use deck_core::wsl_launch::DROPPED_ENV;
+use deck_workers::places::HOME_ENV;
 
-use super::{Dirs, accounts};
-use super::session::{SETTINGS, load_spec, mark_ended};
+use super::{Dirs, accounts, own_bin, workers};
+use super::session::{SETTINGS, deck_of, load_spec, mark_ended};
 
 /// Fährt der Server gerade herunter? Dann endete `claude` nicht, weil der Nutzer es wollte.
 fn shutting_down() -> bool {
@@ -39,6 +42,21 @@ fn sign_in_as(c: &mut Command, dirs: &Dirs, spec: &ServerSpec) {
     }
 }
 
+/// `deck-worker` im PATH und die Zeile unter der Eingabe. Die Marke bleibt über `/clear` und
+/// einen Kontowechsel dieselbe: daran erkennt der Chat seine Arbeiter.
+fn with_workers(c: &mut Command, dirs: &Dirs, name: &str) {
+    c.env(HOME_ENV, workers::root(dirs, deck_of(name))).env(MARKER_VAR, name);
+    let Some(bin) = own_bin() else { return };
+    let line = bin.join(LINE_MOD);
+    for (key, dir) in [("PATH", Some(bin)), ("CLAUDE_CODE_PLUGIN_DIRS", Some(line).filter(|m| m.is_dir()))] {
+        let Some(dir) = dir else { continue };
+        let old = std::env::var_os(key).filter(|v| !v.is_empty()).unwrap_or_default();
+        if let Ok(all) = std::env::join_paths(std::env::split_paths(&old).filter(|p| *p != dir && !p.as_os_str().is_empty()).chain([dir.clone()])) {
+            c.env(key, all);
+        }
+    }
+}
+
 fn claude(dirs: &Dirs, spec: &ServerSpec) -> Command {
     let dir = dirs.session(&spec.name);
     let mut c = Command::new("claude");
@@ -52,6 +70,7 @@ fn claude(dirs: &Dirs, spec: &ServerSpec) -> Command {
     }
     c.env("AGENT_SLOT", &spec.slot).env(ENV_STATE, dirs.state(&spec.name)).env(ENV_CLAUDE_DIR, &dir).env("COLORTERM", "truecolor");
     sign_in_as(&mut c, dirs, spec);
+    with_workers(&mut c, dirs, &spec.name);
     if needs_utf8() {
         c.env("LC_ALL", "C.UTF-8");
     }
@@ -68,6 +87,9 @@ pub fn run(dirs: &Dirs, name: &str) -> i32 {
         println!("{} {}", l("Agent Deck: Diesen Ordner gibt es auf dem Server nicht:", "Agent Deck: This folder does not exist on the server:"), spec.cwd);
         let _ = std::env::set_current_dir(&dirs.home);
     }
+    // Arbeiter, die mit dem Chat vom Laptop kamen (`workers::enlist`).
+    let own = dirs.clone();
+    std::thread::spawn(move || workers::resume_lost(&own));
     match claude(dirs, &spec).status() {
         Ok(s) if s.signal().is_none() && s.code().is_some_and(|c| c < 128) => {
             // Beim Herunterfahren endet `claude` oft ordentlich, kurz bevor es alle trifft.

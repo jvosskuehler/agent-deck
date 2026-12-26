@@ -8,8 +8,15 @@ use deck_core::remote::host::Host;
 use deck_core::remote::launch::{BASE, SERVER_EXE};
 
 use super::ssh::{Problem, Ssh};
+use crate::worker::line::{MOD_DIR, MOD_FILES};
 
 pub const PROGRAMS: [&str; 3] = [SERVER_EXE, "deck-report", "deck-statusline"];
+
+/// Im PATH der Chats auf dem Server, damit `deck-worker` dort heißt wie auf dem Laptop.
+const DECK_WORKER: &str = "#!/bin/sh\nexec \"$(dirname \"$0\")/deck-server\" worker \"$@\"\n";
+
+/// Ebenso `deck-laptop`.
+const DECK_LAPTOP: &str = "#!/bin/sh\nexec \"$(dirname \"$0\")/deck-server\" laptop \"$@\"\n";
 
 pub struct TarFile {
     pub path: String,
@@ -74,6 +81,12 @@ impl Bundle {
             let bytes = std::fs::read(linux.join(p)).map_err(|e| format!("REMOTE_PROGRAMS_MISSING: {p} ({:?})", e.kind()))?;
             files.push(TarFile { path: p.into(), bytes, executable: true });
         }
+        for (name, text) in [("deck-worker", DECK_WORKER), (deck_core::remote::sync::ask::COMMAND, DECK_LAPTOP)] {
+            files.push(TarFile { path: name.into(), bytes: text.into(), executable: true });
+        }
+        for (name, text) in MOD_FILES {
+            files.push(TarFile { path: format!("{MOD_DIR}/{name}"), bytes: text.replace('\r', "").into(), executable: false });
+        }
         for (from, to) in [("agent-deck-wt.settings.json", "agent.settings.json"), ("themes/papier.json", "theme.json")] {
             if let Ok(bytes) = std::fs::read(claude_dir.join(from)) {
                 files.push(TarFile { path: to.into(), bytes, executable: false });
@@ -117,7 +130,11 @@ mod tests {
         for p in PROGRAMS {
             std::fs::write(d.path().join(p), p).unwrap();
         }
-        let a = Bundle::load(d.path(), d.path()).unwrap().stamp;
+        let first = Bundle::load(d.path(), d.path()).unwrap();
+        let there = |p: &str| first.files.iter().find(|f| f.path == p);
+        assert!(there("deck-worker").is_some_and(|f| f.executable && !f.bytes.contains(&b'\r')));
+        assert!(there("mod/arbeiter-zeile/.claude-plugin/plugin.json").is_some());
+        let a = first.stamp;
         std::fs::write(d.path().join("deck-report"), "neu").unwrap();
         let b = Bundle::load(d.path(), d.path()).unwrap().stamp;
         assert!(a != b && deck_core::remote::launch::valid_stamp(&a), "{a}");

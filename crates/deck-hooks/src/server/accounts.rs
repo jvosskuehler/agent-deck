@@ -21,7 +21,7 @@ use deck_core::remote::probe::{Login, parse_login};
 use serde_json::{Map, Value};
 
 use super::session::load_spec;
-use super::Dirs;
+use super::{Dirs, workers};
 
 const NAME: &str = "accounts";
 const DECKS: &str = "decks";
@@ -59,7 +59,12 @@ fn deck_file(dirs: &Dirs, deck: &str) -> PathBuf {
     root(dirs).join(DECKS).join(format!("{deck}.json"))
 }
 
-fn noted(path: &Path) -> Vec<ServerAccount> {
+/// Die letzte Liste dieses Laptops.
+pub fn noted(dirs: &Dirs, deck: &str) -> Vec<ServerAccount> {
+    noted_in(&deck_file(dirs, deck))
+}
+
+fn noted_in(path: &Path) -> Vec<ServerAccount> {
     load_json(path).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
 }
 
@@ -77,14 +82,14 @@ fn completed(mut a: ServerAccount, before: &[ServerAccount]) -> ServerAccount {
 
 /// Das Konto aus einer Startangabe, ergänzt um das, was der Server schon weiß.
 pub fn known(dirs: &Dirs, deck: &str, a: &ServerAccount) -> ServerAccount {
-    completed(a.clone(), &noted(&deck_file(dirs, deck)))
+    completed(a.clone(), &noted(dirs, deck))
 }
 
 /// Die Liste eines Laptops übernehmen: Ordner anlegen, Überzähliges entfernen. Dazu, was
 /// dabei schiefging.
 pub fn apply(dirs: &Dirs, deck: &str, list: Vec<ServerAccount>) -> (Vec<ServerAccount>, Vec<String>) {
     let file = deck_file(dirs, deck);
-    let before = noted(&file);
+    let before = noted_in(&file);
     let list: Vec<ServerAccount> = list.into_iter().map(|a| completed(a, &before)).collect();
     if list != before
         && let Err(e) = serde_json::to_value(&list).map_err(io::Error::from).and_then(|v| save_json(&file, &v))
@@ -197,6 +202,7 @@ fn drop_unused(dirs: &Dirs, failed: &mut Vec<String>) {
         used.extend(list.iter().filter_map(ServerAccount::key));
     }
     used.extend(dirs.names("").iter().filter_map(|n| load_spec(dirs, n)?.account?.key()));
+    used.extend(workers::used_accounts(dirs));
     for dir in folders(dirs) {
         if dir.file_name().is_some_and(|n| !used.contains(&*n.to_string_lossy()))
             && let Err(e) = remove_own_tree(&dir)

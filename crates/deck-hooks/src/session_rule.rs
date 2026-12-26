@@ -9,6 +9,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use deck_core::paths::STANDBY_RULE_FILE;
+use deck_core::remote::moving::NOTE;
 use serde_json::{Map, Value, json};
 
 use crate::env::HookEnv;
@@ -48,17 +49,21 @@ pub fn agent_command(exe: Option<&Path>, path_var: Option<&OsStr>, to_shell: imp
 }
 
 /// Was `deck-report` für dieses Event ausgibt: beim SessionStart eines Deck-Agenten mit
-/// gewünschter Regel das JSON für Claude Code, sonst nichts. Jeder SessionStart zählt,
+/// gewünschter Regel oder nach einem Umzug auf den Server das JSON für Claude Code, sonst nichts. Jeder SessionStart zählt,
 /// auch nach `/clear` und Compact: dort ist die Regel aus dem Kontext gefallen.
 pub fn output(env: &HookEnv, data: &Map<String, Value>, command: &str) -> Option<String> {
     env.resolve_slot()?;
     if data.get("hook_event_name").and_then(Value::as_str) != Some("SessionStart") {
         return None;
     }
-    if !env.app_dir.join(STANDBY_RULE_FILE).is_file() {
+    let rule = env.app_dir.join(STANDBY_RULE_FILE).is_file().then(|| rule_text(command));
+    // Nur auf dem Server: dort liegt der Hinweis im Ordner der Sitzung.
+    let moved = std::fs::read_to_string(env.app_dir.join(NOTE)).ok().filter(|t| !t.trim().is_empty());
+    let text = rule.into_iter().chain(moved).collect::<Vec<_>>().join("\n\n");
+    if text.is_empty() {
         return None;
     }
-    let out = json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": rule_text(command)}}).to_string();
+    let out = json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}).to_string();
     Some(ascii_json(&out))
 }
 

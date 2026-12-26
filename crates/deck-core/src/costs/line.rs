@@ -8,13 +8,13 @@
 //! wt/`), ist ein Überblick und zählt nicht. Text und Ergebnisse von Werkzeugen zählen nie.
 //!
 //! Inhalte der Transcripts verlassen diese Funktionen nie, nur Ticketnummern, Zeiten und
-//! Zahlen.
+//! Zahlen; was vom Server kommt, ist schon gekürzt (`slim.rs`).
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::price::{CostMix, Usage, cost, price_for};
@@ -41,27 +41,27 @@ pub struct LineFacts {
     pub hits: Vec<String>,
 }
 
-#[derive(Deserialize)]
-struct Line {
+#[derive(Deserialize, Serialize)]
+pub(super) struct Line {
     #[serde(rename = "type")]
-    kind: Option<String>,
+    pub(super) kind: Option<String>,
     timestamp: Option<String>,
     cwd: Option<String>,
     #[serde(rename = "gitBranch")]
     git_branch: Option<String>,
-    message: Option<Message>,
+    pub(super) message: Option<Message>,
 }
 
-#[derive(Deserialize)]
-struct Message {
-    id: Option<String>,
+#[derive(Deserialize, Serialize)]
+pub(super) struct Message {
+    pub(super) id: Option<String>,
     model: Option<String>,
     // `content` fehlt mit Absicht: serde überliest ihn; nur Zeilen mit möglichem Pfad
     // liest [`tool_hits`] ein zweites Mal ganz.
     usage: Option<RawUsage>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct RawUsage {
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
@@ -71,7 +71,7 @@ struct RawUsage {
     speed: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct CacheCreation {
     ephemeral_1h_input_tokens: Option<u64>,
 }
@@ -111,17 +111,17 @@ fn maybe_worktree(text: &str) -> bool {
     text.contains("wt/") || text.contains("wt\\") || text.contains("wt-") || text.contains("worktrees")
 }
 
+/// Die Wörter eines Textes, die ein Pfad sein können.
+pub(super) fn path_words(text: &str) -> impl Iterator<Item = &str> {
+    PATHISH.find_iter(text).map(|m| m.as_str()).filter(|w| w.contains(['/', '\\']))
+}
+
 /// Tickets, die ein Text (Pfad, Befehl) über worktree-Ordner berührt.
 pub fn tickets_in_text(text: &str, prefix: &str) -> BTreeSet<String> {
     if !maybe_worktree(text) {
         return BTreeSet::new();
     }
-    PATHISH
-        .find_iter(text)
-        .map(|m| m.as_str())
-        .filter(|w| w.contains(['/', '\\']) && maybe_worktree(w))
-        .filter_map(|w| ticket_or_number_from_folder(w, prefix))
-        .collect()
+    path_words(text).filter(|w| maybe_worktree(w)).filter_map(|w| ticket_or_number_from_folder(w, prefix)).collect()
 }
 
 fn strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
@@ -133,16 +133,26 @@ fn strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
+/// Je Werkzeugaufruf einer Antwortzeile die Texte seiner Eingabe.
+pub(super) fn tool_texts(line: &Value) -> Vec<Vec<&str>> {
+    let blocks = line.pointer("/message/content").and_then(Value::as_array).into_iter().flatten();
+    blocks
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+        .map(|b| {
+            let mut texts = Vec::new();
+            if let Some(input) = b.get("input") {
+                strings(input, &mut texts);
+            }
+            texts
+        })
+        .collect()
+}
+
 /// Tickets aus den Werkzeugaufrufen einer Antwortzeile (nur Eingaben der Aufrufe).
 fn tool_hits(line: &str, prefix: &str, rules: &TicketRules) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let Ok(v) = serde_json::from_str::<Value>(line) else { return out };
-    let Some(content) = v.pointer("/message/content").and_then(Value::as_array) else { return out };
-    for block in content.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use")) {
-        let mut texts = Vec::new();
-        if let Some(input) = block.get("input") {
-            strings(input, &mut texts);
-        }
+    for texts in tool_texts(&v) {
         let call: BTreeSet<String> = texts.iter().flat_map(|t| (rules.text)(t, prefix)).collect();
         if call.len() <= OVERVIEW_TICKETS {
             out.extend(call);

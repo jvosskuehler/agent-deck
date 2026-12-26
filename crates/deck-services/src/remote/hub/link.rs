@@ -38,8 +38,10 @@ impl Shared {
         };
         let mirror = Mirror::open(remote, &self.paths.state_dir);
         let start = ToServer::Start { deck: deck.into(), repos_root: remote.repos_root.clone(), files: mirror.stamps(), logs: mirror.logs() };
+        let costs = CostStore::open(remote, unix_now());
         let (tx, commands) = channel::<ToServer>();
         let _ = tx.send(start);
+        let _ = tx.send(ToServer::Costs { seen: costs.seen() });
         {
             let mut i = self.lock();
             if i.generation != generation || i.stop {
@@ -49,10 +51,16 @@ impl Shared {
             if !i.accounts.is_empty() {
                 let _ = tx.send(ToServer::Accounts { accounts: i.accounts.clone() });
             }
+            if self.sync.is_on() {
+                let _ = tx.send(ToServer::Sync { on: true });
+            }
             for name in &i.slots.kills {
                 let _ = tx.send(ToServer::Kill { name: name.clone() });
             }
             (i.mirror, i.out, i.abort) = (Some(mirror), Some(tx), Some(link.abort));
+            i.costs = Some(costs);
+            i.workers.clear();
+            i.budget = None;
         }
         let mut input = link.input;
         std::thread::spawn(move || {
@@ -119,6 +127,8 @@ impl Shared {
                     (self.note)("Server verbunden".into());
                 }
                 i.status.link = LinkState::Up;
+                self.send_budget(i);
+                self.sync.tell(Event::Up);
             }
             // Ohne Slot liest es niemand; beim Anhängen kommt alles noch einmal.
             ToDeck::File { name, file, stamp, text } => {
@@ -152,8 +162,22 @@ impl Shared {
                     }
                 }
             }
+            ToDeck::Costs { pieces } => {
+                if let Some(Err(e)) = i.costs.as_mut().map(|c| c.take(pieces, unix_now())) {
+                    (self.note)(format!("REMOTE_COSTS_UNSAVED: {:?}", e.kind()));
+                    return false;
+                }
+            }
+            ToDeck::Workers { all } => i.workers = all,
+            ToDeck::Memories { stamp } => self.sync.tell(Event::Memories(stamp)),
+            ToDeck::Ask { ask } => self.sync.tell(Event::Ask(ask)),
+            ToDeck::Out { repos } => self.sync.tell(Event::Out(repos)),
+            ToDeck::Ports { all } => self.sync.tell(Event::Ports(all)),
             ToDeck::Note { text } => (self.note)(format!("Server: {text}")),
-            ToDeck::Ping => mirror.save(),
+            ToDeck::Ping => {
+                mirror.save();
+                self.send_budget(i);
+            }
         }
         true
     }

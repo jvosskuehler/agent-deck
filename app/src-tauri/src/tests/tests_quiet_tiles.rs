@@ -26,7 +26,7 @@ fn add_worker(r: &mut Rig, name: &str, session: &str, phase: Phase) {
     let places = Places::under(&r.deck.paths.app_dir);
     let owner = Owner { session: Some(session.into()), shell: None };
     write_record(&places, &WorkerRecord { name: name.into(), phase, owner, supervisor: Some(Proc { pid: 1, started: 1 }), ..Default::default() }).unwrap();
-    r.deck.quiet.workers = WorkerWatch::with_alive(places, |_| true);
+    r.deck.quiet.workers = WorkerWatch::new(places, |_| true);
 }
 
 #[test]

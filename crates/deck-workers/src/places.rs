@@ -1,16 +1,13 @@
-//! Wo Arbeiter ihre Dateien haben: `slots\<name>` (Junction auf den Kontoordner) und
+//! Wo Arbeiter ihre Dateien haben: `slots\<name>` (Verknüpfung auf den Kontoordner) und
 //! `workers\<name>.*` unter `%LOCALAPPDATA%\claude-agent-deck`, oder unter dem Ordner aus
-//! [`HOME_ENV`] (Tests und Probeläufe, damit sie die echte Ablage nicht berühren).
+//! [`HOME_ENV`]: Tests und Probeläufe, und auf dem Server der Ordner des jeweiligen Decks.
 //!
 //! `slots` liegt bewusst nicht unter `accounts`: sonst hielte `accounts::is_account_dir`
 //! eine Slot-Junction für ein Konto.
 
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use deck_core::worker::limits::LIMITS_FILE;
-use deck_win::junction::{self, Entry};
 
 pub const HOME_ENV: &str = "AGENT_DECK_WORKER_HOME";
 
@@ -67,18 +64,14 @@ impl Places {
         self.workers.join(format!("{name}.switch"))
     }
 
+    /// Auftrag, stillzuhalten ([`crate::park`]).
+    pub fn park(&self, name: &str) -> PathBuf {
+        self.workers.join(format!("{name}.park"))
+    }
+
     /// Liegt `dir` im Ordner der Slots? Ein so geerbtes `CLAUDE_CONFIG_DIR` ist kein Konto.
     pub fn holds(&self, dir: &Path) -> bool {
         let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
         norm(dir).starts_with(&format!("{}\\", norm(&self.slots)))
-    }
-}
-
-/// Die Slot-Junction wegnehmen: nur `remove_dir` auf die Verknüpfung selbst, nie
-/// rekursiv. Liegt dort keine Verknüpfung, bleibt alles, wie es ist.
-pub fn remove_slot(slot: &Path) -> io::Result<bool> {
-    match junction::entry(slot) {
-        Entry::DirLink => fs::remove_dir(slot).map(|()| true),
-        _ => Ok(false),
     }
 }

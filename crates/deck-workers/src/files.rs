@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use deck_core::paths::{atomic_write, load_json, save_json};
 use deck_core::worker::limits::Limits;
-use deck_core::worker::record::WorkerRecord;
+use deck_core::worker::record::{Phase, Proc, WorkerRecord};
 use serde_json::{Map, Value, json};
 
 use super::places::Places;
@@ -60,6 +60,11 @@ pub fn all_records(places: &Places) -> Vec<WorkerRecord> {
     out
 }
 
+/// Gibt es einen Arbeiter, dessen Aufseher mitten in der Arbeit starb?
+pub fn anything_lost(places: &Places, alive: fn(Proc) -> bool) -> bool {
+    all_records(places).iter().any(|r| if r.phase.is_final() { r.phase == Phase::Failed && r.lost } else { !r.supervisor.is_some_and(alive) })
+}
+
 /// Die nächste wartende Nachricht von `send` (älteste zuerst); sie wird dabei entfernt.
 pub fn take_inbox(places: &Places, name: &str) -> Option<String> {
     let dir = places.inbox(name);
@@ -92,10 +97,29 @@ pub fn read_limits(places: &Places, settings: &Map<String, Value>) -> Limits {
 /// Aufträge an einen laufenden Arbeiter.
 pub fn remove_run_files(places: &Places, name: &str) {
     let _ = fs::remove_file(places.switch_request(name));
+    let _ = fs::remove_file(places.park(name));
     if let Ok(dir) = fs::read_dir(places.inbox(name)) {
         for e in dir.flatten() {
             let _ = fs::remove_file(e.path());
         }
     }
     let _ = fs::remove_dir(places.inbox(name));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_workers_without_a_living_supervisor_are_lost() {
+        let sup = |pid| Some(Proc { pid, started: 1 });
+        let any = |phase, lost, supervisor| {
+            let dir = tempfile::tempdir().unwrap();
+            let places = Places::under(dir.path());
+            write_record(&places, &WorkerRecord { name: "w".into(), phase, lost, supervisor, ..WorkerRecord::default() }).unwrap();
+            anything_lost(&places, |p| p.pid == 1)
+        };
+        assert!(!any(Phase::Done, false, None) && !any(Phase::Failed, false, None) && !any(Phase::Stopped, false, None) && !any(Phase::Running, false, sup(1)));
+        assert!(any(Phase::Running, false, sup(2)) && any(Phase::Waiting, false, None) && any(Phase::Failed, true, None));
+    }
 }

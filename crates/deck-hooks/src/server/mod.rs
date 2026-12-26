@@ -9,8 +9,13 @@
 //! | `feed` | meldet Zustände und Transcripts über stdout, bis stdin endet |
 //! | `login <angaben>` | führt durch alle fehlenden Anmeldungen (`login-pages`: gibt dem Laptop die Seiten) |
 //! | `boot` | nach einem Neustart des Servers: offene Sessions fortsetzen (systemd) |
-//! | `adopt` | mitgebrachte Regeln einsortieren, ohne Vorhandenes zu verlieren |
+//! | `sync-look`, `sync-put`, `sync-plugins` | Regeln, Einstellungen und Erinnerungen abgleichen |
+//! | `repos` | dieselben Repos wie auf dem Laptop, auf dem Stand von origin |
+//! | `laptop <befehl>` | Arbeit vom Laptop holen, im Chat als `deck-laptop` |
+//! | `bring <kennung>` | die Antwort des Laptops darauf |
 //! | `git <aufruf>` | git für das Aufräumen der worktrees |
+//! | `worker <befehl>` | Arbeiter ohne Fenster, im Chat als `deck-worker` |
+//! | `known`, `receive` | ein Chat zieht vom Laptop hierher um |
 //! | `paste <name>` | ein Bild (stdin) in die Eingabe von Claude legen |
 //!
 //! Alles liegt unter `~/.local/share/agent-deck`: `bin/<Fassung>`, `sessions/<name>` mit
@@ -18,17 +23,24 @@
 //! Zustandsordner: so erbt kein Agent etwas von einem früheren im selben Slot.
 
 pub mod accounts;
-pub mod adopt;
 pub mod boot;
+pub mod costs;
 pub mod feed;
 pub mod git;
+pub mod laptop;
 pub mod login;
+pub mod moving;
+pub mod outbox;
 pub mod paste;
+pub mod ports;
 pub mod processes;
+pub mod repos;
 pub mod run;
 pub mod session;
+pub mod sync;
 pub mod tmux;
 pub mod watch;
+pub mod workers;
 
 use std::path::{Path, PathBuf};
 

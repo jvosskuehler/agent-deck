@@ -14,15 +14,21 @@ use deck_core::paths::{load_json, save_json};
 use deck_core::remote::Remote;
 use deck_core::remote::accounts::{AccountLogin, LoginState, ServerAccount};
 use deck_core::remote::launch::{retry_after, server_program};
-use deck_core::remote::proto::ToServer;
+use deck_core::remote::proto::{ServerWorker, ToServer};
 use deck_core::remote::slots::{FILE, RemoteSlots, fresh_name};
 
 use super::bundle::Bundle;
+use super::costs::CostStore;
 use super::mirror::Mirror;
 use super::ssh::{Problem, Ssh};
+use super::sync::engine::{Event, Syncer};
+use super::sync::files::Layout;
 
+mod budget;
 mod call;
 mod link;
+mod sessions;
+mod synced;
 
 pub use call::is_busy;
 
@@ -35,6 +41,10 @@ pub struct HubPaths {
     /// `bin\linux` des Decks.
     pub linux_dir: PathBuf,
     pub claude_dir: PathBuf,
+    /// Ordner des Decks (`deck_settings.json`, `worker_limits.json`).
+    pub app_dir: PathBuf,
+    /// Cache des Usage-Pollers.
+    pub usage_dir: PathBuf,
 }
 
 const PEEK: Duration = Duration::from_secs(600);
@@ -75,6 +85,12 @@ struct Inner {
     accounts: Vec<ServerAccount>,
     /// Sitzung → Konto, unter dem sie dort wirklich läuft.
     runs_as: BTreeMap<String, Option<String>>,
+    /// Arbeiter auf dem Server, die noch nicht zu Ende sind.
+    workers: Vec<ServerWorker>,
+    /// Plugins, nach denen der Server zuletzt gefragt wurde.
+    plugins: Option<deck_core::remote::sync::Plugins>,
+    /// Zuletzt geschickter Verbrauch ([`ToServer::Budget`]).
+    budget: Option<ToServer>,
     /// Sitzung → verlangter Neustart (`ServerSpec::renew`).
     renews: BTreeMap<String, u64>,
     /// Fassung der Programme auf dem Server.
@@ -82,6 +98,7 @@ struct Inner {
     out: Option<Sender<ToServer>>,
     abort: Option<Box<dyn Fn() + Send + Sync>>,
     mirror: Option<Mirror>,
+    costs: Option<CostStore>,
     /// Steigt mit jeder Änderung, die eine neue Verbindung braucht.
     generation: u64,
     /// Nicht länger warten, gleich verbinden.
@@ -113,6 +130,7 @@ impl Inner {
 }
 
 struct Shared {
+    sync: Syncer,
     ssh: Arc<dyn Ssh>,
     paths: HubPaths,
     note: Note,
@@ -139,7 +157,7 @@ impl Hub {
     pub fn new(ssh: Arc<dyn Ssh>, paths: HubPaths, note: Note) -> Hub {
         let slots = load_json(&paths.state_dir.join(FILE)).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
         let inner = Mutex::new(Inner { slots, ..Default::default() });
-        Hub { shared: Arc::new(Shared { ssh, paths, note, inner, wake: Condvar::new() }) }
+        Hub { shared: Arc::new(Shared { sync: Syncer::default(), ssh, paths, note, inner, wake: Condvar::new() }) }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -147,7 +165,8 @@ impl Hub {
     }
 
     pub fn start(&self) -> std::thread::JoinHandle<()> {
-        let s = self.shared.clone();
+        let (s, hub) = (self.shared.clone(), self.clone());
+        std::thread::spawn(move || hub.shared.sync.serve(&hub));
         std::thread::spawn(move || s.serve())
     }
 
@@ -155,6 +174,7 @@ impl Hub {
         let mut i = self.lock();
         i.stop = true;
         i.cut();
+        self.shared.sync.tell(Event::Stop);
         self.shared.wake.notify_all();
     }
 
@@ -168,6 +188,7 @@ impl Hub {
                 self.shared.save(&i);
             }
             (i.status, i.mirror, i.runs_as) = (Status::default(), None, BTreeMap::new());
+            i.workers.clear();
             (i.remote, i.deck_id) = (remote, deck_id.to_string());
             i.cut();
         }
@@ -203,61 +224,6 @@ impl Hub {
         Ok(())
     }
 
-    /// Name der Sitzung für ein Fenster im Slot (`RemoteSlots::open`). Ihr Zustand kommt
-    /// danach noch einmal vollständig: der Slot kann ein anderer sein als vorher.
-    pub fn open(&self, slot: &str, sid: Option<&str>, reattach: Option<&str>) -> String {
-        let mut i = self.lock();
-        let fresh = fresh_name(&i.deck_id, slot, (unix_now() * 1000.0) as u64);
-        // Ein verlangter Neustart gilt genau dieser Sitzung, auch wenn das Deck ihr Gespräch
-        // noch nicht kennt: unter neuem Namen liefe die alte ohne Fenster weiter.
-        let renewed = i.slots.name_of(slot).filter(|n| i.renews.contains_key(*n)).map(String::from);
-        let name = match renewed {
-            Some(n) => {
-                i.slots.reopen(&n, sid);
-                n
-            }
-            None => i.slots.open(slot, sid, reattach, fresh),
-        };
-        self.shared.save(&i);
-        if let Some(m) = &mut i.mirror {
-            m.forget(&name);
-        }
-        i.send(ToServer::Resend { name: name.clone() });
-        self.shared.wake.notify_all();
-        name
-    }
-
-    /// Der Agent im Slot ist zu, seine Sitzung auf dem Server soll enden. Ohne Verbindung
-    /// geschieht das, sobald sie wieder steht.
-    pub fn close(&self, slot: &str) -> bool {
-        let mut i = self.lock();
-        let Some(name) = i.slots.close(slot) else { return false };
-        self.shared.save(&i);
-        i.send(ToServer::Kill { name });
-        self.shared.wake.notify_all();
-        true
-    }
-
-    /// Das Fenster im Slot ist weg, die Sitzung läuft vorerst weiter. Liefert ihren Namen
-    /// für ein späteres [`Hub::end`].
-    pub fn detach(&self, slot: &str) -> Option<String> {
-        let mut i = self.lock();
-        let name = i.slots.name_of(slot)?.to_string();
-        i.slots.free(slot);
-        self.shared.save(&i);
-        Some(name)
-    }
-
-    /// Die Sitzung beenden, wenn sie bis jetzt kein neues Fenster bekam.
-    pub fn end(&self, name: &str) {
-        let mut i = self.lock();
-        if i.slots.end(name) {
-            self.shared.save(&i);
-            i.send(ToServer::Kill { name: name.to_string() });
-            self.shared.wake.notify_all();
-        }
-    }
-
     /// Die Konten des Laptops. Der Server legt danach an und räumt weg, was sich änderte.
     pub fn set_accounts(&self, accounts: Vec<ServerAccount>) {
         let mut i = self.lock();
@@ -268,6 +234,7 @@ impl Hub {
             i.status.logins = kept;
             i.accounts = accounts.clone();
             i.send(ToServer::Accounts { accounts });
+            self.shared.send_budget(&mut i);
         }
     }
 
@@ -282,25 +249,9 @@ impl Hub {
         i.runs_as.get(i.slots.name_of(slot)?).cloned()
     }
 
-    /// Das nächste Fenster im Slot startet seine Sitzung neu (Kontowechsel). Jeder Versuch
-    /// danach trägt dieselbe Zahl, der Server tut es also genau einmal.
-    pub fn renew(&self, slot: &str) {
-        let mut i = self.lock();
-        if let Some(name) = i.slots.name_of(slot).map(String::from) {
-            i.renews.insert(name, (unix_now() * 1000.0) as u64);
-        }
-    }
-
-    pub fn cancel_renew(&self, slot: &str) {
-        let mut i = self.lock();
-        if let Some(name) = i.slots.name_of(slot).map(String::from) {
-            i.renews.remove(&name);
-        }
-    }
-
-    /// Die Zahl für die Startangaben dieser Sitzung; 0 = kein Neustart verlangt.
-    pub fn renewal(&self, name: &str) -> u64 {
-        self.lock().renews.get(name).copied().unwrap_or(0)
+    /// Die Arbeiter auf dem Server, die noch nicht zu Ende sind.
+    pub fn workers(&self) -> Vec<ServerWorker> {
+        self.lock().workers.clone()
     }
 
     /// Den Anmeldestand neu holen.
@@ -359,6 +310,7 @@ impl Shared {
             };
             let began = Instant::now();
             let end = self.connect(&remote, &deck, generation);
+            self.sync.tell(Event::Down);
             let mut i = self.lock();
             (i.out, i.abort) = (None, None);
             if let Some(m) = &mut i.mirror {

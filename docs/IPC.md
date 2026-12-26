@@ -104,7 +104,8 @@ nicht auf das erste Ereignis warten muss.
 | `remote_step` | `host`, `action`: `RemoteAction` | `RemoteView` | ein Schritt der Einrichtung im eigenen Terminal-Fenster; antwortet, wenn er vorbei ist und neu geprüft wurde (höchstens 15 Minuten) |
 | `remote_set_mode` | `on` | `RemoteView` | neue Agenten auf dem Server oder dem Laptop starten |
 | `remote_set_repos` | `path` | `RemoteView` | Repos-Ordner auf dem Server; scheitert, wenn es ihn dort nicht gibt |
-| `remote_copy_rules` | – | `number` | eigene Claude-Regeln und Erinnerungen kopieren; Antwort: Zahl der Dateien |
+| `remote_set_sync` | `on` | `RemoteView` | Abgleich mit dem Server ein- oder ausschalten |
+| `remote_sync_now` | – | `RemoteView` | sofort abgleichen, auch wenn dabei viele Erinnerungen verschwinden; der Stand steht in `RemoteView.sync` |
 | `remote_remove` | – | `RemoteView` | Server entfernen; scheitert, solange dort Agenten laufen |
 | `ui_pong` | – | – | Antwort auf `deck://ping`; schweigt die Seite des sichtbaren Fensters oder der Hauptthread 60 s, startet das Deck neu (`deck_core::liveness`) |
 | `set_default_account` | `id` | – | Standardkonto setzen: neue Agenten starten darunter, alle nicht festgelegten ziehen um, sobald ihre Antwort zu Ende ist. Abgelehnt für ein nicht angemeldetes Konto |
@@ -195,6 +196,10 @@ Befehlen: Chats, die Claude vom Fenster löst, und `deck-worker` (`orphans/targe
   wenn sie sich geändert hat. Aus den Transcripts verlassen nur Ticket-Ids, Zeiten und
   Zahlen den Dienst. Sein Gedächtnis liegt in `costs-cache.json` (alle 10 min gespeichert);
   ein Neustart liest nur nach, was danach kam.
+- Was auf dem Server läuft (Chats, Arbeiter, auch ohne dieses Deck), zählt mit: der Server
+  schickt seinen Verbrauch gekürzt, das Deck legt ihn unter `remote\<Server>\costs` ab und
+  liest ihn wie Transcripts (`Deck::server_costs`). War der Laptop aus, kommt der Rest beim
+  nächsten Verbinden.
 - Ticket einer Antwort: der worktree, in dem die Sitzung zuletzt gearbeitet hat
   (`<repo>.wt/<slug>` aus dem Ticket-Dialog, `wt/<nummer>-<kürzel>`, Branch mit Ticket),
   erkannt wie auf den Karten (`ref_sources`) mit dem Projektkürzel des Decks

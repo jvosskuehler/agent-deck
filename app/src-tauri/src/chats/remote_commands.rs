@@ -1,7 +1,6 @@
 //! Die Befehle des Abschnitts „Server“ im Einstellungsfenster (docs/IPC.md). Alles, was
 //! über ssh geht, läuft ohne die Sperre des Decks.
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use deck_core::remote::host::Host;
@@ -10,7 +9,7 @@ use deck_core::remote::probe::RemoteAction;
 use deck_core::remote::ssh_config::KnownServer;
 use deck_core::remote::view::RemoteView;
 use deck_core::wsl::AgentEnv;
-use deck_services::remote::setup::{copy_rules, folder_exists, probe};
+use deck_services::remote::setup::{folder_exists, probe};
 use deck_services::remote::ssh::RealSsh;
 use tauri::AppHandle;
 
@@ -130,23 +129,19 @@ pub async fn remote_set_repos(app: AppHandle, path: String) -> Res<RemoteView> {
     .await
 }
 
-/// Eigene Regeln, Skills und Erinnerungen mitnehmen; liefert die Zahl der Dateien.
+/// Den Abgleich mit dem Server ein- oder ausschalten.
 #[tauri::command]
-pub async fn remote_copy_rules(app: AppHandle) -> Res<usize> {
-    blocking(move || {
-        let s = shared(&app);
-        let (remote, hub, root) = {
-            let d = lock(&s.deck);
-            let remote = d.remote.env.as_ref().and_then(AgentEnv::remote).cloned().ok_or("REMOTE_NOT_CONFIGURED")?;
-            (remote, d.remote.hub.clone().ok_or("REMOTE_NOT_CONFIGURED")?, d.repos_root.clone())
-        };
-        let root = root.map(|r| r.to_string_lossy().into_owned()).unwrap_or_default();
-        hub.ensure_programs(&remote)?;
-        let n = copy_rules(&RealSsh, &remote, &hub.stamp()?, &deck_core::paths::claude_dir(), Path::new(&root).to_str().unwrap_or_default())?;
-        note(format!("Server: {n} Dateien mit Regeln und Erinnerungen kopiert"));
-        Ok(n)
-    })
-    .await
+pub async fn remote_set_sync(app: AppHandle, on: bool) -> Res<RemoteView> {
+    lock(&shared(&app).deck).set_remote_sync(on);
+    Ok(view(&app))
+}
+
+/// Sofort abgleichen; der Stand kommt mit der nächsten Abfrage.
+#[tauri::command]
+pub async fn remote_sync_now(app: AppHandle) -> Res<RemoteView> {
+    let hub = lock(&shared(&app).deck).remote.hub.clone().ok_or("REMOTE_NOT_CONFIGURED")?;
+    hub.sync_now();
+    Ok(view(&app))
 }
 
 #[tauri::command]

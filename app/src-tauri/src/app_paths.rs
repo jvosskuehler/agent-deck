@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use deck_core::paths;
 
+use deck_services::worker::line::{MOD_DIR, MOD_FILES};
+
 use crate::applog::note;
 
 /// Startskript der Windows-Terminal-Agenten (aus `deck/ops/wt_agent.ps1`). Fest in die
@@ -22,17 +24,6 @@ pub const WT_LOGIN_FILE: &str = "wt_login.ps1";
 /// Dasselbe für Agenten in WSL (`deck-wsl.exe` startet es in der Distro über `/mnt/c/…`).
 pub const WT_AGENT_SH: &str = include_str!("../../../resources/wt_agent.sh");
 pub const WT_AGENT_SH_FILE: &str = "wt_agent.sh";
-/// Claude-Code-Mod „arbeiter-zeile“: Arbeiter und Subagents eines Chats unter der Eingabe.
-/// `wt_agent.ps1` nennt den Ordner in `CLAUDE_CODE_PLUGIN_DIRS`.
-pub const MOD_DIR: &str = "mod/arbeiter-zeile";
-const MOD_FILES: [(&str, &str); 5] = [
-    ("types/index.d.ts", include_str!("../../../resources/mod/arbeiter-zeile/types/index.d.ts")),
-    ("hooks/lines.ts", include_str!("../../../resources/mod/arbeiter-zeile/hooks/lines.ts")),
-    ("hooks/register.tsx", include_str!("../../../resources/mod/arbeiter-zeile/hooks/register.tsx")),
-    ("hooks/hooks.json", include_str!("../../../resources/mod/arbeiter-zeile/hooks/hooks.json")),
-    // Zuletzt: erst mit dem Manifest gilt der Ordner als Mod.
-    (".claude-plugin/plugin.json", include_str!("../../../resources/mod/arbeiter-zeile/.claude-plugin/plugin.json")),
-];
 /// Taskleisten-Symbol der Terminal-Agenten (`tools/make_icons.py`), ebenso eingebaut.
 /// Windows liest es aus einer Datei, darum muss es auf der Platte liegen.
 pub const AGENT_ICON: &[u8] = include_bytes!("../../../resources/agent-taskbar.ico");

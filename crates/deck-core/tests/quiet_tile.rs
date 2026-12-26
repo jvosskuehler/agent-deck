@@ -31,6 +31,6 @@ fn an_old_subagent_count_is_not_believed_forever() {
 #[test]
 fn a_worker_belongs_to_a_chat_by_session_or_by_window_and_never_by_an_empty_mark() {
     let all = [worker("s1", "", Phase::Running), worker("alt", "7.1", Phase::Queued), worker("", "", Phase::Running), worker("s2", "9.1", Phase::Running)];
-    assert_eq!(workers(&all, "s1", "7.1"), (1, 1));
-    assert_eq!(workers(&all, "", ""), (0, 0));
+    assert_eq!(workers(all.iter().map(|w| (&w.owner, w.phase)), "s1", "7.1"), (1, 1));
+    assert_eq!(workers(all.iter().map(|w| (&w.owner, w.phase)), "", ""), (0, 0));
 }

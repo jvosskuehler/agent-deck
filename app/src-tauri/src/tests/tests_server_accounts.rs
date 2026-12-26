@@ -306,3 +306,23 @@ fn the_sign_in_window_gets_every_account() {
     assert!(call.program.ends_with("/deck-server") && !call.login.run.is_empty());
     assert_eq!(w.r.deck.wt.env_of("B1"), Env::Windows);
 }
+
+#[test]
+fn a_chat_on_the_server_shows_the_workers_it_started_there() {
+    use deck_core::remote::proto::ServerWorker;
+    use deck_core::view::Status;
+    use deck_core::worker::record::{Owner, Phase};
+    let mut w = World::new(ALL);
+    let name = w.agent().name;
+    w.r.state("B1", json!({"slot": "B1", "status": "idle", "ts": T0, "session_id": SID}));
+    assert_eq!(tile(&w.r.deck.tick(T0 + 1.0), "B1").status, Status::Idle);
+    let worker = |n: &str, session: Option<&str>, shell: Option<&str>| ServerWorker { name: n.into(), phase: Phase::Running, owner: Owner { session: session.map(String::from), shell: shell.map(String::from) } };
+    // Nach `/clear` oder einem Kontowechsel passt nur noch der Name der Sitzung.
+    w.say(ToDeck::Workers { all: vec![worker("w1", Some(SID), None), worker("w2", Some("frueher"), Some(&name)), worker("w3", Some("fremd"), Some("d1-A1-1"))] });
+    until("Arbeiter", || w.hub.workers().len() == 3);
+    let t = tile(&w.r.deck.tick(T0 + 2.0), "B1");
+    assert_eq!((t.status, t.status_label.as_str()), (Status::Thinking, "2 Arbeiter"));
+    w.say(ToDeck::Workers { all: vec![] });
+    until("fertig", || w.hub.workers().is_empty());
+    assert_eq!(tile(&w.r.deck.tick(T0 + 3.0), "B1").status, Status::Idle);
+}

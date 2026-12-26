@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use deck_core::i18n::Lang;
 
-use super::shared::{MUTEX_NAME, NamedMutexAs, SharedPoller, default_dir};
+use super::shared::{CACHE_FILE, MUTEX_NAME, NamedMutexAs, SharedPoller, default_dir};
 use super::token::{DiskTokens, TokenFiles};
 use super::{UsageService, account::TokenAccounts, fetch};
 use crate::fsutil::{now_unix, random_unit};
@@ -24,6 +24,12 @@ pub const ACCOUNTS_DIR: &str = "accounts";
 /// Cache-Ordner eines Kontos unter `base` (dem Ordner des Hauptkontos).
 pub fn cache_dir(base: &Path, id: &str) -> PathBuf {
     base.join(ACCOUNTS_DIR).join(id)
+}
+
+/// Die Cache-Datei eines Kontos, auch des Hauptkontos.
+pub fn usage_cache(base: &Path, id: &str) -> PathBuf {
+    let dir = if id == deck_core::accounts::MAIN { base.to_path_buf() } else { cache_dir(base, id) };
+    dir.join(CACHE_FILE)
 }
 
 /// Name der Sperre eines Kontos.

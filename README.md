@@ -114,6 +114,7 @@ Die Symbole (Taskleiste der Terminal-Agenten, Vorlage des App-Symbols) zeichnet
 | `crates/deck-core` | Fachkern: Zustände, Reihenfolge, Anzeigemodell; voll getestet |
 | `crates/deck-win` | Win32: Fenster, Monitore, Prozesse, Tasten an Konsolen, Vorhang |
 | `crates/deck-hooks` | `deck-report.exe`, `deck-statusline.exe` für Claude Code |
+| `crates/deck-workers` | Arbeiter ohne Fenster (`deck-worker`), gleich für Windows und den Server |
 | `crates/deck-services` | Nutzung, Zusammenfassung, Hell/Dunkel, Prozesse geschlossener Chats, worktree-Aufräumen, Tokenkosten, Selbst-Update, Einrichtung (`deck-setup`) |
 | `app/src-tauri` | die App: Fenster, Andocken, Windows-Terminal-Host, Befehle, Erweiterungsschnittstelle (`extension.rs`) |
 | `app/src` | die Oberfläche; Anbaustellen für Erweiterungen in `extensions.ts` |

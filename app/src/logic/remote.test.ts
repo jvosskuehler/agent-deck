@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { KnownServer } from "../bindings/KnownServer";
 import type { RemoteAccount } from "../bindings/RemoteAccount";
 import type { RemoteView } from "../bindings/RemoteView";
-import { LOGIN_WARN_S, MAX_SUGGESTIONS, accountStateText, needsLogin, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "./remote";
+import { LOGIN_WARN_S, MAX_SUGGESTIONS, accountStateText, needsLogin, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions, syncNoteText } from "./remote";
 
 const NOW = 1_800_000_000;
 const acc = (label: string, state: RemoteAccount["state"] = "signedIn", until: number | null = null): RemoteAccount => ({ id: label, label, state, until });
@@ -15,6 +15,7 @@ const view = (over: Partial<RemoteView>): RemoteView => ({
   reposRoot: "/home/dev/repos",
   accounts: [acc("Konto 1")],
   sessions: 0,
+  sync: { on: true, running: false, last: null, notes: [], ports: [], branches: 0 },
   ...over,
 });
 
@@ -23,6 +24,13 @@ describe("remoteNotice", () => {
     expect(remoteNotice(view({}), "de", NOW)).toBeNull();
     expect(remoteNotice(view({ link: "connecting", accounts: [acc("Konto 1", null)] }), "de", NOW)).toBeNull();
     expect(remoteNotice(view({ configured: false, link: "unreachable" }), "de", NOW)).toBeNull();
+  });
+
+  it("sagt, dass der Abgleich klemmt, aber nichts zu bloßen Hinweisen", () => {
+    const sync = (notes: RemoteView["sync"]["notes"]) => view({ sync: { ...view({}).sync, notes } });
+    expect(remoteNotice(sync([{ kind: "portBusy", what: "3000" }]), "de", NOW)).toBeNull();
+    expect(remoteNotice(sync([{ kind: "failed", what: "REMOTE_SYNC_FAILED" }]), "de", NOW)?.text).toContain("REMOTE_SYNC_FAILED");
+    expect(syncNoteText({ kind: "failed", what: "REMOTE_SYNC_TOO_MANY_DELETIONS: 40" }, "de")).toContain("40 Erinnerungen");
   });
 
   it("nennt den Ablauf der Anmeldung erst in der letzten Woche", () => {

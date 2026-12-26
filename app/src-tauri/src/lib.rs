@@ -163,6 +163,8 @@ pub mod remote;
 pub mod remote_commands;
 #[path = "chats/remote_picture.rs"]
 mod remote_picture;
+#[path = "chats/remote_sync.rs"]
+mod remote_sync;
 #[path = "chats/restore.rs"]
 pub mod restore;
 #[path = "chats/restore_sync.rs"]
@@ -171,6 +173,10 @@ pub mod restore_sync;
 mod second_env;
 #[path = "chats/ticket.rs"]
 pub mod ticket;
+#[path = "chats/crew.rs"]
+mod crew;
+#[path = "chats/to_server.rs"]
+mod to_server;
 #[path = "chats/worktree_cleanup.rs"]
 pub mod worktree_cleanup;
 
@@ -244,6 +250,12 @@ mod tests_remote;
 #[cfg(test)]
 #[path = "tests/tests_server_accounts.rs"]
 mod tests_server_accounts;
+#[cfg(test)]
+#[path = "tests/tests_crew.rs"]
+mod tests_crew;
+#[cfg(test)]
+#[path = "tests/tests_to_server.rs"]
+mod tests_to_server;
 #[cfg(test)]
 #[path = "tests/server_world.rs"]
 mod tests_server_world;
@@ -483,7 +495,8 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         remote_commands::remote_step,
         remote_commands::remote_set_mode,
         remote_commands::remote_set_repos,
-        remote_commands::remote_copy_rules,
+        remote_commands::remote_set_sync,
+        remote_commands::remote_sync_now,
         remote_commands::remote_remove,
         costs::get_costs,
         costs::get_costs_popup,

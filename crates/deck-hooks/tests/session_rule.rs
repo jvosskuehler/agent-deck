@@ -108,3 +108,16 @@ fn an_agent_in_wsl_gets_the_path_as_its_distro_sees_it() {
     assert_eq!(agent_command(Some(exe), None, |p| w.to_linux(p)), "/mnt/c/Users/dev/AppData/Local/claude-agent-deck/bin/deck-report.exe");
     assert_eq!(agent_command(Some(Path::new("/home/dev/.agent-deck/bin/deck-report")), None, |_| None), "/home/dev/.agent-deck/bin/deck-report");
 }
+
+#[test]
+fn a_chat_that_moved_to_the_server_hears_it_with_or_without_the_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(deck_core::remote::moving::NOTE), "Der Chat läuft jetzt dort.").unwrap();
+    let said = || {
+        let out = output(&env_in(dir.path(), Some("A1")), &event("SessionStart", "resume"), "deck-report").unwrap();
+        serde_json::from_str::<Value>(&out).unwrap()["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string()
+    };
+    assert_eq!(said(), "Der Chat läuft jetzt dort.");
+    wanted(dir.path());
+    assert_eq!(said(), format!("{}\n\nDer Chat läuft jetzt dort.", rule_text("deck-report")));
+}

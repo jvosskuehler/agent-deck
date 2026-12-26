@@ -235,7 +235,7 @@ export function SettingsView() {
               onPick={pickRepos}
             />
             <AgentEnvFields lang={lang} settings={settings} save={save} />
-            <RemoteSetupRows lang={lang} remote={remote} onSaved={confirmSaved} onError={setError} />
+            <RemoteSetupRows lang={lang} remote={remote} onSaved={confirmSaved} />
             <SegRow label={t(lang, "language")} options={languageOptions()} value={matchOption(languageOptions(), settings.language)} onChange={(v) => save("language", v)} />
             <OrpheusRow lang={lang} connected={settings.orpheusConnected} onChanged={refresh} onError={setError} />
             {settings.orpheusConnected && <DictationKeyRow lang={lang} name={settings.orpheusKey} />}

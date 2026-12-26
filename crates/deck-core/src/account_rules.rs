@@ -160,6 +160,29 @@ pub fn after_cut_prompt(lang: Lang) -> &'static str {
     )
 }
 
+/// Anstoß nach einem Umzug auf den Server, bei dem der Chat ruhte, aber Arbeiter mitkamen:
+/// was auf sie wartete, endete mit dem alten Fenster.
+pub fn after_crew_prompt(lang: Lang) -> &'static str {
+    lang.l(
+        "Das Agent Deck hat die Sitzung mit ihren Arbeitern auf den Server umgezogen, sie arbeiten dort weiter. Hast du auf sie gewartet, warte neu, im Hintergrund mit `deck-worker wait <name>`. Sonst ist nichts zu tun.",
+        "Agent Deck moved the session and its workers to the server, they carry on there. If you were waiting for them, wait again in the background with `deck-worker wait <name>`. Otherwise there is nothing to do.",
+    )
+}
+
+/// Anstoß nach „Sofort auf den Server umziehen“ mitten in der Arbeit.
+pub fn after_server_prompt(lang: Lang) -> &'static str {
+    lang.l(
+        concat!(
+            "Das Agent Deck hat die Sitzung auf den Server umgezogen, deine Arbeit wurde dabei unterbrochen. Mach dort weiter, wo du aufgehört hast. ",
+            resume_helpers_de!()
+        ),
+        concat!(
+            "Agent Deck moved the session to the server, your work was interrupted. Carry on where you left off. ",
+            resume_helpers_en!()
+        ),
+    )
+}
+
 /// Anstoß nach einem Neustart am selben Konto mit anderem Modell (`model_limit`): die
 /// Texte oben sprächen von einem anderen Konto. `at_limit` = die Antwort endete am Limit
 /// des Modells, sonst unterbrach der Neustart Antwort oder Unteragenten.

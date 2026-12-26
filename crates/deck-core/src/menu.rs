@@ -17,6 +17,10 @@ pub enum MenuAction {
     Account(String, Option<String>),
     /// Untermenü „Konto“, „Jetzt wechseln“: den wartenden Umzug sofort beginnen.
     AccountNow(String),
+    /// Den Chat auf den Server umziehen; `true` = sofort, auch mitten in einer Antwort.
+    ToServer(String, bool),
+    /// Den angemeldeten Umzug auf den Server zurücknehmen.
+    StayHere(String),
     /// Kopf eines Blocks: Bindung des Buchstabens vergessen.
     Forget(String),
     /// ＋-Karte: neue Session in dieser Umgebung und diesem Ordner (Windows-Pfad).
@@ -43,6 +47,8 @@ impl MenuAction {
             MenuAction::Close(s) => format!("close|{s}"),
             MenuAction::Account(s, id) => format!("account|{s}|{}", id.as_deref().unwrap_or("")),
             MenuAction::AccountNow(s) => format!("account-now|{s}"),
+            MenuAction::ToServer(s, now) => format!("to-server|{s}|{}", if *now { "now" } else { "" }),
+            MenuAction::StayHere(s) => format!("stay-here|{s}"),
             MenuAction::Forget(w) => format!("forget|{w}"),
             // Ordner stehen im letzten Feld: dort dürfen sie selbst `|` enthalten.
             MenuAction::NewIn(env, f) => format!("new|{}|{f}", env.key()),
@@ -69,6 +75,8 @@ impl MenuAction {
             ("close", None) => MenuAction::Close(slot),
             ("account", Some(v)) => MenuAction::Account(slot, Some(v).filter(|v| !v.is_empty())),
             ("account-now", None) => MenuAction::AccountNow(slot),
+            ("to-server", Some(v)) => MenuAction::ToServer(slot, v == "now"),
+            ("stay-here", None) => MenuAction::StayHere(slot),
             ("forget", None) => MenuAction::Forget(slot),
             ("new", Some(f)) if !f.is_empty() => MenuAction::NewIn(Env::parse(&slot)?, f),
             (k, Some(cwd)) if k.starts_with("resume-") && !slot.is_empty() && !cwd.is_empty() => {
@@ -106,6 +114,9 @@ mod tests {
             MenuAction::Account("D4".into(), Some("a2".into())),
             MenuAction::Account("D4".into(), None),
             MenuAction::AccountNow("D4".into()),
+            MenuAction::ToServer("D4".into(), true),
+            MenuAction::ToServer("D4".into(), false),
+            MenuAction::StayHere("D4".into()),
             MenuAction::Forget("B".into()),
             MenuAction::NewIn(Env::Wsl, r"\\wsl.localhost\Ubuntu\home\dev\a|b".into()),
             MenuAction::NewIn(Env::Windows, r"C:\Repos\api".into()),

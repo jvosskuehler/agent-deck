@@ -29,6 +29,7 @@ crates/deck-core/       Fachkern: Zustände, Konfiguration, Reihenfolge, WT-Rech
 crates/deck-win/        Win32: Fenster, Monitore, DPI, Prozesse, Tasten an Konsolen,
                         Vorhang, Vorschaubilder, globale Tastenkürzel.
 crates/deck-hooks/      Claude-Code-Hooks: deck-report, deck-statusline; deck-server (Remote-Modus, nur Linux).
+crates/deck-workers/    Arbeiter ohne Fenster: Aufseher, Befehle, Dateien; gleich für Windows und den Server.
 crates/deck-services/   Hintergrunddienste: Usage-Poller, Zusammenfassung, Hell/Dunkel,
                         Prozesse geschlossener Chats, worktree-Aufräumen, Tokenkosten, ORPHEUS,
                         Selbst-Update, deck-setup. Wirkung nach außen hinter Traits.
@@ -47,8 +48,8 @@ und über `extension.rs` bzw. `app/src/extensions.ts` anbaut (`docs/IPC.md`,
 „Erweiterungen“). Hier kommt davon nichts hinein, auch kein Schalter:
 `crates/deck-core/tests/lean_edition.rs` sucht im Quellbaum nach Spuren.
 
-Abhängigkeiten zeigen nur nach unten: `app` → `deck-services` → `deck-win`, `deck-core`;
-`deck-hooks` → `deck-core`; `deck-core` → nichts aus dem Projekt. **Rechnen gehört nach
+Abhängigkeiten zeigen nur nach unten: `app` → `deck-services` → `deck-win`, `deck-workers`, `deck-core`;
+`deck-hooks` → `deck-core`, unter Linux auch `deck-workers`; `deck-workers` → `deck-core`; `deck-core` → nichts aus dem Projekt. **Rechnen gehört nach
 `deck-core` und wird dort getestet; Zeichnen gehört nach `app/src` und wird angeschaut.**
 
 ## Kommandos
@@ -119,6 +120,8 @@ schreibt es in einen Spiegel und liest nur den: **nie über ssh lesen, was der S
 nie auf ssh warten, solange die Sperre des Decks gehalten wird.** `Deck::env` ist nie `Remote`.
 Konten: Server-Agenten nutzen die des Laptops, aber ihre eigenen Anmeldungen. Ob eins als Ziel taugt,
 sagt `Deck::usable_for(slot, id)`, nie `acc.status` allein (`accounts/server_accounts.rs`).
+Ein laufender Chat zieht per Kachelmenü um (`chats/to_server.rs`): auf dem Laptop wird dabei nur
+gelesen, auf dem Server nie fremde Arbeit überschrieben.
 Einzelheiten: `docs/BETRIEB.md`, `docs/DATEIEN.md`.
 
 ## Fallen, die schon einmal wehgetan haben

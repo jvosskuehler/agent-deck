@@ -2,6 +2,7 @@
 import type { RemoteAccount } from "./RemoteAccount";
 import type { RemoteCheck } from "./RemoteCheck";
 import type { RemoteLink } from "./RemoteLink";
+import type { SyncView } from "./SyncView";
 
 export type RemoteView = { 
 /**
@@ -31,4 +32,4 @@ accounts: Array<RemoteAccount>,
 /**
  * Agenten, die gerade auf dem Server laufen.
  */
-sessions: number, };
+sessions: number, sync: SyncView, };

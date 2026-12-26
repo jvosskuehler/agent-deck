@@ -11,6 +11,7 @@ use deck_core::account_settle::SETTLE_S;
 use deck_core::accounts::MAIN;
 use deck_core::remote::accounts::{AccountLogin, LoginState};
 use deck_core::remote::host::Host;
+use deck_core::remote::moving::{ANSWER, Landed};
 use deck_core::remote::launch::{ServerSpec, WindowSpec, decode};
 use deck_core::remote::proto::{Live, ToDeck, encode};
 use deck_core::remote::{DECK_ID, MODE, SERVERS};
@@ -28,6 +29,9 @@ pub(crate) const ALL: [LoginState; 3] = [LoginState::SignedIn; 3];
 
 #[derive(Default)]
 struct Server {
+    /// Antwort auf `deck-server receive`; ohne sie scheitert es.
+    landed: Mutex<Option<Landed>>,
+    received: Mutex<Vec<Vec<u8>>>,
     say: Mutex<Option<Sender<Vec<u8>>>>,
 }
 
@@ -57,8 +61,15 @@ impl Write for Ignored {
 }
 
 impl Ssh for Server {
-    fn run(&self, _: &Host, _: &str, _: &[u8], _: Duration) -> Result<Output, String> {
-        Ok(Output::default())
+    fn run(&self, _: &Host, cmd: &str, input: &[u8], _: Duration) -> Result<Output, String> {
+        let mut out = Output::default();
+        if cmd.contains("receive") {
+            self.received.lock().unwrap().push(input.to_vec());
+            if let Some(l) = &*self.landed.lock().unwrap() {
+                out.stdout = format!("hallo\n{ANSWER}{}\n", serde_json::to_string(l).unwrap());
+            }
+        }
+        Ok(out)
     }
     fn open(&self, _: &Host, _: &str) -> Result<Link, String> {
         let (say, out) = channel();
@@ -161,6 +172,25 @@ impl World {
 
     pub(crate) fn spec(&self) -> ServerSpec {
         decode::<WindowSpec>(launches(&self.r).last().unwrap().last().unwrap()).expect("Startangaben").server
+    }
+
+    /// Umziehende Chats kommen in diesem Ordner an.
+    pub(crate) fn takes_in(&self, cwd: &str) {
+        *self.server.landed.lock().unwrap() = Some(Landed { cwd: cwd.into(), ..Landed::default() });
+    }
+
+    /// … und mit ihnen diese Arbeiter.
+    pub(crate) fn takes_crew(&self, names: &[&str]) {
+        let crew = names.iter().map(|n| n.to_string()).collect();
+        *self.server.landed.lock().unwrap() = Some(Landed { cwd: "/home/dev/repos/tool".into(), crew, ..Landed::default() });
+    }
+
+    pub(crate) fn takes_nothing(&self) {
+        *self.server.landed.lock().unwrap() = None;
+    }
+
+    pub(crate) fn received(&self) -> Vec<Vec<u8>> {
+        self.server.received.lock().unwrap().clone()
     }
 
     /// Bis ein fälliger Umzug begonnen hat, und bis sein neues Fenster da ist.

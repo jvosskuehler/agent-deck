@@ -51,20 +51,23 @@ pub struct Move {
     /// Zielkonto; der Eintrag in `slot_account.json` nennt es schon.
     pub to: String,
     /// Wann zuletzt gestartet (Unix-Sekunden).
-    since: f64,
-    tries: u32,
-    cwd: Option<String>,
-    args: String,
+    pub(crate) since: f64,
+    pub(crate) tries: u32,
+    pub(crate) cwd: Option<String>,
+    pub(crate) args: String,
     /// Anstoß zum Weitermachen: die letzte Antwort endete am Limit, oder der Umzug beendet
     /// Unteragenten.
-    prompt: Option<&'static str>,
+    pub(crate) prompt: Option<&'static str>,
     /// Der Eintrag vor dem Umzug: gilt wieder, wenn die alte Shell sich nicht beenden ließ.
-    before: Option<SlotAccount>,
+    pub(crate) before: Option<SlotAccount>,
     /// Lage der Fenster des Blocks beim Start: so bleibt die Kachel an ihrem Platz, bis
     /// das neue Fenster da ist.
     pub screen: (Vec<Vec<String>>, u32),
     /// Weicht er dabei auf ein anderes Modell aus (`model_fallback.rs`): sein Name für die Kachel.
     pub model: Option<String>,
+    /// Er zieht vom Laptop auf den Server (`to_server.rs`): sein Stand hier. Scheitert es,
+    /// läuft er damit hier weiter.
+    pub from_laptop: Option<Vec<u8>>,
 }
 
 /// Ein Umzug, dessen neue Shell lebt: gleich wird nachgesehen, ob claude darin läuft.
@@ -124,7 +127,7 @@ impl Deck {
                 self.acc.forced.remove(slot);
                 continue;
             }
-            let busy = self.acc.moves.iter().any(|m| m.slot == slot) || held.iter().any(|h| h == slot);
+            let busy = self.packing(slot) || self.acc.moves.iter().any(|m| m.slot == slot) || held.iter().any(|h| h == slot);
             let paused = self.acc.retry_after.get(slot).is_some_and(|t| now < *t);
             // Auch während er wartet: hielt das Ziel so lange, ist die Frist dann schon um.
             let settled = self.acc.settle.settled(slot, &a.target, now);
@@ -289,9 +292,10 @@ impl Deck {
         } else {
             note(format!("Agent {slot}: zieht von {} ({from}) auf {} ({to}) um, {how}{with}{waited}", label(from), label(to)));
         }
-        self.acc.moves.push(Move { slot: slot.into(), from: from.into(), to: to.into(), since: now, tries: 1, cwd, args, prompt, before, screen, model });
+        self.acc.moves.push(Move { slot: slot.into(), from: from.into(), to: to.into(), since: now, tries: 1, cwd, args, prompt, before, screen, model, from_laptop: None });
         true
     }
+
 
     /// Die Session-Id einer Kopie im Besitz des Zielkontos, wenn das Deck sie selbst anlegt
     /// (`deck_core::claude::session_copy`); `None` = die Session selbst fortsetzen.
@@ -338,6 +342,9 @@ impl Deck {
                     self.wt.finish_restart(&m.slot);
                     self.acc.carry.remove(&m.slot);
                     self.acc.unconfirmed.remove(&m.slot);
+                    if let Some(state) = &m.from_laptop {
+                        self.back_on_laptop(&m.slot, state);
+                    }
                     self.forget_renewal(&m.slot);
                     self.store.set_slot_account(&m.slot, m.before.clone());
                     self.acc.model.undo_fall(&m.slot);
@@ -359,6 +366,7 @@ impl Deck {
                     self.wt.finish_restart(&m.slot);
                     self.acc.carry.remove(&m.slot);
                     self.forget_renewal(&m.slot);
+                    self.crew_stays(&m.slot);
                     note(format!("Agent {}: nach dem Umzug auf Konto {} kam auch beim {}. Versuch kein Fenster, aufgegeben", m.slot, m.to, m.tries));
                 }
             }

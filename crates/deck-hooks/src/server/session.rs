@@ -10,15 +10,17 @@ use deck_core::field::text;
 use deck_core::paths::{STANDBY_RULE_FILE, atomic_write, live_path, load_json, save_json, state_path, worktree_marker_path};
 use deck_core::remote::accounts::ServerAccount;
 use deck_core::remote::launch::{EXIT_LOST, ServerSpec, resume_args, session_settings};
+use deck_core::remote::moving::NOTE;
 use deck_core::remote::slots::valid_name;
 use deck_core::slot_state;
+use deck_core::worker::record::Owner;
 use serde_json::{Map, Value};
 
 use crate::env::unix_now;
 
 use super::processes::{self, Process};
 use super::tmux::Tmux;
-use super::{Dirs, accounts, own_bin};
+use super::{Dirs, accounts, moving, own_bin, workers};
 
 const SPEC: &str = "spec.json";
 pub const SETTINGS: &str = "settings.json";
@@ -38,7 +40,7 @@ pub fn load_spec(dirs: &Dirs, name: &str) -> Option<ServerSpec> {
 }
 
 /// Kennung des Decks aus einem Sitzungsnamen (`slots::fresh_name`).
-fn deck_of(name: &str) -> &str {
+pub fn deck_of(name: &str) -> &str {
     name.split('-').next().unwrap_or(name)
 }
 
@@ -143,6 +145,9 @@ pub fn prepare(dirs: &Dirs, spec: &ServerSpec) -> Result<(), String> {
     }
     // Ein Deck, das gerade erst startet, kennt das Konto noch nicht; ein älteres nie.
     spec.account = spec.account.or_else(|| before.as_ref().and_then(|b| b.account.clone()));
+    // Vor der Kopie für ein anderes Konto: der Hinweis liegt unter der Id vom Laptop.
+    let from_laptop = resumed(&spec.args).cloned();
+    let moved = from_laptop.as_ref().and_then(|sid| moving::note_of(dirs, sid));
     if let Some(a) = &mut spec.account {
         *a = accounts::known(dirs, deck_of(&spec.name), a);
         accounts::ensure(dirs, a).map_err(|e| format!("REMOTE_ACCOUNT_DIR_FAILED: {e}"))?;
@@ -164,6 +169,9 @@ pub fn prepare(dirs: &Dirs, spec: &ServerSpec) -> Result<(), String> {
     if spec.rule {
         fs::write(dir.join(STANDBY_RULE_FILE), "").map_err(io)?;
     }
+    if let Some(note) = moved {
+        fs::write(dir.join(NOTE), note).map_err(io)?;
+    }
     let theme = dirs.home.join(".claude").join("themes").join("papier.json");
     if !theme.exists()
         && let Ok(bytes) = fs::read(bin.join(THEME))
@@ -172,6 +180,10 @@ pub fn prepare(dirs: &Dirs, spec: &ServerSpec) -> Result<(), String> {
         let _ = atomic_write(&theme, &bytes);
     }
     let _ = fs::remove_file(dir.join(ENDED));
+    if let Some(sid) = from_laptop {
+        let owner = Owner { session: resumed(&spec.args).cloned(), shell: Some(spec.name.clone()) };
+        workers::enlist(dirs, deck_of(&spec.name), moving::take_crew(dirs, &sid), &owner).map_err(io)?;
+    }
     Ok(())
 }
 

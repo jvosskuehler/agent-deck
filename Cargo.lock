@@ -757,6 +757,9 @@ name = "deck-hooks"
 version = "0.8.0"
 dependencies = [
  "deck-core",
+ "deck-workers",
+ "libc",
+ "serde",
  "serde_json",
  "tempfile",
 ]
@@ -770,6 +773,7 @@ dependencies = [
  "chrono",
  "deck-core",
  "deck-win",
+ "deck-workers",
  "httpdate",
  "serde",
  "serde_json",
@@ -788,6 +792,16 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "windows",
+]
+
+[[package]]
+name = "deck-workers"
+version = "0.8.0"
+dependencies = [
+ "deck-core",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

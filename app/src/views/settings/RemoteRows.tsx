@@ -7,9 +7,10 @@ import type { KnownServer } from "../../bindings/KnownServer";
 import type { RemoteAccount } from "../../bindings/RemoteAccount";
 import type { RemoteAction } from "../../bindings/RemoteAction";
 import type { RemoteCheck } from "../../bindings/RemoteCheck";
+import type { SyncView } from "../../bindings/SyncView";
 import { commands } from "../../ipc";
 import { t, type Lang } from "../../logic/i18n";
-import { accountStateText, needsLogin, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "../../logic/remote";
+import { accountStateText, needsLogin, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions, syncNoteText, syncState } from "../../logic/remote";
 import { Row, SegRow, TextRow } from "./controls";
 import type { RemoteState } from "./useRemote";
 
@@ -116,21 +117,72 @@ function AccountLines({ lang, accounts, busy, onSignIn }: AccountsProps) {
   );
 }
 
-interface SetupProps extends Props {
-  onError(message: string): void;
+interface SyncProps {
+  lang: Lang;
+  sync: SyncView;
+  busy: boolean;
+  run: RemoteState["run"];
 }
 
-export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) {
+function SyncRows({ lang, sync, busy, run }: SyncProps) {
+  const options = [
+    { value: "off", label: t(lang, "remoteOff") },
+    { value: "on", label: t(lang, "remoteOn") },
+  ];
+  const facts = [
+    ...(sync.ports.length > 0 ? [t(lang, "remoteSyncOpen", { what: sync.ports.map((p) => `localhost:${p}`).join(", ") })] : []),
+    ...(sync.branches > 0 ? [t(lang, "remoteSyncBranches", { n: String(sync.branches) })] : []),
+  ];
+  return (
+    <>
+      <SegRow label={t(lang, "remoteSync")} options={options} value={sync.on ? "on" : "off"} onChange={(v) => !busy && void run(commands.remoteSetSync(v === "on"))} />
+      {sync.on && (
+        <>
+          <Row label="">
+            <div className="set-path">
+              <span className="set-path-value" data-empty>
+                {syncState(sync, lang)}
+              </span>
+              <button type="button" className="tool-btn" disabled={busy || sync.running} onClick={() => void run(commands.remoteSyncNow())}>
+                {t(lang, "remoteSyncNow")}
+              </button>
+            </div>
+          </Row>
+          {sync.notes.length + facts.length > 0 && (
+            <ul className="remote-checks">
+              {sync.notes.map((n) => (
+                <li key={n.kind + n.what} className="remote-check" data-required={n.kind === "failed" || undefined}>
+                  <span className="remote-check-mark" aria-hidden="true">
+                    {n.kind === "failed" ? "!" : "·"}
+                  </span>
+                  <span className="remote-check-text">{syncNoteText(n, lang)}</span>
+                </li>
+              ))}
+              {facts.map((f) => (
+                <li key={f} className="remote-check" data-ok>
+                  <span className="remote-check-mark" aria-hidden="true">
+                    ✓
+                  </span>
+                  <span className="remote-check-text">{f}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+export function RemoteSetupRows({ lang, remote, onSaved }: Props) {
   const { view, busy, run } = remote;
   const id = useId();
   const [host, setHost] = useState("");
-  const [copied, setCopied] = useState<number | null>(null);
-  const [copying, setCopying] = useState(false);
   const [servers, setServers] = useState<KnownServer[]>([]);
   const [open, setOpen] = useState(false);
   const known = view?.host ?? "";
   const needsSetup = view !== null && serverNeedsSetup(view);
-  // Bleibt nach dem Einrichten offen: „Regeln kopieren“ kommt erst danach.
+  // Bleibt nach dem Einrichten offen: der Abgleich kommt erst danach.
   useEffect(() => {
     if (needsSetup) setOpen(true);
   }, [needsSetup]);
@@ -144,17 +196,20 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
   if (!view) return null;
   if (!open && !needsSetup) {
     return (
-      <Row label={t(lang, "remoteServer")}>
-        <div className="set-path">
-          <span className="set-path-value remote-set">
-            {view.host}
-            {serverReady(view) && <span className="remote-set-mark"> ✓</span>}
-          </span>
-          <button type="button" className="tool-btn" aria-expanded={false} onClick={() => setOpen(true)}>
-            {t(lang, "reposRootChange")}
-          </button>
-        </div>
-      </Row>
+      <>
+        <Row label={t(lang, "remoteServer")}>
+          <div className="set-path">
+            <span className="set-path-value remote-set">
+              {view.host}
+              {serverReady(view) && <span className="remote-set-mark"> ✓</span>}
+            </span>
+            <button type="button" className="tool-btn" aria-expanded={false} onClick={() => setOpen(true)}>
+              {t(lang, "reposRootChange")}
+            </button>
+          </div>
+        </Row>
+        <SyncRows lang={lang} sync={view.sync} busy={busy} run={run} />
+      </>
     );
   }
 
@@ -166,14 +221,6 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
     check(name);
   };
   const suggestions = busy ? [] : serverSuggestions(servers, host);
-  const copyRules = () => {
-    setCopying(true);
-    commands
-      .remoteCopyRules()
-      .then(setCopied)
-      .catch((err: unknown) => onError(String(err)))
-      .finally(() => setCopying(false));
-  };
   const act = async (work: ReturnType<typeof commands.remoteCheck>) => {
     if (await run(work)) onSaved();
   };
@@ -195,7 +242,7 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
             {t(lang, busy ? "remoteChecking" : "remoteCheck")}
           </button>
           {view.configured && (
-            <button type="button" className="tool-btn" disabled={busy || copying} onClick={() => void act(commands.remoteRemove())}>
+            <button type="button" className="tool-btn" disabled={busy} onClick={() => void act(commands.remoteRemove())}>
               {t(lang, "accRemove")}
             </button>
           )}
@@ -224,19 +271,10 @@ export function RemoteSetupRows({ lang, remote, onSaved, onError }: SetupProps) 
         <>
           {view.accounts.length > 0 && <AccountLines lang={lang} accounts={view.accounts} busy={busy} onSignIn={() => void run(commands.remoteStep(view.host, "login"))} />}
           <TextRow label={t(lang, "remoteRepos")} value={view.reposRoot} onCommit={(p) => void act(commands.remoteSetRepos(p))} />
-          <Row label={t(lang, "remoteRules")}>
-            <div className="set-path">
-              <span className="set-path-value" data-empty>
-                {copied === null ? t(lang, "remoteRulesHint") : t(lang, "remoteRulesDone", { n: String(copied) })}
-              </span>
-              <button type="button" className="tool-btn" disabled={busy || copying} onClick={copyRules}>
-                {t(lang, copying ? "remoteCopying" : "remoteCopy")}
-              </button>
-            </div>
-          </Row>
+          <SyncRows lang={lang} sync={view.sync} busy={busy} run={run} />
           {!needsSetup && (
             <div className="remote-done">
-              <button type="button" className="tool-btn" disabled={busy || copying} onClick={() => setOpen(false)}>
+              <button type="button" className="tool-btn" disabled={busy} onClick={() => setOpen(false)}>
                 {t(lang, "remoteDone")}
               </button>
             </div>

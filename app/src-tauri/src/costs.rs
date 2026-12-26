@@ -2,7 +2,8 @@
 //! (`deck_services::costs`), je Takt Ordner und Projektkürzel dafür, die Lücke für das
 //! Fenster (`cost_window.rs`) und die Befehle `get_costs` und `close_costs_popup`.
 //!
-//! Gelesen werden die Ordner `projects` aller Konten (`Deck::account_list`); Tickets
+//! Gelesen werden die Ordner `projects` aller Konten (`Deck::account_list`) und was der
+//! Server von seinen meldet (`Deck::server_costs`); Tickets
 //! erkennt der Dienst mit dem Projektkürzel des Decks (`Deck::ticket_prefix`, ohne
 //! Erweiterung leer).
 
@@ -67,8 +68,8 @@ fn gate(other: Option<AgentEnv>) -> Gate {
 /// Die Ordner `projects` aller Konten, das Hauptkonto zuerst, dann die der übrigen Umgebungen.
 /// Sie bleiben gleich, auch wenn die Distro steht: jeder Wechsel zählte alles neu.
 fn roots(deck: &Deck) -> Vec<PathBuf> {
-    let other = deck.other.iter().chain(&deck.remote.env).filter_map(projects_of);
-    deck.account_list().into_iter().map(|a| a.dir.join("projects")).chain(other).collect()
+    let other = deck.other.as_ref().and_then(projects_of);
+    deck.account_list().into_iter().map(|a| a.dir.join("projects")).chain(other).chain(deck.server_costs()).collect()
 }
 
 /// Unter der Sperre des Decks: Ordner, Kürzel und die freie Kachel.

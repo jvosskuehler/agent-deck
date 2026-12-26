@@ -24,6 +24,10 @@ pub struct Progress {
     pub last: Option<Outcome>,
     /// Ein `rate_limit_event` dieses Prozesses zeigte ein volles Fenster.
     pub limit_hit: bool,
+    /// Begonnene Werkzeuge, deren Ergebnis noch fehlt.
+    pub open_tools: usize,
+    /// Zwischen zwei Schritten: das letzte Ergebnis ist da, die nächste Antwort noch nicht.
+    pub between_steps: bool,
 }
 
 /// Was ein Prozessende bedeutet.
@@ -48,13 +52,28 @@ impl Progress {
         self.turn_open = false;
         self.last = None;
         self.limit_hit = false;
+        (self.open_tools, self.between_steps) = (0, false);
+    }
+
+    /// Lässt sich claude hier beenden, ohne dass angefangene Arbeit verloren geht?
+    pub fn at_rest(&self) -> bool {
+        self.background == 0 && self.open_tools == 0 && (self.between_steps || !self.turn_open)
     }
 
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::Init { session_id } => self.session_id = Some(session_id.clone()),
+            Event::Assistant { tools, .. } => {
+                self.open_tools += tools;
+                self.between_steps = false;
+            }
+            Event::ToolsDone(n) => {
+                self.open_tools = self.open_tools.saturating_sub(*n);
+                self.between_steps = self.open_tools == 0;
+            }
             Event::Result { is_error, subtype, text } => {
                 self.turn_open = false;
+                (self.open_tools, self.between_steps) = (0, false);
                 self.last = Some(Outcome { is_error: *is_error, subtype: subtype.clone(), text: text.clone() });
             }
             Event::RateLimit(live) => self.limit_hit |= [live.session, live.week].iter().flatten().any(|w| w.percent >= 100),

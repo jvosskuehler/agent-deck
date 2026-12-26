@@ -78,6 +78,11 @@ impl WtHost {
         self.setup.remote = remote;
     }
 
+    /// Nur umtragen, vor dem Neustart in der anderen Umgebung (`to_server.rs`).
+    pub(crate) fn set_env(&mut self, slot: &str, env: Env) {
+        self.envs.set(slot, env);
+    }
+
     pub(super) fn remember_env(&mut self, slot: &str, env: Env) {
         // Hier und nicht über das Alter der Shell (`Deck::drop_inherited`): der Agent auf dem
         // Server ist womöglich älter als sein Fenster. Seinen Stand schickt der Server neu.

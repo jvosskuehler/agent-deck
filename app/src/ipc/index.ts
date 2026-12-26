@@ -80,7 +80,8 @@ export const commands = {
   remoteStep: (host: string, action: RemoteAction) => getBackend().invoke("remote_step", { host, action }),
   remoteSetMode: (on: boolean) => getBackend().invoke("remote_set_mode", { on }),
   remoteSetRepos: (path: string) => getBackend().invoke("remote_set_repos", { path }),
-  remoteCopyRules: () => getBackend().invoke("remote_copy_rules", {}),
+  remoteSetSync: (on: boolean) => getBackend().invoke("remote_set_sync", { on }),
+  remoteSyncNow: () => getBackend().invoke("remote_sync_now", {}),
   remoteRemove: () => getBackend().invoke("remote_remove", {}),
   // Konten: mit Antwort, damit die Oberfläche einen abgelehnten Befehl zeigen kann.
   setDefaultAccount: (id: string) => getBackend().invoke("set_default_account", { id }),

@@ -18,6 +18,7 @@ impl Deck {
     pub fn ensure_home_terminal(&mut self) {
         self.home_win = None;
         self.repos_root = usable_repos_root(&self.store.settings);
+        self.refresh_sync();
         let Some(path) = self.repos_root.clone() else { return };
         let folder = path.to_string_lossy().into_owned();
         let key = norm(&folder);

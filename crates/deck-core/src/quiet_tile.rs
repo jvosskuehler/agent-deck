@@ -14,7 +14,7 @@ use crate::field::number;
 use crate::i18n::{Lang, status_label};
 use crate::slot_state::SlotState;
 use crate::view::{DeckView, Status};
-use crate::worker::record::{Phase, WorkerRecord};
+use crate::worker::record::{Owner, Phase};
 
 /// Feld der Zustandsdatei: so viele Subagents liefen am Ende der letzten Antwort weiter.
 pub const SUBAGENTS: &str = "subagents";
@@ -52,12 +52,13 @@ pub fn subagents(st: Option<&SlotState>, now: f64) -> usize {
 
 /// Laufende und wartende Arbeiter eines Chats, erkannt wie in der Zeile unter der Eingabe:
 /// an der Sitzung oder, nach `/clear` und Umzug, am Fenster.
-pub fn workers(all: &[WorkerRecord], session: &str, shell: &str) -> (usize, usize) {
+pub fn workers<'a>(all: impl Iterator<Item = (&'a Owner, Phase)>, session: &str, shell: &str) -> (usize, usize) {
     let same = |a: &Option<String>, b: &str| !b.is_empty() && a.as_deref() == Some(b);
-    let mine = || all.iter().filter(|w| same(&w.owner.session, session) || same(&w.owner.shell, shell));
-    let running = mine().filter(|w| matches!(w.phase, Phase::Running | Phase::Starting)).count();
-    let queued = mine().filter(|w| matches!(w.phase, Phase::Queued | Phase::Waiting)).count();
-    (running, queued)
+    all.filter(|(o, _)| same(&o.session, session) || same(&o.shell, shell)).fold((0, 0), |(run, wait), (_, phase)| match phase {
+        Phase::Running | Phase::Starting => (run + 1, wait),
+        Phase::Queued | Phase::Waiting => (run, wait + 1),
+        _ => (run, wait),
+    })
 }
 
 /// Status und Text einer ruhenden Kachel; `None` = es bleibt bei „idle“.

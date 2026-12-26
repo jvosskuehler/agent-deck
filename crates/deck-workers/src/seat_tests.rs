@@ -38,7 +38,7 @@ impl Clock for Then<'_> {
 
 fn run(r: &Rig, spec: Spec, then: &dyn Fn(&Rig)) -> Phase {
     let clock = Then { rig: r, then };
-    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock, alive: &|p| p != DEAD };
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &clock, alive: &|p| p != DEAD, kill: &|_| Ok(()) };
     supervise(&world, &Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..spec }, Proc { pid: 7, started: 1 })
 }
 

@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use super::files::{all_records, read_limits, read_record, remove_run_files, write_record};
 use super::places::Places;
+use super::seat::lock;
 use super::sys::{Clock, Links};
 
 pub trait Procs {
@@ -114,6 +115,8 @@ impl Control<'_> {
 
     /// Alle fortsetzen, deren Aufseher starb (Abmelden, Neustart des Rechners).
     pub fn resume_lost(&self) -> Reply {
+        // Auf dem Server rufen das Hochfahren und die Verbindung des Decks es womöglich zugleich auf.
+        let _one = lock(self.places);
         self.sweep();
         let lost: Vec<String> = all_records(self.places).into_iter().filter(|r| r.phase == Phase::Failed && r.lost).map(|r| r.name).collect();
         let lines: Vec<(bool, String)> = lost

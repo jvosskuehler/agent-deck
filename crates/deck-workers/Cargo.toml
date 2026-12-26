@@ -1,0 +1,16 @@
+[package]
+name = "deck-workers"
+description = "Arbeiter ohne Fenster: der Teil, den Windows und der Linux-Server teilen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+# Hängt auch an deck-hooks (deck-server): darum so schlank wie dort.
+[dependencies]
+deck-core = { version = "0.8.0", path = "../deck-core" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

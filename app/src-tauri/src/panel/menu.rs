@@ -17,6 +17,7 @@ use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem,
 use tauri::{AppHandle, Wry};
 
 use crate::state::{lock, shared};
+use crate::to_server::Offer;
 use crate::ui_windows::{PANEL, get};
 
 pub(crate) fn item(app: &AppHandle, label: &str, action: MenuAction) -> tauri::Result<MenuItem<Wry>> {
@@ -26,9 +27,9 @@ pub(crate) fn item(app: &AppHandle, label: &str, action: MenuAction) -> tauri::R
 /// Das Menü für `slot` bauen.
 fn build(app: &AppHandle, slot: &str) -> tauri::Result<Menu<Wry>> {
     let s = shared(app);
-    let (lang, current_ticket, cycle, account_rows, move_now) = {
+    let (lang, current_ticket, cycle, account_rows, move_now, server) = {
         let mut d = lock(&s.deck);
-        (d.lang, d.store.tickets.get(slot).cloned(), d.mode_cycle(), d.account_menu(slot), d.can_move_now(slot))
+        (d.lang, d.store.tickets.get(slot).cloned(), d.mode_cycle(), d.account_menu(slot), d.can_move_now(slot), d.server_offer(slot))
     };
     let models = Submenu::with_id(app, "m-model", "Model", true)?;
     for (label, value) in MODEL_CHOICES {
@@ -60,11 +61,20 @@ fn build(app: &AppHandle, slot: &str) -> tauri::Result<Menu<Wry>> {
         account.append(&PredefinedMenuItem::separator(app)?)?;
         account.append(&item(app, deck_core::account_wait::now_label(lang), MenuAction::AccountNow(slot.into()))?)?;
     }
+    let to_server = Submenu::with_id(app, "m-server", lang.l("Auf den Server umziehen", "Move to the server"), server == Offer::Move)?;
+    to_server.append(&item(app, lang.l("Sanft: lässt Arbeiter bis zu 30 Minuten fertig werden (spart Tokens)", "Gently: gives workers up to 30 minutes to finish (saves tokens)"), MenuAction::ToServer(slot.into(), false))?)?;
+    to_server.append(&item(app, lang.l("Sofort: bricht die laufende Antwort ab, Arbeiter kommen mit", "Now: cuts off the running reply, workers come along"), MenuAction::ToServer(slot.into(), true))?)?;
+    let stay = item(app, lang.l("Umzug auf den Server abbrechen", "Cancel the move to the server"), MenuAction::StayHere(slot.into()))?;
     let close = if lang.is_english() { format!("Close agent {slot}") } else { format!("Agent {slot} schließen") };
     let (separator, close) = (PredefinedMenuItem::separator(app)?, item(app, &close, MenuAction::Close(slot.into()))?);
     let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&models, &ticket, &effort, &mode];
     if !account_rows.is_empty() {
         items.push(&account);
+    }
+    match server {
+        Offer::None => {}
+        Offer::Cancel => items.push(&stay),
+        Offer::Empty | Offer::Move => items.push(&to_server),
     }
     items.extend([&separator as &dyn IsMenuItem<Wry>, &close]);
     Menu::with_items(app, &items)
@@ -143,6 +153,8 @@ pub fn handle(app: &AppHandle, id: &str) {
                 crate::applog::note(format!("Kontextmenü Konto {slot}: {why}"));
             }
         }
+        MenuAction::ToServer(slot, at_once) => d.move_to_server(&slot, at_once, now),
+        MenuAction::StayHere(slot) => d.stay_on_laptop(&slot),
         MenuAction::Forget(win) => d.forget_window(&win),
         MenuAction::NewIn(env, folder) => d.start_in(env, &folder, now),
         MenuAction::Resume(env, sid, cwd) => d.resume_session(env, &sid, &cwd, now),

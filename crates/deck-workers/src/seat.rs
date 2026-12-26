@@ -17,7 +17,7 @@ use super::sys::AccountInfo;
 /// So oft fragt ein Arbeiter in der Schlange nach.
 const QUEUE_POLL_S: f64 = 5.0;
 
-/// Gilt, bis der Rückgabewert fällt; Windows löst sie auch beim Ende des Prozesses.
+/// Gilt, bis der Rückgabewert fällt; das System löst sie auch beim Ende des Prozesses.
 /// `None` = nicht zu bekommen, dann wird ohne Absprache vergeben statt gar nicht.
 pub(super) fn lock(places: &Places) -> Option<File> {
     fs::create_dir_all(&places.workers).ok()?;
@@ -38,9 +38,13 @@ impl Supervisor<'_> {
     }
 
     /// Warten, bis der Arbeiter dran ist und ein Konto Luft hat; beides ist danach belegt.
-    pub(super) fn choose(&mut self, pinned: Option<String>) -> Result<AccountInfo, String> {
+    /// `None` = er läuft auf dem Server weiter.
+    pub(super) fn choose(&mut self, pinned: &mut Option<String>) -> Result<Option<AccountInfo>, String> {
         let usable = |a: &AccountInfo| pinned.as_ref().is_none_or(|id| a.id == *id && a.signed_in);
         loop {
+            if self.sit_still() {
+                return Ok(None);
+            }
             let now = self.now();
             let infos = self.world.ledger.accounts(now);
             if let Some(id) = pinned.as_ref().filter(|_| !infos.iter().any(usable)) {
@@ -55,7 +59,9 @@ impl Supervisor<'_> {
                     let id = pinned.as_deref().or_else(|| account(&choices(&infos), None, &loads(&self.rec.name, &all), &limits, room));
                     if let Some(info) = id.and_then(|id| infos.iter().find(|a| a.id == id)) {
                         self.take(info);
-                        return Ok(info.clone());
+                        let info = info.clone();
+                        *pinned = None;
+                        return Ok(Some(info));
                     }
                     let resets: Vec<f64> = infos.iter().flat_map(|a| a.resets.iter().copied()).collect();
                     let secs = wait_seconds(&resets, now);
@@ -70,7 +76,7 @@ impl Supervisor<'_> {
                 Gate::Behind(name) | Gate::After(name) => self.queue(Some(name)),
             };
             drop(held);
-            self.world.clock.sleep(secs);
+            self.nap(secs);
         }
     }
 

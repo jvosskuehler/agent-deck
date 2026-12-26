@@ -2,6 +2,7 @@
 //! Ausgabe mitlesen, Zustand schreiben, Konto wechseln, nach Absturz fortsetzen, aufräumen.
 //! Die Regeln stehen in `deck_core::worker`; hier ist nur der Ablauf.
 
+use std::io;
 use std::time::Duration;
 
 use deck_core::worker::admission::{account, loads, switch_to};
@@ -21,6 +22,10 @@ use super::sys::{AccountInfo, ClaudeProc, Clock, Launcher, Ledger, Line, Links};
 const TICK: Duration = Duration::from_secs(1);
 /// So oft prüft der Aufseher die Auslastung auch ohne neue Antwort (Poller-Cache).
 const CHECK_EVERY_S: f64 = 60.0;
+/// Gemessen: claude speichert ein Ergebnis nach 0,14 s und ruft frühestens nach 0,7 s das nächste Werkzeug.
+const FLUSH_S: f64 = 0.4;
+/// `error` eines Arbeiters, der auf dem Server weiterläuft.
+const MOVED: &str = "läuft auf dem Server weiter";
 /// Ereignisse, die zu oft kommen, um sie ins Protokoll zu schreiben.
 const QUIET: &[&str] =
     &["assistant", "user", "stream_event", "system/thinking_tokens", "system/task_progress", "system/hook_started", "system/hook_response"];
@@ -33,6 +38,8 @@ pub struct World<'a> {
     pub clock: &'a dyn Clock,
     /// Lebt dieser Prozess noch? Ein verwaister Arbeiter belegt keinen Platz.
     pub alive: &'a dyn Fn(Proc) -> bool,
+    /// Diesen Prozess samt Kindern beenden.
+    pub kill: &'a dyn Fn(Proc) -> io::Result<()>,
 }
 
 /// Den Arbeiter `spec` bis zum Ende führen; `me` ist der Aufseher selbst.
@@ -54,7 +61,7 @@ pub fn supervise(world: &World, spec: &Spec, me: Proc) -> Phase {
         ..WorkerRecord::default()
     };
     let progress = Progress { session_id: spec.resume.clone(), ..Progress::default() };
-    let mut sv = Supervisor { world, spec, rec, progress, restarts: Restarts::default(), checked_at: now, last_live: None, left: None, hold: false };
+    let mut sv = Supervisor { world, spec, rec, progress, restarts: Restarts::default(), checked_at: now, last_live: None, left: None, hold: false, cut: false };
     sv.save();
     let phase = sv.run();
     sv.finish(phase)
@@ -64,7 +71,7 @@ pub(super) struct Supervisor<'a> {
     pub(super) world: &'a World<'a>,
     pub(super) spec: &'a Spec,
     pub(super) rec: WorkerRecord,
-    progress: Progress,
+    pub(super) progress: Progress,
     restarts: Restarts,
     checked_at: f64,
     /// Letzter Stand des jetzigen Kontos aus einer Antwort.
@@ -73,6 +80,8 @@ pub(super) struct Supervisor<'a> {
     pub(super) left: Option<(Live, f64)>,
     /// Fällig ohne Ziel: keine neue Runde, nach der Antwort auf den Reset warten.
     hold: bool,
+    /// claude wurde zum Stillhalten beendet, nicht abgestürzt.
+    cut: bool,
 }
 
 impl Supervisor<'_> {
@@ -97,9 +106,14 @@ impl Supervisor<'_> {
     fn run(&mut self) -> Phase {
         // Nur für den ersten Start: fortgesetzt führte der alte Wunsch an allen Grenzen vorbei.
         let mut pinned = self.spec.account.clone().filter(|_| self.spec.resume.is_none());
+        let mut news = self.spec.news.clone();
         loop {
-            let account = match self.choose(pinned.take()) {
-                Ok(a) => a,
+            let account = match self.choose(&mut pinned) {
+                Ok(Some(a)) => a,
+                Ok(None) => {
+                    self.rec.error = Some(MOVED.into());
+                    return Phase::Stopped;
+                }
                 Err(why) => return self.fail(&why),
             };
             if let Err(why) = self.point_slot(&account) {
@@ -117,7 +131,9 @@ impl Supervisor<'_> {
             self.save();
             self.log("spawn", json!({"pid": proc.proc().pid, "account": self.rec.account, "resume": resume.is_some()}));
             let message = if resume.is_some() { RESUME_PROMPT } else { self.spec.prompt.as_str() };
-            if proc.send(&user_line(message)).is_ok() {
+            let message = news.as_ref().map_or_else(|| message.to_string(), |n| format!("{n}\n\n{message}"));
+            if proc.send(&user_line(&message)).is_ok() {
+                news = None;
                 self.progress.sent();
                 self.watch(proc.as_mut());
             }
@@ -126,9 +142,11 @@ impl Supervisor<'_> {
             self.rec.exit_code = code;
             self.log("exit", json!({"code": code}));
             self.hold = false;
+            let cut = std::mem::take(&mut self.cut);
             match self.progress.ending_on(self.account_due()) {
                 Ending::Done => return Phase::Done,
                 Ending::Failed => return self.fail("claude meldet einen Fehler, den ein Neustart nicht behebt"),
+                Ending::Retry if cut => self.progress.restarted(),
                 Ending::Retry => {
                     let now = self.now();
                     if !self.restarts.allow(now) {
@@ -152,7 +170,7 @@ impl Supervisor<'_> {
             None if std::fs::symlink_metadata(&slot).is_ok() => return Err("Am Ort des Slots liegt ein echter Ordner; er bleibt unberührt".into()),
             None => self.world.links.create(&slot, &account.dir),
         };
-        done.map_err(|e| format!("Slot-Junction nicht gesetzt: {e}"))
+        done.map_err(|e| format!("Slot nicht gesetzt: {e}"))
     }
 
     fn watch(&mut self, proc: &mut dyn ClaudeProc) {
@@ -175,6 +193,9 @@ impl Supervisor<'_> {
                 self.log("close_stdin", json!({}));
             }
             self.between(proc, closed);
+            if !closed && self.should_cut() && self.cut(proc) {
+                return;
+            }
         }
     }
 
@@ -184,7 +205,7 @@ impl Supervisor<'_> {
         self.rec.last_event = Some(kind.clone());
         self.rec.last_event_at = Some(now);
         match event {
-            Event::Assistant { doing: Some(doing) } => self.rec.doing = Some(doing.clone()),
+            Event::Assistant { doing: Some(doing), .. } => self.rec.doing = Some(doing.clone()),
             Event::Init { session_id } => {
                 self.rec.session_id = Some(session_id.clone());
                 self.log(&kind, json!({}));
@@ -209,6 +230,15 @@ impl Supervisor<'_> {
             _ => self.log(&kind, json!({})),
         }
         self.save();
+    }
+
+    /// Zum Stillhalten beenden. claude schreibt das letzte Ergebnis noch in den Verlauf.
+    fn cut(&mut self, proc: &mut dyn ClaudeProc) -> bool {
+        self.world.clock.sleep(FLUSH_S);
+        let killed = (self.world.kill)(proc.proc()).is_ok();
+        self.log("park", json!({"at_rest": self.progress.at_rest(), "killed": killed}));
+        self.cut = killed;
+        killed
     }
 
     /// Zwischen zwei Zeilen: Aufträge von `switch` und `send`, Auslastung nachsehen.
