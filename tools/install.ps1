@@ -394,6 +394,17 @@ function Test-Prerequisites {
 
 # ── Ablauf ────────────────────────────────────────────────────────────────
 
+# Damit das nächste Log sagt, dass der Installer das Deck beendet hat (deck-services heartbeat.rs).
+function Set-DeckEnded {
+    $file = Join-Path $AppDir 'heartbeat.json'
+    try {
+        $beat = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+        if ($beat.ended) { return }
+        $beat | Add-Member -NotePropertyName ended -NotePropertyValue 'install' -Force
+        [IO.File]::WriteAllText($file, ($beat | ConvertTo-Json -Compress))
+    } catch { Write-Verbose "Herzschlag nicht ergänzt: $_" }
+}
+
 function Stop-Deck {
     # deck-watchdog gab es bis 24.11.2026; ein alter, noch laufender startete die App sonst neu.
     $any = $false
@@ -404,6 +415,7 @@ function Stop-Deck {
             $any = $true
         }
     }
+    if ($any) { Set-DeckEnded }
     if ($any) { Start-Sleep -Milliseconds 700 }   # die Exe ist erst nach dem Prozessende überschreibbar
 }
 

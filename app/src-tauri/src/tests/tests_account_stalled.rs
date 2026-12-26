@@ -245,6 +245,7 @@ fn a_resume_that_dies_at_once_is_said_once_and_leaves_the_slot_under_the_target_
     r.deck.tick(T0 + SETTLE_S + 6.0 + LANDED_CHECK_S);
     assert_eq!(r.deck.acc.failed_resumes, 1, "einmal");
     let t = tile(&v, "B4");
+    assert_eq!(t.status_label, "Fortsetzen gescheitert", "auf der Kachel, nicht nur im Protokoll");
     assert_eq!((t.status, t.account.unwrap().id.as_str()), (Status::Idle, "a2"), "die Shell steht unter dem Zielkonto am Prompt");
     assert_eq!(killed(&r), vec![40]);
     assert_eq!(launches(&r).len(), 1, "kein Hin und Her");

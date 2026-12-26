@@ -11,10 +11,10 @@ use deck_core::worker::event::{Event, parse};
 use deck_core::worker::progress::{Ending, Progress};
 use deck_core::worker::record::{Phase, Proc, WorkerRecord};
 use deck_core::claude::usage_live::Live;
-use deck_core::worker::rules::{RESUME_PROMPT, Restarts, due, from_left_account, hold};
+use deck_core::worker::rules::{NEXT_TURN_S, RESUME_PROMPT, Restarts, due, from_left_account, hold};
 use serde_json::json;
 
-use super::files::{log_event, remove_run_files, remove_spec, take_inbox, take_switch_request, write_record, write_result};
+use super::files::{log_event, remove_run_files, remove_spec, switch_request, take_inbox, write_record, write_result};
 use super::places::Places;
 use super::seat::{choices, lock};
 use super::sys::{AccountInfo, ClaudeProc, Clock, Launcher, Ledger, Line, Links};
@@ -28,7 +28,8 @@ const FLUSH_S: f64 = 0.4;
 const MOVED: &str = "läuft auf dem Server weiter";
 /// Ereignisse, die zu oft kommen, um sie ins Protokoll zu schreiben.
 const QUIET: &[&str] =
-    &["assistant", "user", "stream_event", "system/thinking_tokens", "system/task_progress", "system/hook_started", "system/hook_response"];
+    &["assistant", "user", "stream_event", "tool_progress", "keep_alive", "system/thinking_tokens", "system/task_progress", "system/task_started",
+      "system/task_updated", "system/task_notification", "system/status", "system/vcs_state_changed", "system/hook_started", "system/hook_response"];
 
 pub struct World<'a> {
     pub places: &'a Places,
@@ -61,7 +62,7 @@ pub fn supervise(world: &World, spec: &Spec, me: Proc) -> Phase {
         ..WorkerRecord::default()
     };
     let progress = Progress { session_id: spec.resume.clone(), ..Progress::default() };
-    let mut sv = Supervisor { world, spec, rec, progress, restarts: Restarts::default(), checked_at: now, last_live: None, left: None, hold: false, cut: false };
+    let mut sv = Supervisor { world, spec, rec, progress, restarts: Restarts::default(), checked_at: now, last_live: None, left: None, hold: false, cut: false, result_at: now, unsaved: false, logged_live: None };
     sv.save();
     let phase = sv.run();
     sv.finish(phase)
@@ -82,6 +83,12 @@ pub(super) struct Supervisor<'a> {
     hold: bool,
     /// claude wurde zum Stillhalten beendet, nicht abgestürzt.
     cut: bool,
+    /// Wann das letzte Ergebnis kam.
+    result_at: f64,
+    /// Der Zustand ließ sich zuletzt nicht speichern; gemeldet wird nur der Wechsel.
+    unsaved: bool,
+    /// Konto und Prozente der letzten `rate_limit`-Zeile im Protokoll.
+    logged_live: Option<(String, Option<i64>, Option<i64>)>,
 }
 
 impl Supervisor<'_> {
@@ -91,7 +98,10 @@ impl Supervisor<'_> {
 
     pub(super) fn save(&mut self) {
         self.rec.updated_at = self.now();
-        let _ = write_record(self.world.places, &self.rec);
+        let done = write_record(self.world.places, &self.rec);
+        if done.is_err() != std::mem::replace(&mut self.unsaved, done.is_err()) {
+            self.log("record_saved", json!({"ok": done.is_ok(), "os_error": done.err().and_then(|e| e.raw_os_error())}));
+        }
     }
 
     pub(super) fn log(&self, kind: &str, fields: serde_json::Value) {
@@ -107,6 +117,8 @@ impl Supervisor<'_> {
         // Nur für den ersten Start: fortgesetzt führte der alte Wunsch an allen Grenzen vorbei.
         let mut pinned = self.spec.account.clone().filter(|_| self.spec.resume.is_none());
         let mut news = self.spec.news.clone();
+        // Eine Nachricht, die erst ankam, als claude schon am Ende war.
+        let mut late: Option<String> = None;
         loop {
             let account = match self.choose(&mut pinned) {
                 Ok(Some(a)) => a,
@@ -130,21 +142,32 @@ impl Supervisor<'_> {
             self.rec.phase = Phase::Running;
             self.save();
             self.log("spawn", json!({"pid": proc.proc().pid, "account": self.rec.account, "resume": resume.is_some()}));
-            let message = if resume.is_some() { RESUME_PROMPT } else { self.spec.prompt.as_str() };
+            let message = match &late {
+                Some(text) => text.as_str(),
+                None if resume.is_some() => RESUME_PROMPT,
+                None => self.spec.prompt.as_str(),
+            };
             let message = news.as_ref().map_or_else(|| message.to_string(), |n| format!("{n}\n\n{message}"));
             if proc.send(&user_line(&message)).is_ok() {
-                news = None;
+                (news, late) = (None, None);
                 self.progress.sent();
                 self.watch(proc.as_mut());
             }
             let code = proc.wait_exit();
             self.rec.claude = None;
             self.rec.exit_code = code;
-            self.log("exit", json!({"code": code}));
+            self.log("exit", json!({"code": code, "reason": proc.exit_reason()}));
             self.hold = false;
             let cut = std::mem::take(&mut self.cut);
             match self.progress.ending_on(self.account_due()) {
-                Ending::Done => return Phase::Done,
+                Ending::Done => match take_inbox(self.world.places, &self.spec.name) {
+                    Some(text) => {
+                        self.log("late_message", json!({}));
+                        late = Some(text);
+                        self.progress.restarted();
+                    }
+                    None => return Phase::Done,
+                },
                 Ending::Failed => return self.fail("claude meldet einen Fehler, den ein Neustart nicht behebt"),
                 Ending::Retry if cut => self.progress.restarted(),
                 Ending::Retry => {
@@ -186,6 +209,9 @@ impl Supervisor<'_> {
                     }
                 }
             }
+            if self.progress.may_follow && !self.progress.turn_open && self.now() - self.result_at >= NEXT_TURN_S {
+                self.progress.none_followed();
+            }
             let held = self.hold && self.progress.last.is_some() && !self.progress.turn_open;
             if !closed && (self.progress.finished() || held) {
                 proc.close_stdin();
@@ -214,7 +240,11 @@ impl Supervisor<'_> {
                 let echo = self.left.is_some_and(|(left, at)| from_left_account(live, &left, at, now));
                 let w = |x: Option<deck_core::claude::usage_live::Window>| (x.map(|w| w.percent), x.and_then(|w| w.resets_at));
                 let ((five, five_reset), (week, week_reset)) = (w(live.session), w(live.week));
-                self.log(&kind, json!({"account": self.rec.account, "five_hour": five, "five_hour_reset": five_reset, "week": week, "week_reset": week_reset, "from_left_account": echo}));
+                let shown = (self.rec.account.clone(), five, week);
+                if self.logged_live.as_ref() != Some(&shown) {
+                    self.log(&kind, json!({"account": self.rec.account, "five_hour": five, "five_hour_reset": five_reset, "week": week, "week_reset": week_reset, "from_left_account": echo}));
+                    self.logged_live = Some(shown);
+                }
                 if !echo {
                     self.world.ledger.write_live(&self.rec.account, *live);
                     self.last_live = Some(*live);
@@ -222,8 +252,9 @@ impl Supervisor<'_> {
                 }
             }
             Event::Result { is_error, subtype, text } => {
-                let _ = write_result(self.world.places, &self.spec.name, text);
-                self.log(&kind, json!({"is_error": is_error, "subtype": subtype}));
+                self.result_at = now;
+                let saved = write_result(self.world.places, &self.spec.name, text);
+                self.log(&kind, json!({"is_error": is_error, "subtype": subtype, "saved": saved.is_ok()}));
             }
             Event::Background { running } => self.log(&kind, json!({"running": running})),
             _ if QUIET.contains(&kind.as_str()) => {}
@@ -243,8 +274,9 @@ impl Supervisor<'_> {
 
     /// Zwischen zwei Zeilen: Aufträge von `switch` und `send`, Auslastung nachsehen.
     fn between(&mut self, proc: &mut dyn ClaudeProc, closed: bool) {
-        if let Some(to) = take_switch_request(self.world.places, &self.spec.name) {
+        if let Some(to) = switch_request(self.world.places, &self.spec.name) {
             self.switch(Some(to));
+            let _ = std::fs::remove_file(self.world.places.switch_request(&self.spec.name));
         }
         if !closed
             && !self.hold

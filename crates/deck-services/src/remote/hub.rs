@@ -20,7 +20,7 @@ use deck_core::remote::slots::{FILE, RemoteSlots, fresh_name};
 use super::bundle::Bundle;
 use super::costs::CostStore;
 use super::mirror::Mirror;
-use super::ssh::{Problem, Ssh};
+use super::ssh::{Problem, Ssh, exit_text};
 use super::sync::engine::{Event, Syncer};
 use super::sync::files::Layout;
 

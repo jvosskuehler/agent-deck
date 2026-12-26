@@ -226,7 +226,6 @@ impl WtHost {
         self.reserve.spawning = true;
         self.reserve.fitted = target;
         let (launcher, d, hold) = (self.fx.launcher.clone(), self.fx.desktop.clone(), self.frame_hold.clone());
-        note(format!("Reserve-Agent {name} wird angelegt"));
         self.worker.run(move || {
             let d = d.as_ref();
             let result = spawn_hidden(d, &*launcher, &line, &name, target, &hold);
@@ -388,13 +387,18 @@ fn spawn_hidden(d: &dyn Desktop, launcher: &dyn crate::wt_setup::Launcher, line:
         }
         // Zeigt es sich doch noch einmal, gleich wieder weg (unter dem Vorhang).
         let settle = Instant::now() + HIDE_SETTLE;
+        let mut again = 0;
         while Instant::now() < settle {
             pause(Duration::from_millis(40));
             if d.is_alive(h) {
-                note(format!("Reserve-Agent {name}: zeigte sich wieder, erneut versteckt"));
+                again += 1;
                 let _ = d.set_visible(h, false);
                 give_back(d, before.as_ref(), h, name);
             }
+        }
+        // Einmal ist der Normalfall.
+        if again > 1 {
+            note(format!("Reserve-Agent {name}: zeigte sich {again}-mal wieder, erneut versteckt"));
         }
         result = Outcome::Ready;
     });

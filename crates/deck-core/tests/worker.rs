@@ -83,12 +83,18 @@ fn stdin_closes_only_after_a_result_with_no_open_turn_and_no_background_task() {
             vec![Event::Background { running: 1 }, result(false, "success"), Event::TaskDone, Event::Background { running: 0 }, result(false, "success")],
             true,
         ),
+        ("Aufgabe meldet sich mitten in der Runde: vielleicht folgt noch eine", vec![init.clone(), Event::TaskDone, result(false, "success")], false),
+        ("die folgende Runde läuft", vec![init.clone(), result(false, "success"), init.clone()], false),
         ("Fehlerergebnis beendet die Runde auch", vec![result(true, "success")], true),
     ];
     for (what, events, want) in cases {
         assert_eq!(run(&events).finished(), want, "{what}");
     }
-    assert_eq!(run(&[init]).session_id.as_deref(), Some("s"));
+    assert_eq!(run(std::slice::from_ref(&init)).session_id.as_deref(), Some("s"));
+    let mut p = run(&[init, Event::TaskDone, result(false, "success")]);
+    assert!(!p.at_rest(), "ein Umzug verlöre die Nachricht");
+    p.none_followed();
+    assert!(p.finished() && p.at_rest());
 }
 
 #[test]

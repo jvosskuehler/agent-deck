@@ -77,4 +77,12 @@ if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
     $local = Join-Path $HOME '.local\bin\claude.exe'
     if (Test-Path -LiteralPath $local) { $claudeExe = $local }
 }
+# Wie claude endete, fuers Protokoll des Decks (deck-core claude::exit_reason). Eine alte
+# Datei gilt nur fuer das claude davor.
+$exitFile = Join-Path $s.state ($s.slot + '.exit')
+Remove-Item -LiteralPath $exitFile -Force -ErrorAction SilentlyContinue
+$begin = [DateTime]::UtcNow
+$global:LASTEXITCODE = $null
 & $claudeExe @argv
+$ended = @{ code = $LASTEXITCODE; seconds = [Math]::Round(([DateTime]::UtcNow - $begin).TotalSeconds, 1) }
+try { [IO.File]::WriteAllText($exitFile, ($ended | ConvertTo-Json -Compress)) } catch { }

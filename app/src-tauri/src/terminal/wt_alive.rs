@@ -45,6 +45,7 @@ impl WtHost {
                 }
                 _ => {
                     let _ = fs::remove_file(&path);
+                    let _ = fs::remove_file(deck_core::claude::exit_reason::exit_path(&self.setup.state_dir, slot));
                     // Auch ein Neustart durch das Deck (Kontowechsel) ist kein Absturz.
                     let by_deck = self.closing.remove(slot) | self.restarts.contains_key(slot);
                     // Die Reserve war nie ein Agent: ihr Tod ist kein Absturz.
@@ -127,7 +128,8 @@ impl WtHost {
             }
             return;
         }
-        for (slot, pid) in out.iter().filter(|(s, _)| !self.alive.contains_key(*s)) {
+        // Eine eben beendete Reserve steht noch kurz in der Liste, bis ihre Shell weg ist.
+        for (slot, pid) in out.iter().filter(|(s, _)| !self.alive.contains_key(*s) && !self.closing.contains(*s)) {
             match self.pending.get(slot) {
                 Some(t) => note(format!("Agent {slot} läuft (pid {pid}, {:.1} s nach dem Öffnen)", now - t)),
                 None => note(format!("Agent {slot} läuft (pid {pid})")),

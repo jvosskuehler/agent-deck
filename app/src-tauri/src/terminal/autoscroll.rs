@@ -145,9 +145,6 @@ pub fn start(desktop: Arc<dyn Desktop>, hosts: HostMap, middle: bool) {
         .spawn(move || {
             let state = Rc::new(RefCell::new(State { desktop, hosts, t0: Instant::now(), running: None, anchor: None, failed: false, middle }));
             let on_button = state.clone();
-            if middle {
-                note("Scrollen mit der mittleren Maustaste aktiv");
-            }
             let done = mouse_hook::run(
                 move |button, at| on_button.try_borrow_mut().is_ok_and(|mut s| s.button(button, at)),
                 || state.try_borrow_mut().ok().and_then(|mut s| s.tick()),

@@ -26,6 +26,9 @@ const SPEC: &str = "spec.json";
 pub const SETTINGS: &str = "settings.json";
 /// `claude` ist von selbst zu Ende: nach einem Neustart nicht wieder öffnen.
 const ENDED: &str = "ended";
+/// Sie verschwand, während der Server weiterlief: nach dem nächsten Hochfahren nicht von selbst
+/// öffnen. Ihr Fenster holt sie weiterhin zurück.
+const GONE: &str = "gone";
 /// Was vor einem verlangten Neustart noch lief. Liegt da, bis alles davon zu Ende ist: ein
 /// Versuch kann mittendrin abreißen.
 const STOPPING: &str = "stopping.json";
@@ -65,6 +68,14 @@ pub fn ended(dirs: &Dirs, name: &str) -> bool {
 
 pub fn mark_ended(dirs: &Dirs, name: &str) {
     let _ = fs::write(dirs.session(name).join(ENDED), "");
+}
+
+pub fn gone(dirs: &Dirs, name: &str) -> bool {
+    dirs.session(name).join(GONE).exists()
+}
+
+pub fn mark_gone(dirs: &Dirs, name: &str) {
+    let _ = fs::write(dirs.session(name).join(GONE), "");
 }
 
 /// Das Transcript einer Session, unter `~/.claude/projects/<Ordner>`.
@@ -179,7 +190,9 @@ pub fn prepare(dirs: &Dirs, spec: &ServerSpec) -> Result<(), String> {
         let _ = theme.parent().map(fs::create_dir_all);
         let _ = atomic_write(&theme, &bytes);
     }
-    let _ = fs::remove_file(dir.join(ENDED));
+    for mark in [ENDED, GONE] {
+        let _ = fs::remove_file(dir.join(mark));
+    }
     if let Some(sid) = from_laptop {
         let owner = Owner { session: resumed(&spec.args).cloned(), shell: Some(spec.name.clone()) };
         workers::enlist(dirs, deck_of(&spec.name), moving::take_crew(dirs, &sid), &owner).map_err(io)?;

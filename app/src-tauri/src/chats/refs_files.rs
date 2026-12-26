@@ -21,11 +21,13 @@ pub struct RefsFiles {
     dir: PathBuf,
     /// Was je Slot zuletzt geschrieben wurde.
     written: HashMap<String, TileRefs>,
+    /// Das letzte Schreiben scheiterte; gemeldet wird nur der Wechsel, versucht jeder Takt.
+    failing: bool,
 }
 
 impl RefsFiles {
     pub fn new(state_dir: PathBuf) -> RefsFiles {
-        RefsFiles { dir: state_dir, written: HashMap::new() }
+        RefsFiles { dir: state_dir, written: HashMap::new(), failing: false }
     }
 
     /// Mit den Kacheln der gerade gebauten Ansicht abgleichen.
@@ -38,8 +40,15 @@ impl RefsFiles {
             match save_json(&refs_path(&self.dir, slot), &refs.to_json()) {
                 Ok(()) => {
                     self.written.insert(slot.clone(), refs);
+                    if std::mem::take(&mut self.failing) {
+                        note("refs.json wieder gespeichert");
+                    }
                 }
-                Err(e) => note(format!("refs.json {slot}: {e}")),
+                Err(e) => {
+                    if !std::mem::replace(&mut self.failing, true) {
+                        note(format!("refs.json {slot} nicht gespeichert ({:?})", e.kind()));
+                    }
+                }
             }
         }
         let gone: Vec<String> = self.written.keys().filter(|s| !tiles.contains_key(*s)).cloned().collect();

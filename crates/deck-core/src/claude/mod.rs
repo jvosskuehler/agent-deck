@@ -4,6 +4,7 @@
 pub mod background;
 pub mod hook_setup;
 pub mod briefing;
+pub mod exit_reason;
 pub mod ref_scan;
 pub mod refs;
 pub mod resume_title;

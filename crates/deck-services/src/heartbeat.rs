@@ -17,7 +17,8 @@
 //!
 //! `ts` sind Unix-Sekunden als Float. `ended` setzt die App beim geordneten Ende:
 //! `"exit"` (geschlossen), `"restart"` (Selbst-Neustart),
-//! `"panic"` (unbehandelter Fehler, aus dem Panic-Hook). Fehlt `ended` bei totem Prozess,
+//! `"panic"` (unbehandelter Fehler, aus dem Panic-Hook). `"install"` trägt `install.ps1` ein,
+//! nachdem es die App beendet hat. Fehlt `ended` bei totem Prozess,
 //! wurde sie von außen beendet oder ist hart abgestürzt. Die Dateinamen weichen bewusst von
 //! denen der Python-Fassung ab (`panel.heartbeat`, `panel.lock`).
 
@@ -72,6 +73,21 @@ pub fn read(app_dir: &Path) -> Option<Heartbeat> {
     serde_json::from_value(deck_core::paths::load_json(&heartbeat_path(app_dir))?).ok()
 }
 
+/// Wie der vorige Lauf endete, fürs Protokoll. `alive`: sein Prozess läuft noch.
+pub fn last_run(beat: Option<&Heartbeat>, alive: bool) -> String {
+    let Some(b) = beat else { return "Voriger Lauf: unbekannt (kein Herzschlag)".into() };
+    let end = match b.ended.as_deref() {
+        Some("exit") => "geschlossen",
+        Some("restart") => "Selbst-Neustart",
+        Some("panic") => "Absturz (PANIC steht darüber)",
+        Some("install") => "vom Installer beendet",
+        Some(_) => "geordnet beendet",
+        None if alive => "läuft noch",
+        None => "ohne Abmeldung weg (von außen beendet, Rechner aus oder harter Absturz)",
+    };
+    format!("Voriger Lauf (pid {}): {end}, letztes Lebenszeichen {}", b.pid, deck_core::isotime::utc_stamp(b.ts as i64))
+}
+
 /// Herzschlag atomar schreiben.
 pub fn write(app_dir: &Path, beat: &Heartbeat) -> io::Result<()> {
     let raw = serde_json::to_vec(beat).map_err(io::Error::other)?;
@@ -123,6 +139,15 @@ mod tests {
         let b = read(d.path()).unwrap();
         assert_eq!((b.pid, b.ts, b.ended.as_deref()), (std::process::id(), 1000.0, None));
         assert!(b.exe.to_lowercase().ends_with(".exe"));
+    }
+
+    #[test]
+    fn the_next_start_says_how_the_last_run_ended() {
+        let beat = |ended: Option<&str>| Heartbeat { pid: 7, exe: "x".into(), ts: 0.0, ended: ended.map(Into::into) };
+        assert!(last_run(None, false).contains("unbekannt"));
+        assert_eq!(last_run(Some(&beat(Some("install"))), false), "Voriger Lauf (pid 7): vom Installer beendet, letztes Lebenszeichen 1970-01-01 00:00:00Z");
+        assert!(last_run(Some(&beat(None)), false).contains("ohne Abmeldung"));
+        assert!(last_run(Some(&beat(None)), true).contains("läuft noch"));
     }
 
     #[test]

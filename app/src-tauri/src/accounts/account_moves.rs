@@ -32,6 +32,7 @@ use deck_core::accounts::{self, Account, SlotAccount};
 use deck_core::accounts_view::AccountsInput;
 use deck_core::agent_flags::flags;
 use deck_core::api_stop::{TAIL_BYTES, ended_at_limit, main_turn_over, read_tail};
+use deck_core::claude::exit_reason::exit_text;
 use deck_core::claude::summary_cache::{summary_dir, transcript_path};
 use deck_core::crash_resume::{LAUNCH_WAIT_S, MAX_TRIES};
 use deck_core::field::text;
@@ -375,14 +376,16 @@ impl Deck {
 
     /// Je Takt: lief das Fortsetzen unter dem Zielkonto an? Ein claude, das nicht fortsetzen
     /// kann (Konto dort nicht zugelassen, Session nicht gefunden), endet sofort und lässt
-    /// die Shell am Prompt stehen. Das Deck ändert daran nichts, sagt es aber einmal.
+    /// die Shell am Prompt stehen. Das Deck ändert daran nichts, sagt es aber auf der Kachel.
     pub fn check_landed(&mut self, now: f64) {
         for l in std::mem::take(&mut self.acc.landed) {
             if now - l.at < LANDED_CHECK_S {
                 self.acc.landed.push(l);
             } else if !self.on_server(&l.slot) && self.wt.shell_has_child(&l.slot) == Some(false) {
                 self.acc.failed_resumes += 1;
-                note(format!("Agent {}: nach dem Umzug auf Konto {} läuft in seinem Fenster kein claude, das Fortsetzen ist gescheitert (der Grund steht im Fenster)", l.slot, l.to));
+                let end = exit_text(&self.paths.state_dir, &l.slot);
+                note(format!("Agent {}: nach dem Umzug auf Konto {} läuft in seinem Fenster kein claude, das Fortsetzen ist gescheitert ({end}, der Grund steht im Fenster)", l.slot, l.to));
+                self.restore.failed.insert(l.slot, now);
             }
         }
     }

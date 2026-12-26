@@ -331,3 +331,95 @@ fn a_due_worker_without_a_target_starts_no_new_turn_and_waits_for_the_reset() {
     assert!(std::fs::read_to_string(r.places.events("w1")).unwrap().contains("\"hold\""));
 }
 
+
+/// Bleibt fast stehen: zwischen zwei Zeilen vergeht keine Wartezeit.
+struct StillClock<'a>(&'a Cell<f64>);
+
+impl Clock for StillClock<'_> {
+    fn now(&self) -> f64 {
+        self.0.set(self.0.get() + 0.001);
+        self.0.get()
+    }
+    fn sleep(&self, secs: f64) {
+        self.0.set(self.0.get() + secs);
+    }
+}
+
+fn leave(r: &Rig, texts: &[&str]) {
+    for (i, t) in texts.iter().enumerate() {
+        deck_core::paths::save_json(&r.places.inbox("w1").join(format!("{i}.json")), &serde_json::json!({"text": t})).unwrap();
+    }
+}
+
+fn run_still(r: &Rig) -> Phase {
+    let t = Cell::new(T0);
+    let world = World { places: &r.places, links: &r.links, launcher: &r.launcher, ledger: &r.ledger, clock: &StillClock(&t), alive: &|_| true, kill: &|_| Ok(()) };
+    supervise(&world, &Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() }, Proc { pid: 7, started: 1 })
+}
+
+#[test]
+fn a_message_sent_mid_turn_keeps_the_worker_open_for_the_turn_that_follows() {
+    let r = rig(vec![vec![INIT, OK, INIT, OK]], vec![account("main", 10, 50)]);
+    leave(&r, &["NACHRICHT-1", "NACHRICHT-2"]);
+    assert_eq!(run_still(&r), Phase::Done);
+    let sent = r.launcher.sent.borrow();
+    let at = |what: &str| sent.iter().position(|s| s.contains(what));
+    assert!(at("NACHRICHT-1").is_some() && at("NACHRICHT-2").is_some(), "{sent:?}");
+    assert!(at("<close>").is_none_or(|c| at("NACHRICHT-2").unwrap() < c), "{sent:?}");
+}
+
+#[test]
+fn a_message_that_arrives_after_the_end_starts_the_session_once_more_with_just_that_message() {
+    let r = rig(vec![vec![INIT, OK], vec![INIT, OK]], vec![account("main", 10, 50)]);
+    let late = Late { rig: &r, starts: Cell::new(0) };
+    let t = Cell::new(T0);
+    let world = World { places: &r.places, links: &r.links, launcher: &late, ledger: &r.ledger, clock: &StillClock(&t), alive: &|_| true, kill: &|_| Ok(()) };
+    let spec = Spec { name: "w1".into(), cwd: "C:\\arbeit".into(), prompt: "Auftrag".into(), ..Spec::default() };
+    assert_eq!(supervise(&world, &spec, Proc { pid: 7, started: 1 }), Phase::Done);
+    let sent = r.launcher.sent.borrow();
+    let last = sent.iter().rev().find(|s| *s != "<close>").unwrap();
+    assert!(last.contains("SPAET") && !last.contains("unterbrochen"), "{sent:?}");
+    assert!(r.launcher.args.borrow()[1].windows(2).any(|w| w == ["--resume", "s1"]));
+    assert_eq!(read_record(&r.places, "w1").unwrap().restarts, 0, "kein Absturz");
+}
+
+/// Beim Ende des ersten claude liegt eine Nachricht da, die niemand mehr annahm.
+struct Late<'a> {
+    rig: &'a Rig,
+    starts: Cell<usize>,
+}
+
+impl Launcher for Late<'_> {
+    fn spawn(&self, args: &[String], cwd: &Path, dir: &Path) -> io::Result<Box<dyn ClaudeProc>> {
+        self.starts.set(self.starts.get() + 1);
+        let inner = self.rig.launcher.spawn(args, cwd, dir)?;
+        let places = (self.starts.get() == 1).then(|| self.rig.places.clone());
+        Ok(Box::new(Exiting { inner, places }))
+    }
+}
+
+struct Exiting {
+    inner: Box<dyn ClaudeProc>,
+    places: Option<Places>,
+}
+
+impl ClaudeProc for Exiting {
+    fn proc(&self) -> Proc {
+        self.inner.proc()
+    }
+    fn send(&mut self, line: &str) -> io::Result<()> {
+        self.inner.send(line)
+    }
+    fn close_stdin(&mut self) {
+        self.inner.close_stdin();
+    }
+    fn next_line(&mut self, wait: Duration) -> Line {
+        self.inner.next_line(wait)
+    }
+    fn wait_exit(&mut self) -> Option<i32> {
+        if let Some(p) = &self.places {
+            deck_core::paths::save_json(&p.inbox("w1").join("9.json"), &serde_json::json!({"text": "SPAET"})).unwrap();
+        }
+        self.inner.wait_exit()
+    }
+}

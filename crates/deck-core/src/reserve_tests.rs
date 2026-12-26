@@ -109,6 +109,9 @@ fn an_old_reserve_is_swapped_only_while_it_is_quiet() {
     let old = reserve(1000.0 - MAX_AGE_S - 1.0, true);
     assert_eq!(decide(&sit(Some(&want), Some(&old))), Step::Retire("zu alt"));
     assert_eq!(decide(&Situation { idle_s: 1.0, ..sit(Some(&want), Some(&old)) }), Step::Keep);
+    let away = |idle_s| decide(&Situation { idle_s, ..sit(Some(&want), Some(&old)) });
+    assert_eq!(away(AWAY_S), Step::Keep, "niemand da: über Nacht kein Austausch");
+    assert_eq!(away(AWAY_S - 1.0), Step::Retire("zu alt"));
     let agent_in_front = Situation { front_class: Some(crate::wt::WINDOW_CLASS), ..sit(Some(&want), Some(&old)) };
     assert_eq!(decide(&agent_in_front), Step::Keep);
 }

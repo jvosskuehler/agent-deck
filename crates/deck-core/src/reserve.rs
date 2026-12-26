@@ -29,6 +29,9 @@ pub const IDLE_BEFORE_SPAWN_S: f64 = 60.0;
 /// Danach wird eine unbenutzte Reserve ausgetauscht (s): Claude Code aktualisiert sich
 /// selbst, und der Abgleich beim Start soll nicht Stunden alt sein.
 pub const MAX_AGE_S: f64 = 3600.0;
+/// Ist so lange niemand am Rechner (s), wird eine alte Reserve nicht mehr ausgetauscht: sonst
+/// startete über Nacht jede Stunde ein Agent umsonst. Der Austausch folgt nach der Rückkehr.
+pub const AWAY_S: f64 = 1800.0;
 /// So lange darf eine angelegte Reserve brauchen, bis ihre Shell lebt (s).
 pub const SPAWN_TIMEOUT_S: f64 = 30.0;
 /// Jünger wird keine Reserve beendet (s): Claude Code hält ein Ende in den ersten gut 10 s
@@ -169,7 +172,7 @@ pub fn decide(s: &Situation) -> Step {
         }
         // Austauschen kostet ein Anlegen, das nur bei Ruhe geht: also auch das Beenden
         // erst dann, sonst stünde man eine Weile ohne Reserve da.
-        if age > MAX_AGE_S && cur.ready && calm {
+        if age > MAX_AGE_S && cur.ready && calm && s.idle_s < AWAY_S {
             return Step::Retire("zu alt");
         }
         return Step::Keep;

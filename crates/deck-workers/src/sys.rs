@@ -36,6 +36,10 @@ pub trait ClaudeProc {
     fn next_line(&mut self, wait: Duration) -> Line;
     /// Auf das Ende warten; `None` = Exit-Code unbekannt.
     fn wait_exit(&mut self) -> Option<i32>;
+    /// Warum claude endete, als fester Begriff aus seiner Fehlerausgabe, nie ihr Text.
+    fn exit_reason(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 pub trait Launcher {

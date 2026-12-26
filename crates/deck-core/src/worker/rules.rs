@@ -14,6 +14,9 @@ pub const SWITCH_GAP_S: f64 = 600.0;
 /// Höchstens [`MAX_RESTARTS`] Neustarts in diesem Fenster, sonst gilt der Arbeiter als gescheitert.
 pub const RESTART_WINDOW_S: f64 = 600.0;
 pub const MAX_RESTARTS: usize = 3;
+/// So lange nach einem Ergebnis kann noch eine Runde folgen, wenn mittendrin etwas ankam.
+/// Gemessen am 26.12.2026: ihr `init` kommt nach höchstens 0,11 s.
+pub const NEXT_TURN_S: f64 = 5.0;
 /// Längster Schlaf am Stück, wenn kein Konto Luft hat; danach wird neu geprüft.
 pub const MAX_WAIT_S: f64 = 1800.0;
 const MIN_WAIT_S: f64 = 60.0;

@@ -70,6 +70,33 @@ impl Problem {
     }
 }
 
+/// Woran ssh scheiterte, als fester Begriff fürs Protokoll. Seine Meldung nennt Namen und
+/// Adressen und kommt darum nicht hinein.
+pub fn exit_text(code: i32, stderr: &str) -> String {
+    const KNOWN: &[(&str, &str)] = &[
+        ("permission denied", "Anmeldung abgelehnt"),
+        ("host key verification failed", "Schlüssel des Servers unbekannt"),
+        ("identification has changed", "Schlüssel des Servers geändert"),
+        ("too many authentication", "zu viele Anmeldeversuche"),
+        ("could not resolve", "Name nicht auflösbar"),
+        ("timed out", "Zeitüberschreitung"),
+        ("not responding", "Server antwortet nicht mehr"),
+        ("connection refused", "Verbindung abgewiesen"),
+        ("unreachable", "Netz nicht erreichbar"),
+        ("no route", "Netz nicht erreichbar"),
+        ("connection reset", "Verbindung abgerissen"),
+        ("connection closed", "Verbindung geschlossen"),
+        ("closed by remote", "Verbindung geschlossen"),
+        ("broken pipe", "Verbindung abgerissen"),
+    ];
+    let e = stderr.to_lowercase();
+    match KNOWN.iter().find(|(sign, _)| e.contains(sign)) {
+        Some((_, why)) => format!("ssh Exit {code}: {why}"),
+        None if e.trim().is_empty() => format!("ssh Exit {code}, ohne Meldung"),
+        None => format!("ssh Exit {code}, andere Meldung"),
+    }
+}
+
 pub fn ssh_exe() -> PathBuf {
     let system = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("OpenSSH").join("ssh.exe"));
     system.filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("ssh.exe"))
@@ -169,6 +196,14 @@ mod tests {
         assert_eq!(Problem::of(255, "Host key verification failed."), Problem::Access);
         assert_eq!(Problem::of(255, "ssh: connect to host box port 22: Connection timed out"), Problem::Unreachable);
         assert_eq!(Problem::of(1, "sh: bash: not found"), Problem::Broken);
+    }
+
+    #[test]
+    fn the_log_names_why_ssh_ended_without_names_or_addresses() {
+        assert_eq!(exit_text(255, "ssh: connect to host box.firma port 22: Connection timed out"), "ssh Exit 255: Zeitüberschreitung");
+        assert_eq!(exit_text(255, "client_loop: send disconnect: Connection reset"), "ssh Exit 255: Verbindung abgerissen");
+        assert_eq!(exit_text(255, " "), "ssh Exit 255, ohne Meldung");
+        assert_eq!(exit_text(1, "geheim"), "ssh Exit 1, andere Meldung");
     }
 
     #[test]

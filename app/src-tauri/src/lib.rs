@@ -347,7 +347,10 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         mark_ended(&dir, EndReason::Panic, now());
         prev(info);
     }));
-    note(format!("--- Start agent-deck {} (pid {}), Log {} ---", env!("CARGO_PKG_VERSION"), std::process::id(), log.display()));
+    note(format!("--- Start agent-deck {}, gebaut {} (pid {}), Log {} ---", env!("CARGO_PKG_VERSION"), applog::built(), std::process::id(), log.display()));
+    let beat = deck_services::heartbeat::read(&paths.app_dir);
+    let alive = beat.as_ref().is_some_and(|b| instance_guard::deck_process(b.pid).is_some());
+    note(deck_services::heartbeat::last_run(beat.as_ref(), alive));
     if inherited.is_some() {
         note("CLAUDE_CONFIG_DIR zeigte auf den Ordner eines weiteren Kontos (aus einem Agentenfenster gestartet): nicht übernommen");
     }

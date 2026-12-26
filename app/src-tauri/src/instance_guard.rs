@@ -29,7 +29,7 @@ fn read_alive(app_dir: &Path) -> Option<UiAlive> {
 }
 
 /// Ist die PID wirklich ein laufendes agent-deck (nicht neu vergeben)? Dann ihre Startzeit.
-fn deck_process(pid: u32) -> Option<u64> {
+pub(crate) fn deck_process(pid: u32) -> Option<u64> {
     let start = process_start(pid)?;
     let image = proc_scan::details(pid, start)?.image?;
     let name = Path::new(&image).file_name()?.to_string_lossy().to_lowercase();

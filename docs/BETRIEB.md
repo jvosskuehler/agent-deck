@@ -240,7 +240,7 @@ kommen Zustände, neue Transcript-Zeilen und Branches, in die andere Richtung Be
 |---|---|
 | Netz weg, Laptop zu | der Agent arbeitet weiter, die Kachel sagt „Server getrennt“, das Fenster verbindet sich von selbst wieder |
 | Laptop neu gestartet | `restore.rs` öffnet die Fenster, jedes findet seine laufende Sitzung (`remote_slots.json`) |
-| Server neu gestartet | `agent-deck-sessions.service` setzt offene Sessions mit fester Id fort (`--resume`); braucht `loginctl enable-linger` |
+| Server neu gestartet | `agent-deck-sessions.service` setzt offene Sessions mit fester Id fort (`--resume`); braucht `loginctl enable-linger`. Lässt sich der Dienst nicht eintragen, steht `REMOTE_BOOT_SERVICE_FAILED: <Schritt>` im Protokoll. Was schon über eine Stunde vor dem Neustart verschwunden war (Marke `gone`), geht nicht von selbst wieder auf |
 | Arbeiter (`deck-worker`) | laufen dort weiter, auch ohne Chat und Laptop; nach einem Neustart des Servers werden sie fortgesetzt |
 | Kachel geschlossen | die Sitzung endet auch dort; ist der Server weg, sobald er wieder da ist |
 | Nur das Fenster geschlossen | die Sitzung endet nach 60 s, nicht aber beim Herunterfahren von Windows |
@@ -565,6 +565,11 @@ Sitzung fort. Ein leeres `success`-Ergebnis zählt nicht als fertig, wenn der Pr
 vorher ein volles Fenster meldete (`rate_limit` mit 100 % oder mehr) oder das Konto fällig
 ist: so endet claude, wenn am Limit seine Hintergrund-Unteragenten sterben.
 
+`send` geht auch mitten in einer Antwort. Claude liest die Nachricht dann entweder noch in
+dieser Runde oder beginnt danach eine eigene; der Aufseher wartet darum nach dem Ergebnis 5 s
+auf deren `init`, bevor er stdin schließt. Kommt eine erst an, wenn claude schon endet, setzt
+er die Sitzung mit ihr fort (Ereignis `late_message`).
+
 Wochengrenze je Konto: `deck-worker limit --account <id> --week <prozent>`. Ab diesem
 Wochenstand startet kein Arbeiter auf dem Konto und wechselt keiner dorthin; wer dort läuft,
 wechselt weg oder wartet. `0` sperrt das Konto für Arbeiter, mit `--until` nur bis dahin;
@@ -625,7 +630,10 @@ Beobachten: `workers\<name>.json` und `workers\<name>.events.jsonl` (`docs/DATEI
 
 ## Diagnose
 
-Protokoll: `%LOCALAPPDATA%\claude-agent-deck\agent-deck.log`. Erste Stellen je Fehlerbild:
+Protokoll: `%LOCALAPPDATA%\claude-agent-deck\agent-deck.log`, Zeiten in UTC, über 512 KB geht
+es nach `agent-deck.log.1`, auch mitten im Lauf. Beim Start stehen dort Fassung und Bauzeit und
+in der Zeile „Voriger Lauf“, wie der letzte endete. Tasten stehen nur da, wenn sie nicht gehen.
+Erste Stellen je Fehlerbild:
 
 | Fehlerbild | Im Log |
 |---|---|
@@ -637,7 +645,7 @@ Protokoll: `%LOCALAPPDATA%\claude-agent-deck\agent-deck.log`. Erste Stellen je F
 | Kacheln ohne Lagebild oder Titel, oder das Deck startet laufend `claude`-Prozesse | „Lagebild: claude-Aufruf gescheitert (<Grund>) …“ steht beim ersten Fehlschlag, „Lagebild: claude antwortet wieder (nach n Fehlschlägen)“ bei der Erholung. Dazwischen ruht jede betroffene Session mit wachsender Pause (`try_fails` in `summaries\<session>.json`). Der Aufruf läuft unter dem Standardkonto; ist das voll oder abgemeldet, unter dem ersten nutzbaren (`AccountsInput::service_account`) |
 | Agent ging auf oder zu | „Agent A2: wird geöffnet“, „Agent A2 läuft (pid …, 1.8 s nach dem Öffnen)“, „Agent A2: wird geschlossen“, „Agent A2 beendet (vom Deck geschlossen)“, beim Start „Agenten beim Start: …“; ein Ende ohne das Deck steht in der Zeile von `crash_resume` |
 | Nach dem Neustart des Rechners fehlen Chats oder kommen doppelt | „Neue Sitzung von Windows …“ bzw. „Keine neue Sitzung …“ mit den Gründen je Chat („nicht: …“); fehlt die Zeile „Sitzung von Windows“, war `restore.json` leer. „Sitzungsende gemeldet“ fehlt = Windows hat die Meldung nicht geschickt, dann zählt die Frist (oben, „Chats nach einem Neustart“) |
-| Neuer Agent braucht wieder Sekunden, Fenster blitzt beim Nichtstun auf (nur mit einer Erweiterung, die den Reserve-Agenten will) | „Reserve-Agent …“: wird angelegt / bereit nach / übernommen / beendet: Grund; „nicht angelegt, es war nicht mehr ruhig“ und „Eingabe während des Anlegens“ = der Schutz vor verlorenen Tasten hat gegriffen; „unfertig vom letzten Lauf“ = das vorige Deck endete mitten im Anlegen (Update, Absturz), seine halbe Reserve wird beendet; „zeigte sich wieder“ = Windows Terminal hat das versteckte Fenster nochmal gezeigt (`app/src-tauri/src/terminal/wt_reserve.rs`) |
+| Neuer Agent braucht wieder Sekunden, Fenster blitzt beim Nichtstun auf (nur mit einer Erweiterung, die den Reserve-Agenten will) | „Reserve-Agent …“: bereit nach / übernommen / beendet: Grund. Ausgetauscht wird eine alte nur, solange jemand am Rechner ist (letzte Eingabe vor weniger als 30 Minuten); „nicht angelegt, es war nicht mehr ruhig“ und „Eingabe während des Anlegens“ = der Schutz vor verlorenen Tasten hat gegriffen; „unfertig vom letzten Lauf“ = das vorige Deck endete mitten im Anlegen (Update, Absturz), seine halbe Reserve wird beendet; „zeigte sich n-mal wieder“ = Windows Terminal hat das versteckte Fenster mehrmals gezeigt (einmal ist normal und steht nicht da) (`app/src-tauri/src/terminal/wt_reserve.rs`) |
 
 ### Hängendes Deck (11.11.2026)
 

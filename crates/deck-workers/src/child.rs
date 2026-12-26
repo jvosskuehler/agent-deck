@@ -4,8 +4,10 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use deck_core::claude::exit_reason::exit_reason;
 use deck_core::worker::args::CLEARED_ENV;
 use deck_core::worker::record::Proc;
 
@@ -32,12 +34,32 @@ pub fn spawn(mut cmd: Command, started: fn(u32) -> Option<u64>) -> io::Result<Bo
     let pid = child.id();
     let proc = Proc { pid, started: started(pid).unwrap_or(0) };
     let lines = read_lines(child.stdout.take().ok_or_else(|| other("kein stdout"))?);
-    if let Some(mut err) = child.stderr.take() {
-        // Nur leeren, damit claude nicht an einem vollen Puffer hängt; der Text kann aus dem Verlauf stammen.
-        std::thread::spawn(move || io::copy(&mut err, &mut io::sink()));
-    }
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let reader = child.stderr.take().map(|err| read_tail(err, errors.clone()));
     let stdin = child.stdin.take();
-    Ok(Box::new(RealProc { child, stdin, lines, proc }))
+    Ok(Box::new(RealProc { child, stdin, lines, proc, errors, reader }))
+}
+
+/// So viel vom Ende der Fehlerausgabe reicht für den Grund.
+const TAIL_BYTES: usize = 4096;
+
+/// Immer leeren, damit claude nicht an einem vollen Puffer hängt; behalten wird nur das Ende.
+fn read_tail(mut err: impl Read + Send + 'static, tail: Arc<Mutex<Vec<u8>>>) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut buf = [0; TAIL_BYTES];
+        loop {
+            let n = match err.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            let mut t = tail.lock().unwrap_or_else(|e| e.into_inner());
+            t.extend_from_slice(&buf[..n]);
+            let over = t.len().saturating_sub(TAIL_BYTES);
+            t.drain(..over);
+        }
+    })
 }
 
 fn read_lines(out: impl Read + Send + 'static) -> Receiver<String> {
@@ -58,6 +80,8 @@ struct RealProc {
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     proc: Proc,
+    errors: Arc<Mutex<Vec<u8>>>,
+    reader: Option<std::thread::JoinHandle<()>>,
 }
 
 impl ClaudeProc for RealProc {
@@ -86,7 +110,19 @@ impl ClaudeProc for RealProc {
 
     fn wait_exit(&mut self) -> Option<i32> {
         self.stdin = None;
-        self.child.wait().ok().and_then(|s| s.code())
+        let code = self.child.wait().ok().and_then(|s| s.code());
+        // Ein Enkel kann die Fehlerausgabe offen halten: kurz warten, nie hängen.
+        for _ in 0..20 {
+            if self.reader.as_ref().is_none_or(|r| r.is_finished()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        code
+    }
+
+    fn exit_reason(&self) -> Option<&'static str> {
+        exit_reason(&String::from_utf8_lossy(&self.errors.lock().unwrap_or_else(|e| e.into_inner())))
     }
 }
 

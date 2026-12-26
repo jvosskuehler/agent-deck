@@ -100,7 +100,6 @@ pub fn listen_where(app: &AppHandle, combo: String, label: &'static str, wanted:
     std::thread::Builder::new()
         .name("agent-key-hook".into())
         .spawn(move || {
-            note(format!("{label} {combo} aktiv (nur in passenden Fenstern)"));
             if let Err(e) = deck_win::key_hook::run(parsed, wanted, move || {
                 let _ = tx.send(());
             }) {
@@ -129,7 +128,7 @@ pub fn listen(app: &AppHandle, combo: String, label: &'static str, press: fn(&Ap
             };
             for ev in rx {
                 match ev {
-                    HotkeyEvent::Registered => note(format!("{label} {combo} aktiv")),
+                    HotkeyEvent::Registered => {}
                     HotkeyEvent::Failed => {
                         note(format!("{label} {combo} belegt, ohne Taste weiter"));
                         return;

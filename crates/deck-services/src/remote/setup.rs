@@ -5,14 +5,14 @@ use std::time::Duration;
 use deck_core::remote::host::Host;
 use deck_core::remote::probe::{Facts, SCRIPT, parse};
 
-use super::ssh::{Problem, Ssh};
+use super::ssh::{Problem, Ssh, exit_text};
 
 pub fn probe(ssh: &dyn Ssh, host: &Host) -> Result<Facts, (Problem, String)> {
     let out = ssh.run(host, "sh -s", SCRIPT.replace('\r', "").as_bytes(), Duration::from_secs(60)).map_err(|e| (Problem::Unreachable, e))?;
     match parse(&out.stdout) {
         Some(f) => Ok(f),
         None if out.code == 0 => Err((Problem::Broken, "Antwort unvollständig".into())),
-        None => Err((Problem::of(out.code, &out.stderr), format!("ssh Exit {}", out.code))),
+        None => Err((Problem::of(out.code, &out.stderr), exit_text(out.code, &out.stderr))),
     }
 }
 

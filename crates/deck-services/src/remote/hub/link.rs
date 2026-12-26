@@ -109,7 +109,7 @@ impl Shared {
         match reason {
             Some(r) => End::Lost(Problem::Unreachable, r.into()),
             None if code == EXIT_MISSING => End::Lost(Problem::Broken, MISSING.into()),
-            None => End::Lost(Problem::of(code, &stderr), format!("ssh Exit {code}")),
+            None => End::Lost(Problem::of(code, &stderr), exit_text(code, &stderr)),
         }
     }
 

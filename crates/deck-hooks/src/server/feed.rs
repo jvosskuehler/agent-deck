@@ -203,7 +203,9 @@ fn serve(dirs: &Dirs, tmux: &Tmux, w: &mut Watch, rx: &Receiver<Event>, tx: &Sen
         }
         // Erst nach dem ersten Durchgang: das Deck soll darauf nicht warten.
         if !std::mem::replace(&mut settled, true) {
-            boot::install(dirs);
+            if let Err(step) = boot::install(dirs) {
+                send(out, &[ToDeck::Note { text: format!("REMOTE_BOOT_SERVICE_FAILED: {step}") }])?;
+            }
             boot::prune(dirs, tmux);
             // Ohne systemd hat das nach einem Neustart noch niemand getan.
             let dirs = dirs.clone();

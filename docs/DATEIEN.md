@@ -10,7 +10,8 @@ Einzelheiten. Wer ein Feld ändert, ändert beide Seiten und diese Datei.
 Feldnamen snake_case, `ts` Unix-Sekunden als Float. Immer atomar schreiben (`.tmp` +
 ersetzen, kompaktes UTF-8-JSON über serde), nie mit Sperre lesen. Gelesen wird tolerant:
 ein Feld mit falschem Typ gilt als fehlend (`deck_core::field`), kein Hook scheitert
-daran. Ebenso `<slot>.live.json`, `.ticket`, `.worktree`, `.wtpid`, `.restart`.
+daran. Ebenso `<slot>.live.json`, `.ticket`, `.worktree`, `.wtpid`, `.restart`, `.exit`
+(`{code, seconds}`: wie claude in diesem Fenster zuletzt endete, von `wt_agent.ps1`).
 
 `transcript` ist der Pfad des Transcripts aus dem Hook-Eingang, als
 Windows-Pfad. Das Deck braucht ihn für eine Rückfrage, die ohne Hook endet: lehnt man
@@ -363,7 +364,7 @@ unterbrochene Unteragenten danach per SendMessage fortsetzen.
 | `slots\<name>` | Junction auf den Kontoordner (`~/.claude` oder `accounts\<id>`); claude läuft mit `CLAUDE_CONFIG_DIR` = dieser Pfad. Liegt bewusst nicht unter `accounts\`. Weggenommen nur mit `remove_dir` auf die Junction selbst, nie rekursiv, und nur wenn `junction::entry` sie als Verknüpfung zeigt. |
 | `workers\<name>.json` | Zustand, atomar, nur der Aufseher schreibt (verwaist: `list`/`wait`, gestoppt: `stop`). Felder: `name`, `phase` (`queued`, `starting`, `running`, `waiting`, `done`, `failed`, `stopped`), `supervisor`/`claude` (`{pid, started}` mit Startzeit als FILETIME), `session_id`, `owner` (`{session, shell}`: Chat, der ihn gestartet oder fortgesetzt hat, und die Herkunftsmarke seines Fensters; leer = von Hand gestartet), `doing` (Tätigkeit in Worten, nie Verlaufstext), `account` (aktuelles Junction-Ziel), `slot`, `cwd`, `model`, `started_at`, `updated_at`, `ended_at`, `restarts`, `switches`, `last_switch_at`, `last_event`, `last_event_at`, `wait_until`, `after` (Vorgänger), `priority`, `queued_for` (auf wen ein `queued` wartet; leer = auf einen Platz), `lost` (Aufseher gestorben), `parked` (hält still, sein Chat zieht um), `result_file`, `error` (kurzer Grund, nie Verlaufstext), `exit_code`. Zeiten in Unix-Sekunden. |
 | `workers\<name>.result.md` | Text des letzten `result`. |
-| `workers\<name>.events.jsonl` | Ereignisprotokoll: je Zeile `t`, `type` und nur Zahlen oder Ids (`five_hour`, `five_hour_reset`, `week`, `week_reset`, `running`, `pid`, `from`/`to` beim Wechsel). Nie Prompt- oder Antworttext. Über 2 MB fängt es neu an. |
+| `workers\<name>.events.jsonl` | Ereignisprotokoll: je Zeile `t`, `type` und nur Zahlen oder Ids (`five_hour`, `five_hour_reset`, `week`, `week_reset`, `running`, `pid`, `from`/`to` beim Wechsel). `exit` nennt neben `code` einen Grund als festen Begriff (`session_not_found`, `not_signed_in`, `limit` …, `deck_core::claude::exit_reason`), `rate_limit` steht nur bei einem neuen Stand da, `record_saved` nur, wenn sich der Zustand nicht (oder wieder) speichern ließ. Nie Prompt-, Antwort- oder Fehlertext. Über 2 MB fängt es neu an. |
 | `workers\<name>.spec.json` | Auftrag samt Argumenten für den Aufseher; weg, sobald der Arbeiter `done` ist (sonst braucht ihn `resume`). |
 | `workers\.lock` | Leer; unter dieser Dateisperre vergeben die Aufseher Plätze und Konten. |
 | `mod\arbeiter-zeile\` | Mod für Claude Code (Zeile unter der Eingabe), von der App bei jedem Start auf Stand gebracht; liest `workers\*.json`. |

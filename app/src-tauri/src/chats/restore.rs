@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use deck_core::account_rules::agent_account;
 use deck_core::accounts::MAIN;
 use deck_core::agent_flags::{flags, valid_session};
+use deck_core::claude::exit_reason::exit_text;
 use deck_core::paths::{load_json, save_json};
 use deck_core::restore::{self, Env, SessionKey, Shell, Snapshot, Tracker};
 use deck_core::restore_plan::{Context, Event, LANDED_CHECK_S, Plan, Queue, decide, log_line, restore_prompt};
@@ -246,7 +247,7 @@ impl Deck {
             if steady - at < LANDED_CHECK_S {
                 self.restore.checks.push((slot, at));
             } else if self.wt.env_of(&slot) != Env::Remote && self.wt.shell_has_child(&slot) == Some(false) {
-                note(format!("{slot}: nach dem Wiederherstellen läuft in seinem Fenster kein claude, das Fortsetzen ist gescheitert (der Grund steht im Fenster)"));
+                note(format!("{slot}: nach dem Wiederherstellen läuft in seinem Fenster kein claude, das Fortsetzen ist gescheitert ({}, der Grund steht im Fenster)", exit_text(&self.paths.state_dir, &slot)));
                 self.restore.failed.insert(slot, now);
             }
         }

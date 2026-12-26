@@ -77,11 +77,13 @@ pub fn take_inbox(places: &Places, name: &str) -> Option<String> {
 }
 
 /// Der Auftrag von `switch`: `Some(None)` = bestes Konto, `Some(Some(id))` = dieses.
-pub fn take_switch_request(places: &Places, name: &str) -> Option<Option<String>> {
+/// Er bleibt liegen, bis der Wechsel erledigt ist: an seinem Verschwinden erkennt ihn `switch`.
+pub fn switch_request(places: &Places, name: &str) -> Option<Option<String>> {
     let path = places.switch_request(name);
-    let v = load_json(&path);
-    fs::remove_file(&path).ok()?;
-    Some(v.and_then(|v| v.get("to").and_then(Value::as_str).map(String::from)))
+    if !path.exists() {
+        return None;
+    }
+    Some(load_json(&path).and_then(|v| v.get("to").and_then(Value::as_str).map(String::from)))
 }
 
 /// Der Auftrag; nach einem fertigen Lauf braucht ihn niemand mehr, sonst setzt `resume` damit fort.

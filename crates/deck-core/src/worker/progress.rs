@@ -21,6 +21,9 @@ pub struct Progress {
     pub background: usize,
     /// Eine Runde läuft: Nachricht geschickt oder eine Aufgabe meldete sich fertig.
     pub turn_open: bool,
+    /// Mitten in der Runde kam eine Nachricht oder das Ende einer Aufgabe. Ob claude sie noch in
+    /// dieser Runde liest oder danach eine eigene beginnt, zeigt erst das nächste `init`.
+    pub may_follow: bool,
     pub last: Option<Outcome>,
     /// Ein `rate_limit_event` dieses Prozesses zeigte ein volles Fenster.
     pub limit_hit: bool,
@@ -43,13 +46,19 @@ pub enum Ending {
 impl Progress {
     /// Eine Nachricht ging an claude.
     pub fn sent(&mut self) {
+        self.may_follow |= self.turn_open;
         self.turn_open = true;
+    }
+
+    /// Nach dem Ergebnis kam lange genug keine weitere Runde ([`super::rules::NEXT_TURN_S`]).
+    pub fn none_followed(&mut self) {
+        self.may_follow = false;
     }
 
     /// Ein neuer Prozess beginnt; die Sitzung bleibt, die Runde fängt neu an.
     pub fn restarted(&mut self) {
         self.background = 0;
-        self.turn_open = false;
+        (self.turn_open, self.may_follow) = (false, false);
         self.last = None;
         self.limit_hit = false;
         (self.open_tools, self.between_steps) = (0, false);
@@ -57,12 +66,16 @@ impl Progress {
 
     /// Lässt sich claude hier beenden, ohne dass angefangene Arbeit verloren geht?
     pub fn at_rest(&self) -> bool {
-        self.background == 0 && self.open_tools == 0 && (self.between_steps || !self.turn_open)
+        self.background == 0 && self.open_tools == 0 && (self.between_steps || !(self.turn_open || self.may_follow))
     }
 
     pub fn apply(&mut self, event: &Event) {
         match event {
-            Event::Init { session_id } => self.session_id = Some(session_id.clone()),
+            // Jede Runde beginnt mit einem `init`, auch die, die claude sich selbst gibt.
+            Event::Init { session_id } => {
+                self.session_id = Some(session_id.clone());
+                self.turn_open = true;
+            }
             Event::Assistant { tools, .. } => {
                 self.open_tools += tools;
                 self.between_steps = false;
@@ -78,14 +91,19 @@ impl Progress {
             }
             Event::RateLimit(live) => self.limit_hit |= [live.session, live.week].iter().flatten().any(|w| w.percent >= 100),
             Event::Background { running } => self.background = *running,
-            Event::TaskDone => self.turn_open = true,
+            Event::TaskDone => self.sent(),
             _ => {}
         }
     }
 
-    /// Zeit, stdin zu schließen: ein Ergebnis liegt vor, keine Runde offen, nichts im Hintergrund.
-    pub fn finished(&self) -> bool {
+    /// Ein Ergebnis liegt vor, keine Runde offen, nichts im Hintergrund.
+    fn quiet(&self) -> bool {
         self.last.is_some() && !self.turn_open && self.background == 0
+    }
+
+    /// Zeit, stdin zu schließen: alles ruht, und es kann auch keine Runde mehr folgen.
+    pub fn finished(&self) -> bool {
+        self.quiet() && !self.may_follow
     }
 
     /// Was das Ende des Prozesses heißt.
@@ -99,7 +117,7 @@ impl Progress {
     pub fn ending_on(&self, account_due: bool) -> Ending {
         let empty_at_limit = |o: &Outcome| o.text.trim().is_empty() && (self.limit_hit || account_due);
         match &self.last {
-            Some(o) if !o.is_error && self.finished() && !empty_at_limit(o) => Ending::Done,
+            Some(o) if !o.is_error && self.quiet() && !empty_at_limit(o) => Ending::Done,
             Some(o) if o.is_error && o.subtype.starts_with("error_max") => Ending::Failed,
             _ => Ending::Retry,
         }
