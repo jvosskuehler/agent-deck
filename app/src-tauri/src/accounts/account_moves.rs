@@ -253,6 +253,9 @@ impl Deck {
         }
         let win = Deck::letter(slot);
         let screen = self.wt.screen_rows(&win);
+        if let Some(cwd) = cwd.as_deref().filter(|_| from != to && !there) {
+            self.carry_trust(slot, to, cwd, list);
+        }
         if !self.wt.restart_agent(slot, cwd.as_deref(), &args, prompt, account.as_ref(), from) {
             self.forget_renewal(slot);
             self.block_once(slot, format!("Agent {slot}: Umzug auf Konto {to} nicht gestartet (Fenster nicht bereit)"));
@@ -297,6 +300,15 @@ impl Deck {
         true
     }
 
+    /// Ein Ordner, dem ein Konto vertraut, gilt auch unter dem Zielkonto als vertraut.
+    fn carry_trust(&self, slot: &str, to: &str, cwd: &str, list: &[Account]) {
+        let (_, own) = self.account_files(accounts::resolve(list, to));
+        let all: Vec<std::path::PathBuf> = list.iter().map(|a| self.account_files(a).1).collect();
+        let others: Vec<&std::path::Path> = all.iter().map(std::path::PathBuf::as_path).collect();
+        if let Err(e) = deck_core::account_files::carry_over(&own, &others, cwd) {
+            note(format!("Agent {slot}: Vertrauen in den Ordner nicht auf Konto {to} übernommen ({:?}), claude fragt beim Fortsetzen nach", e.kind()));
+        }
+    }
 
     /// Die Session-Id einer Kopie im Besitz des Zielkontos, wenn das Deck sie selbst anlegt
     /// (`deck_core::claude::session_copy`); `None` = die Session selbst fortsetzen.

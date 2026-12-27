@@ -12,13 +12,13 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use deck_core::account_files::{CLAUDE_JSON, CREDENTIALS, LINK_DIRS, LINK_FILES, MARKER, MEMORY_FILE, memory_import, without_sign_in};
+use deck_core::account_files::{self, CLAUDE_JSON, CREDENTIALS, LINK_DIRS, LINK_FILES, MARKER, MEMORY_FILE, memory_import, without_sign_in};
 use deck_core::claude::session_copy::{Owner, owner_of_config};
 use deck_core::paths::{atomic_write, load_json, save_json};
 use deck_core::remote::accounts::{AccountLogin, LoginState, Place, ServerAccount, place};
 use deck_core::remote::launch::ServerSpec;
 use deck_core::remote::probe::{Login, parse_login};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::session::load_spec;
 use super::{Dirs, workers};
@@ -152,37 +152,15 @@ fn link_missing(main: &Path, dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Vertraute Ordner und die erledigte Einrichtung gelten für jedes Konto dieses Nutzers:
-/// sonst stünde nach einem Wechsel mitten in der Arbeit eine Rückfrage im Weg.
-pub fn carry_over(dirs: &Dirs, dir: &Path, cwd: &str) {
-    let path = dir.join(CLAUDE_JSON);
-    let mut own = match load_json(&path) {
-        Some(Value::Object(m)) => m,
-        None if !there(&path) => Map::new(),
-        _ => return,
-    };
-    let others: Vec<Value> = [dirs.home.join(CLAUDE_JSON)].into_iter().chain(folders(dirs).into_iter().filter(|d| d != dir).map(|d| d.join(CLAUDE_JSON))).filter_map(|p| load_json(&p)).collect();
-    let yes = |v: Option<&Value>| v.and_then(Value::as_bool) == Some(true);
-    let mut changed = false;
-    if !yes(own.get("hasCompletedOnboarding")) && others.iter().any(|o| yes(o.get("hasCompletedOnboarding"))) {
-        own.insert("hasCompletedOnboarding".into(), true.into());
-        changed = true;
+/// Vertraute Ordner und die erledigte Einrichtung gelten für jedes Konto dieses Nutzers, auch
+/// für das in `~/.claude`: sonst stünde nach einem Wechsel mitten in der Arbeit eine Rückfrage im Weg.
+pub fn carry_over(dirs: &Dirs, p: &Place, cwd: &str) -> io::Result<()> {
+    let own = claude_json(dirs, p);
+    let all: Vec<PathBuf> = [dirs.home.join(CLAUDE_JSON)].into_iter().chain(folders(dirs).into_iter().map(|d| d.join(CLAUDE_JSON))).collect();
+    if account_files::carry_over(&own, &all.iter().map(PathBuf::as_path).collect::<Vec<_>>(), cwd)? {
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o600))?;
     }
-    let trusted = |v: &Value| yes(v.get("projects").and_then(|p| p.get(cwd)).and_then(|p| p.get("hasTrustDialogAccepted")));
-    if !trusted(&Value::Object(own.clone())) && others.iter().any(trusted) {
-        let projects = own.entry("projects").or_insert_with(|| Value::Object(Map::new()));
-        if let Some(p) = projects.as_object_mut() {
-            let entry = p.entry(cwd).or_insert_with(|| Value::Object(Map::new()));
-            if let Some(e) = entry.as_object_mut() {
-                e.insert("hasTrustDialogAccepted".into(), true.into());
-                changed = true;
-            }
-        }
-    }
-    if changed {
-        let _ = save_json(&path, &Value::Object(own));
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-    }
+    Ok(())
 }
 
 /// Die Konto-Ordner, die das Deck angelegt hat.

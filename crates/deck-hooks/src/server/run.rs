@@ -41,8 +41,11 @@ fn sign_in_as(c: &mut Command, dirs: &Dirs, spec: &ServerSpec) {
     if !a.only && !a.label.is_empty() {
         c.env(ENV_LABEL, &a.label);
     }
-    if let Some(dir) = accounts::place_of(dirs, a).and_then(|p| accounts::config_dir(dirs, &p)) {
-        accounts::carry_over(dirs, &dir, &spec.cwd);
+    let Some(p) = accounts::place_of(dirs, a) else { return };
+    if let Err(e) = accounts::carry_over(dirs, &p, &spec.cwd) {
+        eprintln!("Agent Deck: REMOTE_TRUST_NOT_CARRIED ({:?})", e.kind());
+    }
+    if let Some(dir) = accounts::config_dir(dirs, &p) {
         c.env("CLAUDE_CONFIG_DIR", dir);
     }
 }

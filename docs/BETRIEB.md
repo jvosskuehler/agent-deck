@@ -370,7 +370,8 @@ weitergeschrieben), `REMOTE_MOVE_TOO_BIG` (über 1 GB), `REMOTE_MOVE_LOG_UNREADA
 `REMOTE_ACCESS_DENIED` oder `REMOTE_BROKEN`. Zu Konten: „Agent B1: läuft auf dem Server unter
 Konto a2“, `REMOTE_MOVE_UNCONFIRMED`, `REMOTE_USAGE_UNSAVED`; vom Server
 kommen `REMOTE_ACCOUNT_DIR_FAILED`, `REMOTE_ACCOUNT_REMOVE_FAILED` und
-`REMOTE_ACCOUNTS_NOTE_FAILED`. Nur im Fenster stehen `REMOTE_SESSION_COPY_FAILED`,
+`REMOTE_ACCOUNTS_NOTE_FAILED`. Nur im Fenster stehen `REMOTE_TRUST_NOT_CARRIED`
+(claude fragt dann beim Start, ob es dem Ordner trauen darf), `REMOTE_SESSION_COPY_FAILED`,
 `REMOTE_LOGIN_RESTORE_FAILED` und `REMOTE_STOP_FAILED` (die alte Sitzung ließ sich nicht
 beenden, es startet keine zweite; was noch lief, steht in `sessions/<name>/stopping.json`). Auf dem Server: `tmux -L agent-deck ls`,
 `~/.local/share/agent-deck/sessions/<name>/`.
@@ -492,8 +493,8 @@ Fortsetzen ist gescheitert“. Dazu „Agent B3: Antwort endete mit einem API-Fe
 **Bekannte Grenzen.**
 
 - `.claude.json` wird beim Anlegen einmal kopiert. Was danach hineinkommt, gilt je Konto:
-  das Vertrauen in einen Ordner (die Rückfrage kommt unter dem neuen Konto noch einmal)
-  und MCP-Server mit Geltung „user“.
+  MCP-Server mit Geltung „user“. Das Vertrauen in den Arbeitsordner trägt das Deck bei
+  jedem Umzug nach, auf dem Server bei jedem Start, auch für das Hauptkonto.
 - Connectors von claude.ai gehören zum Konto, nicht zum Rechner: ein Agent sieht nach dem
   Umzug die des Zielkontos.
 - Schreibt ein Programm eine geteilte Datei neu, indem es sie ersetzt statt überschreibt,

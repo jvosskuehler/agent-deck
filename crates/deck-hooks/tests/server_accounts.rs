@@ -294,3 +294,16 @@ fn a_foreign_sign_in_in_the_home_folder_stays_and_the_main_account_gets_its_own_
     assert_eq!(b.runs()[0][..2], ["konto=main", "wer=chef"]);
     assert!(std::fs::read_to_string(b.home().join(".claude.json")).unwrap().contains("eins"));
 }
+
+#[test]
+fn the_account_in_the_home_folder_asks_for_no_trust_another_account_already_gave() {
+    let b = signed_in();
+    let spec = as_account(&b, account("main", "eins"), 0, &[]);
+    std::fs::write(folder(&b, "zwei").join(".claude.json"), serde_json::json!({"projects": {&spec.cwd: {"hasTrustDialogAccepted": true}}}).to_string()).unwrap();
+    let mut win = b.attach(&spec);
+    wait("läuft", || b.runs().len() == 1);
+    let home: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(b.home().join(".claude.json")).unwrap()).unwrap();
+    assert_eq!(home["projects"][&spec.cwd]["hasTrustDialogAccepted"], true);
+    assert_eq!(home["oauthAccount"]["accountUuid"], "eins");
+    gone(&mut win);
+}
