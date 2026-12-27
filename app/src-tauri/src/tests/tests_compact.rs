@@ -36,11 +36,14 @@ impl Rig {
 }
 
 #[test]
-fn an_old_switch_in_the_file_no_longer_turns_it_off() {
+fn switched_off_it_sends_nothing_and_switched_on_it_sends_again() {
     let mut r = rig();
     r.waiting_agent();
-    r.deck.put("auto_compact", json!(false));
+    r.deck.set_setting("autoCompact", &json!(false)).unwrap();
     r.deck.tick(NOW);
+    assert_eq!(r.compacts(), 0);
+    r.deck.set_setting("autoCompact", &json!(true)).unwrap();
+    r.deck.tick(NOW + 1.0);
     assert_eq!(r.compacts(), 1);
 }
 

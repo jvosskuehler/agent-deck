@@ -5,7 +5,7 @@
 //!   die Sprache steuert zugleich die Oberfläche des Decks.
 //! - `deck_settings.json` für alles Deck-Eigene: Modell (dort mit `[1m]`, als
 //!   `--model` mitgegeben; leer = ohne), Andockkante und Repos-Ordner
-//!   (`deck_core::deck_settings`). Ein- und Ausschalter gibt es im Fenster nicht. Der Repos-Ordner war vom 09.11. bis 17.11.2026 bewusst
+//!   (`deck_core::deck_settings`). Ein- und Ausschalter: nur Auto-Compact und Selbst-Update. Der Repos-Ordner war vom 09.11. bis 17.11.2026 bewusst
 //!   nicht im Fenster; seit andere das Deck installieren, gehört er
 //!   wieder hinein (docs/DESIGN.md).
 //!
@@ -76,6 +76,7 @@ impl Deck {
             shortcuts,
             appearance: Appearance::from_settings(s).as_str().to_string(),
             accounts: self.account_views(),
+            auto_compact: deck_core::auto_compact::enabled(s),
             auto_update: deck_core::update::enabled(s),
             version: env!("CARGO_PKG_VERSION").to_string(),
             orpheus_connected: connected,
@@ -168,6 +169,11 @@ impl Deck {
                 // Neue Agenten gleich im passenden Schema; offene wechseln beim nächsten Start.
                 self.wt.set_color_scheme(a.wt_scheme());
                 Effect::Appearance
+            }
+            "autoCompact" => {
+                let on = value.as_bool().ok_or_else(|| format!("{key}: true oder false"))?;
+                self.put(deck_core::auto_compact::SETTING, on.into());
+                Effect::None
             }
             "autoUpdate" => {
                 let on = value.as_bool().ok_or_else(|| format!("{key}: true oder false"))?;

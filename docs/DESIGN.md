@@ -419,7 +419,7 @@ rechts steht die Version, nach einer Änderung kurz „Gespeichert“ oder der F
 
 - **Neue Agenten**: Modell („Standard“ = ohne `--model`), Modus, Effort.
 - **Deck**: Hell/Dunkel „System | Hell | Dunkel | Sonne“ (englisch „Sun“), Andocken,
-  Updates.
+  Auto-Compact „An | Aus“, Updates.
 - **Konten** (eigener Abschnitt weiter oben).
 - **Einmal einrichten**, zugeklappt: Repos-Ordner als Pfad in Plex Mono auf dem Overlay
   (zu lang: vorn gekürzt) mit „Ändern…“ darin, „Agenten in“ Windows | WSL (samt Distro),
@@ -432,7 +432,7 @@ letzten Abschnitt auf und zu (die Oberfläche merkt es sich, `localStorage`), re
 „Tastenkürzel“, „Neu starten“, „Beenden“ (das Deck endet, die Agenten laufen weiter;
 weggelegte Fenster kommen vorher zurück).
 
-**Keine Ein- und Ausschalter.** Was das Deck kann, läuft: Auto-Compact, Chats nach einem
+**Ein- und Ausschalter nur für Auto-Compact und Updates.** Was das Deck sonst kann, läuft: Chats nach einem
 Neustart wiederherstellen, Standby-Ablage, beim Limit von selbst das Konto wechseln. Ein
 Startmodus „Auto“ ist der Modus „Auto“ (Claude Code liest ihn aus `settings.json`), kein
 Tastendruck des Decks. Den Ort für „Sonne“ nimmt das Deck aus der Zeitzone von Windows,

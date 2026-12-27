@@ -37,6 +37,7 @@ const TEXTS = {
   deck: ["Deck", "Deck"],
   language: ["Sprache", "Language"],
   dockEdge: ["Andocken", "Dock"],
+  autoCompact: ["Auto-Compact", "Auto-compact"],
   updates: ["Updates", "Updates"],
   version: ["Version {version}", "Version {version}"],
   restartPanel: ["Neu starten", "Restart"],

@@ -63,7 +63,7 @@ fn the_migration_keeps_values_the_owner_already_chose() {
         "auto_compact": false, "model": "fable", "extension_key": "x", "terminal_home": "D:/Code"
     }));
     migrate(&mut s, Origin::Existing, home.path());
-    assert_eq!(s["auto_compact"], false, "ein alter Schalter bleibt ungelesen stehen");
+    assert_eq!(s["auto_compact"], false, "die Wahl des Nutzers bleibt stehen");
     assert!(!s.contains_key("auto_permission_mode"), "kein Schalter wird mehr nachgetragen");
     assert_eq!(s["model"], "fable");
     assert_eq!(s["extension_key"], "x", "fremde Schlüssel bleiben stehen");

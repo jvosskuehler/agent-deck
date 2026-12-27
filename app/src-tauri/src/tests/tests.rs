@@ -501,7 +501,6 @@ fn settings_go_to_the_right_file_and_take_effect_at_once() {
     assert_eq!(r.deck.set_setting("effort", &json!("Ultracode")), Ok(Effect::None));
     assert_eq!(r.deck.set_setting("model", &json!("fable")), Ok(Effect::None));
     assert_eq!(r.deck.set_setting("language", &json!("english")), Ok(Effect::Language));
-    assert!(r.deck.set_setting("autoCompact", &json!(true)).is_err(), "kein Schalter mehr");
     let edge = r.deck.set_setting("dockEdge", &json!("bottom")).unwrap();
     assert_eq!(edge, Effect::Edge(deck_core::dock::Edge::Bottom));
     assert!(r.deck.set_setting("nonsense", &json!(1)).is_err());
@@ -513,6 +512,16 @@ fn settings_go_to_the_right_file_and_take_effect_at_once() {
     assert_eq!((v.model.as_str(), v.effort.as_str(), v.language.as_str()), ("fable", "Ultracode", "english"));
     assert_eq!(v.dock_edge.as_str(), "bottom");
     assert!(r.deck.lang.is_english());
+}
+
+#[test]
+fn auto_compact_is_on_until_switched_off_in_the_settings() {
+    let mut r = rig();
+    assert!(r.deck.settings_view().auto_compact);
+    assert_eq!(r.deck.set_setting("autoCompact", &json!(false)), Ok(crate::settings::Effect::None));
+    assert_eq!(r.deck.store.settings["auto_compact"], json!(false));
+    assert!(!r.deck.settings_view().auto_compact);
+    assert!(r.deck.set_setting("autoCompact", &json!("off")).is_err());
 }
 
 #[test]

@@ -62,6 +62,15 @@ export function edgeOptions(lang: Lang): Option[] {
   ];
 }
 
+/** Automatisches `/compact` an oder aus. */
+export function autoCompactOptions(lang: Lang): Option[] {
+  const de = lang !== "en";
+  return [
+    { value: "on", label: de ? "An" : "On" },
+    { value: "off", label: de ? "Aus" : "Off" },
+  ];
+}
+
 /** Selbst-Update an oder aus. */
 export function updateOptions(lang: Lang): Option[] {
   const de = lang !== "en";

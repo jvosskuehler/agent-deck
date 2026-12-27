@@ -163,6 +163,7 @@ export function initialSettings(): SettingsView {
     wslDistro: "",
     wslDistros: ["Ubuntu", "Debian"],
     appearance: "system",
+    autoCompact: true,
     autoUpdate: true,
     orpheusConnected: false,
     orpheusKey: "Strg rechts",

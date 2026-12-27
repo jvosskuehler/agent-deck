@@ -65,6 +65,10 @@ appearance: string,
  */
 accounts: Array<AccountView>, 
 /**
+ * Automatisches `/compact` an (`deck_core::auto_compact::SETTING`)?
+ */
+autoCompact: boolean, 
+/**
  * Selbst-Update an (`deck_core::update::SETTING`)?
  */
 autoUpdate: boolean, 

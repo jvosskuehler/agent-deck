@@ -130,7 +130,8 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 
 Dazu wie bisher ohne Version: `dock_edge`, `dock_along`, `panel_pos`, `panel_zoom`, die
 Tastenkürzel (`jump_hotkey` …), `middle_scroll` (`false` = kein Scrollen mit der mittleren
-Maustaste), `auto_update` (`false` = kein Selbst-Update), `dictation_key` (Diktiertaste, fehlt =
+Maustaste), `auto_compact` (`false` = kein automatisches
+`/compact`), `auto_update` (`false` = kein Selbst-Update), `dictation_key` (Diktiertaste, fehlt =
 `right_ctrl`; Kennungen in `deck_core::dictation::talk_key`). Frühere Schlüssel (`glow`, `border`, `group_shadow`, `frame_season`) liest
 diese Fassung nicht mehr; sie bleiben unberührt in der Datei.
 
@@ -146,7 +147,7 @@ Ebenfalls ohne Version und ohne Migration, die Tasten der Standby-Ablage (Vorgab
 Schlüssel, die diese Ausgabe nicht kennt (etwa die einer Erweiterung, `extension.rs`),
 bleiben in der Datei stehen und werden nie angefasst; so verliert niemand Einstellungen,
 der zwischen Ausgaben wechselt. Das gilt auch für die Schalter, die es bis 09.12.2026 gab
-(`auto_permission_mode`, `auto_compact`, `restore_chats`, `standby_shelf`,
+(`auto_permission_mode`, `restore_chats`, `standby_shelf`,
 `account_limit_action`): sie bleiben stehen und werden nicht mehr gelesen. Der Ort für
 den Sonnenstand ist keine Einstellung, er kommt aus der Zeitzone von Windows
 (`docs/BETRIEB.md`, „Hell/Dunkel“).

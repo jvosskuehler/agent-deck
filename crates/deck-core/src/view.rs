@@ -291,6 +291,8 @@ pub struct SettingsView {
     /// Alle Konten für den Abschnitt „Konten“, das Hauptkonto zuerst; leer bei Agenten in
     /// WSL (dort gibt es nur das eine).
     pub accounts: Vec<AccountView>,
+    /// Automatisches `/compact` an (`deck_core::auto_compact::SETTING`)?
+    pub auto_compact: bool,
     /// Selbst-Update an (`deck_core::update::SETTING`)?
     pub auto_update: bool,
     /// Version des laufenden Decks.

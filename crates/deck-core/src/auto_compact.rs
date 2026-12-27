@@ -13,10 +13,17 @@
 
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::prompt_cache::{compact_due, number};
 use crate::slot_state::SlotState;
+
+/// `deck_settings.json`: `false` schaltet das automatische `/compact` ab. Fehlt der Schlüssel, ist es an.
+pub const SETTING: &str = "auto_compact";
+
+pub fn enabled(settings: &Map<String, Value>) -> bool {
+    settings.get(SETTING).and_then(Value::as_bool).unwrap_or(true)
+}
 
 /// `live.json` älter: die Statuszeile läuft nicht mehr, Claude ist zu. Ein `/compact`
 /// landete dann in der Shell. Die Statuszeile zeichnet alle 15 s neu

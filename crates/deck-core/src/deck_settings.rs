@@ -7,8 +7,8 @@
 //! [`migrate`] die bisherigen Werte ausdrücklich hinein, damit sich nichts ändert. Danach
 //! gilt nur noch, was in der Datei steht, sonst die Vorgabe hier.
 //!
-//! Ein- und Ausschalter gibt es nicht mehr (seit 09.12.2026): Auto-Compact und das
-//! Wiederherstellen der Chats laufen immer. Alte Einträge dazu bleiben ungelesen stehen.
+//! Ein- und Ausschalter gibt es nur für Auto-Compact (`auto_compact.rs`) und das Selbst-Update
+//! (`update.rs`). Alte Einträge zu anderen Schaltern bleiben ungelesen stehen.
 //!
 //! Gelesen wird tolerant wie überall: ein Wert mit falschem Typ gilt als fehlend.
 //! Schlüssel, die diese Ausgabe nicht kennt (etwa von einer Erweiterung, `extension.rs`

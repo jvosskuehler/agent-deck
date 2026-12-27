@@ -7,8 +7,8 @@
 // und die Konten. Was man einmal einrichtet (Repos-Ordner, Windows oder WSL, Sprache,
 // ORPHEUS, Zeilen von Erweiterungen), klappt „Einrichtung“ auf; ob es offen ist, merkt sich die
 // Oberfläche. Taugt der Repos-Ordner nicht, steht der Abschnitt mit einem Hinweis von
-// selbst offen; Rust öffnet das Fenster dann beim Start. Ein- und Ausschalter gibt es
-// nicht: was das Deck kann, läuft.
+// selbst offen; Rust öffnet das Fenster dann beim Start. Ein- und Ausschalter: nur
+// Auto-Compact und Updates, alles andere läuft immer.
 
 import { useEffect, useRef, useState } from "react";
 import type { SettingsView as Settings } from "../../bindings/SettingsView";
@@ -16,7 +16,7 @@ import { commands, isNative } from "../../ipc";
 import type { SettingKey } from "../../ipc/contract";
 import { useSettings } from "../../ipc/hooks";
 import { langFromSetting, t } from "../../logic/i18n";
-import { appearanceOptions, edgeOptions, effortOptions, languageOptions, matchOption, modelOptions, modeOptions, updateOptions } from "../../logic/settingsOptions";
+import { appearanceOptions, autoCompactOptions, edgeOptions, effortOptions, languageOptions, matchOption, modelOptions, modeOptions, updateOptions } from "../../logic/settingsOptions";
 import { settingsSection } from "../../extensions";
 import { useDialogFit } from "../useDialogFit";
 import { AccountsSection } from "./AccountsSection";
@@ -205,6 +205,12 @@ export function SettingsView() {
           onChange={(v) => save("appearance", v)}
         />
         <SegRow label={t(lang, "dockEdge")} options={edgeOptions(lang)} value={matchOption(edgeOptions(lang), settings.dockEdge)} onChange={(v) => save("dockEdge", v)} />
+        <SegRow
+          label={t(lang, "autoCompact")}
+          options={autoCompactOptions(lang)}
+          value={settings.autoCompact ? "on" : "off"}
+          onChange={(v) => save("autoCompact", v === "on")}
+        />
         <SegRow
           label={t(lang, "updates")}
           options={updateOptions(lang)}
