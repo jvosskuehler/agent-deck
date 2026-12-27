@@ -18,6 +18,7 @@ fn env_in(dir: &Path, slot: Option<&str>) -> HookEnv {
         cwd: None,
         now: 1000.0,
         wsl: None,
+        on_server: false,
         account: None,
         account_id: None,
         previous_line_timeout: std::time::Duration::from_secs(15),

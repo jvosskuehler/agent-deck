@@ -13,6 +13,8 @@ fn run(exe: &str, args: &[&str], local: &Path, slot: Option<&str>, stdin: &[u8])
         .env("LOCALAPPDATA", local)
         .env_remove("AGENT_SLOT")
         .env_remove("AGENT_DECK_ACCOUNT")
+        .env_remove("AGENT_DECK_STATE")
+        .env_remove("AGENT_DECK_CLAUDE_DIR")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

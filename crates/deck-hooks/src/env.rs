@@ -27,6 +27,8 @@ pub struct HookEnv {
     /// Läuft der Agent in WSL (`deck-wsl.exe` setzt `AGENT_DECK_DISTRO`), kommen Pfade im
     /// Hook-Eingang als Linux-Pfade; sie werden vor allem anderen umgerechnet.
     pub wsl: Option<Wsl>,
+    /// Läuft der Agent auf dem Server (Remote-Modus)? Steht als Wolke in der Statuszeile.
+    pub on_server: bool,
     /// Name des Kontos, unter dem der Agent läuft (`AGENT_DECK_ACCOUNT`, gesetzt vom
     /// Startskript, wenn das Deck mehr als ein Konto kennt): steht in der Statuszeile.
     pub account: Option<String>,
@@ -61,6 +63,7 @@ impl HookEnv {
             state_dir,
             app_dir,
             claude_settings,
+            on_server: NATIVE_LINUX && wsl.is_none(),
             wsl,
             agent_slot: std::env::var("AGENT_SLOT").ok().filter(|s| !s.is_empty()),
             account: var(deck_core::accounts::ENV_LABEL),

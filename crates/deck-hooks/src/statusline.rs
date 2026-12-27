@@ -37,6 +37,7 @@ use crate::status_extras::{pr_of, pr_part};
 
 pub const SEP: &str = "  ·  ";
 pub const TITLE_MAX: usize = 70;
+pub const SERVER_MARK: &str = "☁";
 
 /// Eine Token-Zahl: eine nicht negative JSON-Zahl, ganz gemacht.
 fn tokens(v: Option<&Value>) -> Option<u64> {
@@ -182,7 +183,7 @@ pub fn cache_part(until: f64, ttl: f64, now: f64, lang: Lang) -> String {
 /// Die Statuszeile: erst die Kopfzeile (Slot, Ticket, PR, Überschrift), darunter Modell,
 /// Effort, Kontext und Cache-Restzeit; ohne Slot, PR und Überschrift nur diese Zeile.
 pub fn line(rec: &Map<String, Value>, slot: &str, refs: &TileRefs, lang: Lang) -> String {
-    line_for(rec, slot, refs, lang, None)
+    line_for(rec, slot, refs, lang, None, false)
 }
 
 /// Der Kontoname für die Zeile: ohne Steuerzeichen (er kommt aus der Umgebung und landet
@@ -193,8 +194,8 @@ fn account_part(account: Option<&str>) -> Option<String> {
 }
 
 /// Wie [`line`], mit dem Konto des Agenten am Ende der zweiten Zeile (`account`, nur
-/// wenn das Deck mehr als ein Konto kennt).
-pub fn line_for(rec: &Map<String, Value>, slot: &str, refs: &TileRefs, lang: Lang, account: Option<&str>) -> String {
+/// wenn das Deck mehr als ein Konto kennt) und dahinter der Wolke, wenn er auf dem Server läuft.
+pub fn line_for(rec: &Map<String, Value>, slot: &str, refs: &TileRefs, lang: Lang, account: Option<&str>, on_server: bool) -> String {
     let head = header(slot, refs, rec.get("session_name").and_then(Value::as_str), rec.get("pr"), lang);
     let mut parts = Vec::new();
     if let Some(m) = text(rec.get("model")) {
@@ -213,6 +214,7 @@ pub fn line_for(rec: &Map<String, Value>, slot: &str, refs: &TileRefs, lang: Lan
         parts.push(cache_part(until, ttl, now, lang));
     }
     parts.extend(account_part(account));
+    parts.extend(on_server.then(|| SERVER_MARK.to_string()));
     let body = parts.join(SEP);
     if head.is_empty() { body } else { format!("{head}\n{body}") }
 }
@@ -279,7 +281,7 @@ pub fn run(env: &HookEnv, stdin: Option<&[u8]>) -> String {
     let shows_cache = !rec.get("cache_until").is_none_or(Value::is_null);
     let shows_pr = !rec.get("pr").is_none_or(Value::is_null);
     let lang = if shows_cache || shows_pr { Lang::from_settings(&env.claude_settings) } else { Lang::German };
-    let own = line_for(&rec, &shown_slot, &refs, lang, env.account.as_deref());
+    let own = line_for(&rec, &shown_slot, &refs, lang, env.account.as_deref(), env.on_server && !shown_slot.is_empty());
     // Die Infozeile, die vor dem Deck da war, steht dahinter (`chain`).
     let previous = crate::chain::previous_line(&env.app_dir, stdin.unwrap_or_default(), env.wsl.as_ref().map(|w| w.distro.as_str()), env.previous_line_timeout);
     crate::chain::append(&own, previous.as_deref())

@@ -163,6 +163,7 @@ fn while_the_agent_works_the_line_shows_no_timer_but_the_live_file_keeps_it() {
         cwd: None,
         now: 1_794_180_000.0,
         wsl: None,
+        on_server: false,
         account: None,
         account_id: None,
         previous_line_timeout: std::time::Duration::from_secs(15),

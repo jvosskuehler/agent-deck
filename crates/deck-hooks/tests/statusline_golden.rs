@@ -22,6 +22,7 @@ fn env_in(dir: &Path, slot: Option<&str>) -> HookEnv {
         cwd: None,
         now: NOW,
         wsl: None,
+        on_server: false,
         account: None,
         account_id: None,
         previous_line_timeout: std::time::Duration::from_secs(15),
@@ -123,6 +124,20 @@ fn a_full_stdin_gives_the_golden_lines_in_both_languages() {
         "\x1b[1mA1 · DEMO-1 · PR #12 \x1b[33mchanges requested\x1b[39m · Statuszeile für Wörter\x1b[0m\n\
          Opus 5.5  ·  effort xhigh  ·  ctx 42%  ·  cache 29 min"
     );
+}
+
+#[test]
+fn on_the_server_the_second_line_ends_with_a_cloud_behind_the_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = env_in(dir.path(), Some("A1"));
+    std::fs::create_dir_all(&env.state_dir).unwrap();
+    env.on_server = true;
+    assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  ☁"));
+    env.account = Some("Privat".into());
+    assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  Privat  ·  ☁"));
+    // Eine selbst gestartete Session gehört nicht zum Deck.
+    env.agent_slot = None;
+    assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  Privat"));
 }
 
 #[test]

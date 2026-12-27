@@ -16,6 +16,7 @@ fn env_in(dir: &Path, slot: Option<&str>, account_id: Option<&str>, now: f64) ->
         cwd: None,
         now,
         wsl: None,
+        on_server: false,
         account: None,
         account_id: account_id.map(String::from),
         previous_line_timeout: std::time::Duration::from_secs(15),
