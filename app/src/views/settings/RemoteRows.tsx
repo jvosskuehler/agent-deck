@@ -7,10 +7,9 @@ import type { KnownServer } from "../../bindings/KnownServer";
 import type { RemoteAccount } from "../../bindings/RemoteAccount";
 import type { RemoteAction } from "../../bindings/RemoteAction";
 import type { RemoteCheck } from "../../bindings/RemoteCheck";
-import type { SyncView } from "../../bindings/SyncView";
 import { commands } from "../../ipc";
 import { t, type Lang } from "../../logic/i18n";
-import { accountStateText, needsLogin, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions, syncNoteText, syncState } from "../../logic/remote";
+import { accountStateText, needsLogin, remoteNotice, serverLabel, serverNeedsSetup, serverReady, serverSuggestions } from "../../logic/remote";
 import { Row, SegRow, TextRow } from "./controls";
 import type { RemoteState } from "./useRemote";
 
@@ -39,9 +38,14 @@ export function RemoteModeRow({ lang, remote, onSaved }: Props) {
       {notice && (
         <div className="remote-notice" role="status">
           <span>{notice.text}</span>
-          {notice.login && (
+          {notice.fix === "login" && (
             <button type="button" className="tool-btn" disabled={busy} onClick={() => void run(commands.remoteStep(view.host, "login"))}>
               {t(lang, "accSignIn")}
+            </button>
+          )}
+          {notice.fix === "sync" && (
+            <button type="button" className="tool-btn" disabled={busy} onClick={() => void run(commands.remoteSyncNow())}>
+              {t(lang, "remoteSyncAnyway")}
             </button>
           )}
         </div>
@@ -117,60 +121,18 @@ function AccountLines({ lang, accounts, busy, onSignIn }: AccountsProps) {
   );
 }
 
-interface SyncProps {
-  lang: Lang;
-  sync: SyncView;
-  busy: boolean;
-  run: RemoteState["run"];
-}
-
-function SyncRows({ lang, sync, busy, run }: SyncProps) {
-  const options = [
-    { value: "off", label: t(lang, "remoteOff") },
-    { value: "on", label: t(lang, "remoteOn") },
-  ];
-  const facts = [
-    ...(sync.ports.length > 0 ? [t(lang, "remoteSyncOpen", { what: sync.ports.map((p) => `localhost:${p}`).join(", ") })] : []),
-    ...(sync.branches > 0 ? [t(lang, "remoteSyncBranches", { n: String(sync.branches) })] : []),
-  ];
+/** Nur zu sehen, solange einer arbeitet. */
+function GuestLine({ lang, guests }: { lang: Lang; guests: string[] }) {
+  if (guests.length === 0) return null;
   return (
-    <>
-      <SegRow label={t(lang, "remoteSync")} options={options} value={sync.on ? "on" : "off"} onChange={(v) => !busy && void run(commands.remoteSetSync(v === "on"))} />
-      {sync.on && (
-        <>
-          <Row label="">
-            <div className="set-path">
-              <span className="set-path-value" data-empty>
-                {syncState(sync, lang)}
-              </span>
-              <button type="button" className="tool-btn" disabled={busy || sync.running} onClick={() => void run(commands.remoteSyncNow())}>
-                {t(lang, "remoteSyncNow")}
-              </button>
-            </div>
-          </Row>
-          {sync.notes.length + facts.length > 0 && (
-            <ul className="remote-checks">
-              {sync.notes.map((n) => (
-                <li key={n.kind + n.what} className="remote-check" data-required={n.kind === "failed" || undefined}>
-                  <span className="remote-check-mark" aria-hidden="true">
-                    {n.kind === "failed" ? "!" : "·"}
-                  </span>
-                  <span className="remote-check-text">{syncNoteText(n, lang)}</span>
-                </li>
-              ))}
-              {facts.map((f) => (
-                <li key={f} className="remote-check" data-ok>
-                  <span className="remote-check-mark" aria-hidden="true">
-                    ✓
-                  </span>
-                  <span className="remote-check-text">{f}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </>
+    <ul className="remote-checks">
+      <li className="remote-check" data-ok>
+        <span className="remote-check-mark" aria-hidden="true">
+          ✓
+        </span>
+        <span className="remote-check-text">{t(lang, "remoteWorkersNow", { names: guests.join(", ") })}</span>
+      </li>
+    </ul>
   );
 }
 
@@ -182,7 +144,7 @@ export function RemoteSetupRows({ lang, remote, onSaved }: Props) {
   const [open, setOpen] = useState(false);
   const known = view?.host ?? "";
   const needsSetup = view !== null && serverNeedsSetup(view);
-  // Bleibt nach dem Einrichten offen: der Abgleich kommt erst danach.
+  // Bleibt nach dem Einrichten offen: Konten und Repos-Ordner kommen erst danach.
   useEffect(() => {
     if (needsSetup) setOpen(true);
   }, [needsSetup]);
@@ -208,7 +170,7 @@ export function RemoteSetupRows({ lang, remote, onSaved }: Props) {
             </button>
           </div>
         </Row>
-        <SyncRows lang={lang} sync={view.sync} busy={busy} run={run} />
+        <GuestLine lang={lang} guests={view.guests} />
       </>
     );
   }
@@ -271,7 +233,7 @@ export function RemoteSetupRows({ lang, remote, onSaved }: Props) {
         <>
           {view.accounts.length > 0 && <AccountLines lang={lang} accounts={view.accounts} busy={busy} onSignIn={() => void run(commands.remoteStep(view.host, "login"))} />}
           <TextRow label={t(lang, "remoteRepos")} value={view.reposRoot} onCommit={(p) => void act(commands.remoteSetRepos(p))} />
-          <SyncRows lang={lang} sync={view.sync} busy={busy} run={run} />
+          <GuestLine lang={lang} guests={view.guests} />
           {!needsSetup && (
             <div className="remote-done">
               <button type="button" className="tool-btn" disabled={busy} onClick={() => setOpen(false)}>

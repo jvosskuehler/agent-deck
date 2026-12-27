@@ -33,6 +33,9 @@ impl Deck {
         let idle: Vec<String> = view.blocks.iter().flat_map(|b| &b.tiles).filter(|t| t.status == Status::Idle).map(|t| t.slot.clone()).collect();
         let hub = self.remote.hub.as_ref();
         let (on_server, server_slots) = hub.map(|h| (h.workers(), h.slots())).unwrap_or_default();
+        let local = self.quiet.workers.live(now);
+        // Ein Chat kann auf beiden Seiten welche haben (`deck_core::chats::task`).
+        let all = || on_server.iter().map(|w| (&w.owner, w.phase)).chain(local.iter().map(|w| (&w.owner, w.phase)));
         let mut behind = HashMap::new();
         for slot in idle {
             let st = self.states.get(&slot);
@@ -43,10 +46,10 @@ impl Deck {
             let silent_start = silent && started.get(&slot).is_some_and(|at| now - at >= SILENT_START_S);
             let (running, queued) = if self.wt.env_of(&slot) == Env::Remote {
                 // Auf dem Server ist der Name der Sitzung die Herkunftsmarke.
-                quiet_tile::workers(on_server.iter().map(|w| (&w.owner, w.phase)), &session, server_slots.name_of(&slot).unwrap_or_default())
+                quiet_tile::workers(all(), &session, server_slots.name_of(&slot).unwrap_or_default())
             } else {
                 let shell = self.wt.shell_of(&slot).map(|(pid, created)| marker_value(pid, created)).unwrap_or_default();
-                quiet_tile::workers(self.quiet.workers.live(now).iter().map(|w| (&w.owner, w.phase)), &session, &shell)
+                quiet_tile::workers(all(), &session, &shell)
             };
             behind.insert(slot, Behind { running, queued, subagents, silent_start });
         }

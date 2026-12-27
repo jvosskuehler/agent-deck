@@ -271,3 +271,18 @@ fn the_picture_key_only_knows_windows_of_the_server() {
     r.deck.tick(103.0);
     assert_eq!(r.deck.remote.windows.read().unwrap().iter().collect::<Vec<_>>(), ["A2"]);
 }
+
+#[test]
+fn orders_from_the_server_are_taken_as_soon_as_the_repos_folder_is_known() {
+    let mut r = with_server(true);
+    let repos = tempfile::tempdir().unwrap();
+    r.deck.repos_root = None;
+    r.deck.apply_remote();
+    let hub = r.deck.remote.hub.clone().unwrap();
+    assert!(!hub.takes_guests());
+    r.deck.put("repos_root", json!(repos.path().to_string_lossy()));
+    r.deck.ensure_home_terminal();
+    assert!(hub.takes_guests());
+    r.deck.remove_remote().unwrap();
+    assert!(!hub.takes_guests());
+}

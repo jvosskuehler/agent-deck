@@ -279,9 +279,9 @@ bei ausgeschaltetem Remote-Modus (`to_server.rs`, `deck_core::remote::moving`,
 - Einen Weg zurück gibt es nicht.
 
 **Abgleich.** Chats auf dem Server sollen dasselbe wissen und können wie hier. Der Laptop führt;
-der Abgleich läuft von selbst (`remote_sync`, abschaltbar): beim Start des Decks und stündlich,
-auch wenn dort kein Agent läuft; steht die Verbindung, außerdem nach jeder Änderung hier (alle
-30 s nachgesehen) oder dort. Ist der Laptop zu, ruht er und holt es danach nach. Rechnen:
+der Abgleich läuft von selbst: beim Start des Decks und
+nach jeder Änderung hier (alle 30 s nachgesehen) oder dort, die Repos stündlich. Ist der Laptop zu,
+ruht er und holt es danach nach. Rechnen:
 `deck_core::remote::sync`, Laptop: `deck_services::remote::sync`, Server:
 `deck-hooks/src/server/{sync,repos,outbox,laptop,ports}.rs`.
 
@@ -299,10 +299,11 @@ auch wenn dort kein Agent läuft; steht die Verbindung, außerdem nach jeder Än
 - Claude erfährt das alles aus `~/.claude/rules/agent-deck-server.md`, die das Deck dort schreibt.
 - Nichts geht verloren: was ein Abgleich ersetzt oder entfernt, bleibt liegen (hier `replaced`,
   dort `sync/saved`). Sollen auf einmal mehr als die Hälfte der Erinnerungen verschwinden, hält er
-  an (`REMOTE_SYNC_TOO_MANY_DELETIONS`), bis jemand „Jetzt abgleichen“ drückt.
+  an (`REMOTE_SYNC_TOO_MANY_DELETIONS`), bis jemand in den Einstellungen „Trotzdem“ drückt. Sonst zeigen sie den
+  Abgleich nur, wenn er klemmt.
 - **Webseiten:** Hört in einem Chat dort etwas auf einen Port von 1024 bis 32767, öffnet das Deck
   denselben Port auf dem Laptop (nur 127.0.0.1). Für Container: `deck-laptop port 5000`. Ist er hier
-  belegt, bleibt er, wie er ist, und die Einstellungen sagen es.
+  belegt, bleibt er, wie er ist.
 - Nicht dabei: Anmeldungen, MCP-Server, ignorierte Dateien, Programme.
 
 **Chats schreiben einander (`deck-chat`).** Jeder laufende Chat erreicht jeden anderen, auf dem
@@ -324,13 +325,36 @@ deck-chat send B4 --file bericht.md     # oder - für stdin
   auf demselben Weg zurück. Über die Rechnergrenze geht es durch die Verbindung `deck-server feed`,
   ein Anmeldedatum oder Schlüssel reist nie mit.
 - Ohne Verbindung wartet eine Nachricht bis zu einem Tag. Scheitert sie danach, bekommt der Absender
-  eine Nachricht. Die Verbindung steht nur, solange der Remote-Modus an ist oder dort ein Agent läuft.
+  eine Nachricht. Die Verbindung steht, sobald ein Server eingerichtet ist, auch ohne Remote-Modus.
 - Claude Codes Regeln gelten weiter: Die Nachricht nennt den echten Rechte-Modus des Absenders, und
   ein Chat im Bypass-Modus hält Nachrichten aus einem vorsichtigeren Modus zur Freigabe zurück. Mit
   `isolatePeerMachines` geht nichts über die Rechnergrenze (`CHAT_NEEDS_APPROVAL`).
 - Kommt sie nicht an, sagt der Befehl es: `CHAT_GONE` (Chat beendet), `CHAT_INBOX_CLOSED` und
   `CHAT_INBOX_SILENT` (Postfach nimmt nichts an), `CHAT_LETTER_EXPIRED` (ein Tag ohne Verbindung),
   `CHAT_LETTER_UNSAVED`. Im Protokoll steht `CHAT_POST_FAILED`, wenn die Brücke selbst hakt.
+
+**Arbeiter auf der anderen Seite (`deck-chat worker`).** Ein Chat startet auf dem jeweils anderen
+Rechner einen Arbeiter ohne Fenster und bekommt sein Ergebnis zurück. Regeln: `deck_core::chats::task`,
+Befehl: `chats/order.rs`, Ausführung: `deck_workers::guest`.
+
+```
+deck-chat worker start bau --cwd wt/4500-api --prompt "…"   # Ordner unter dem Repos-Ordner dort
+deck-chat worker wait bau                                   # Ergebnis, sobald er fertig ist
+deck-chat worker list | send bau "…" | stop bau
+```
+
+- Das geht in beide Richtungen immer, sobald ein Server eingerichtet ist. Jeder Chat erfährt es beim
+  Start (`chats::command::rule`), die auf dem Server zusätzlich aus `agent-deck-server.md`.
+- Was erlaubt ist, entscheidet der Rechner, auf dem gearbeitet wird: Ordner nur unter seinem
+  Repos-Ordner (auch nicht über eine Verknüpfung hinaus), keine claude-Argumente von außen, Rechte
+  nach seinen Einstellungen. Läuft der fragende Chat nicht im Bypass-Modus, arbeitet der Arbeiter
+  mit `--permission-mode default`.
+- Solche Arbeiter heißen dort `server-…` oder `laptop-…`. Nur diese erreicht die andere Seite, die
+  übrigen Arbeiter und Chats sieht sie darüber nicht. Sie zählen auf der Kachel des Chats, der sie
+  bestellt hat; auf dem Laptop nennt sie auch das Einstellungsfenster, solange sie arbeiten.
+- Aufträge warten nicht: ohne Verbindung `WORKER_NOT_CONNECTED`, ohne Repos-Ordner auf dem
+  Laptop `WORKERS_NO_FOLDER`, ein Ordner außerhalb `WORKER_FOLDER_REFUSED`, keine Antwort nach 40 s `WORKER_NO_ANSWER` (dann mit
+  `list` nachsehen, der Auftrag kann angekommen sein). Reißt die Verbindung, arbeitet der Arbeiter weiter.
 
 **Bilder.** Alt+V in einem Fenster des Servers holt das Bild aus der Zwischenablage des
 Laptops, kopiert es in den Ordner der Sitzung (`pictures/`) und fügt Claude den Pfad ein

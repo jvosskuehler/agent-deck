@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn the_server_learns_the_deck_titles_of_its_chats_and_each_change_once() {
-    let w = World::new(true);
+    let w = World::new();
     let name = w.hub.open("A1", Some("s1"), None);
     let title = |t: &str| save_json(&w.state("summaries/s1.json"), &serde_json::json!({"title": t})).unwrap();
     title("Mails: Spam");
@@ -22,7 +22,7 @@ fn the_server_learns_the_deck_titles_of_its_chats_and_each_change_once() {
 
 #[test]
 fn the_server_learns_what_the_tiles_of_its_chats_show_and_each_change_once() {
-    let w = World::new(true);
+    let w = World::new();
     let name = w.hub.open("A1", Some("s1"), None);
     let far = w.far();
     let _ = far.start();

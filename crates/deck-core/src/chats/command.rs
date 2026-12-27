@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use super::letter::{Letter, MAX_TEXT, deliver};
 use super::post::{Outcome, Post, fresh_id};
 use super::roster::Running;
-use super::{Chat, Place, find};
+use super::{Chat, Place, find, order};
 use crate::paths::load_json;
 
 /// So lange wartet der Absender auf die Bestätigung der anderen Seite.
@@ -41,6 +41,9 @@ fn row(c: &Chat, place: Place, me: bool) -> String {
 impl Desk {
     pub fn run(&self, args: &[String], stdin: &mut dyn FnMut() -> std::io::Result<String>) -> (i32, String) {
         let word = |i: usize| args.get(i).map_or("", String::as_str);
+        if word(0) == "worker" {
+            return order::run(self, &args[1..]);
+        }
         let text = match (word(0), args.len()) {
             ("list", 1) => return (0, self.list()),
             ("send", 3) if word(2) == "-" => stdin().map_err(|e| format!("CHAT_TEXT_UNREADABLE ({:?})", e.kind())),
@@ -60,8 +63,13 @@ impl Desk {
             "{c} list                        every running chat, on the laptop and on the server\n\
              {c} send <chat> \"<text>\"        write to one of them; <chat> = its address or title\n\
              {c} send <chat> --file <path>   the same with the text from a file\n\
-             {c} send <chat> -               the same with the text from stdin"
+             {c} send <chat> -               the same with the text from stdin\n\
+             {}", order::usage(self)
         )
+    }
+
+    pub(super) fn own(&self) -> Option<&Running> {
+        self.here.iter().find(|r| self.is_me(&r.chat))
     }
 
     fn is_me(&self, c: &Chat) -> bool {
@@ -88,7 +96,7 @@ impl Desk {
         if self.is_me(to) {
             return Err("CHAT_IS_SELF: that is this chat.".into());
         }
-        let own = self.here.iter().find(|r| self.is_me(&r.chat));
+        let own = self.own();
         let letter = Letter {
             id: fresh_id(self.place),
             to: to.clone(),
@@ -134,8 +142,13 @@ impl Desk {
 /// Der Hinweis, den ein Chat beim Start bekommt.
 pub fn rule(command: &str, place: Place) -> String {
     format!(
-        "Agent Deck chats: to write to another running chat on the user's laptop or server, under any of the user's Claude accounts, use `{command} send <chat> \"<text>\"`; `{command} list` shows them with address, place and title. This chat runs on the {}. SendMessage and ListAgents only reach this machine or the same account. Use it when the user asks for it or when work clearly depends on another chat, never just to report progress.",
-        place.name()
+        "Agent Deck chats: this chat runs on the {here}, and you can always reach the user's {there} as well. When a task needs the {there} ({good}), have it done there yourself instead of handing it to the user: `{command} worker start <name> --cwd <folder below the repos folder there> --prompt \"<task>\"` starts a worker, `{command} worker wait <name>` in the background brings its result, `{command} worker` shows the rest. To write to another running chat on either machine, under any of the user's Claude accounts, use `{command} send <chat> \"<text>\"`; `{command} list` shows them with address, place and title. SendMessage and ListAgents only reach this machine or the same account. Write to another chat when the user asks for it or when work clearly depends on it, never just to report progress.",
+        here = place.name(),
+        there = place.other().name(),
+        good = match place {
+            Place::Server => "Windows programs, the user's signed-in browser, files that only exist there",
+            Place::Laptop => "Linux, Docker, long builds and tests, work that goes on while the laptop is off",
+        }
     )
 }
 

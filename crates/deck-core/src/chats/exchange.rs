@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::letter::{Letter, deliver};
 use super::post::{Outcome, Post, valid_id};
 use super::roster::Running;
+use super::task::{Report, Task};
 use super::{COMMAND, Chat, Place};
 
 /// So lange wartet eine Nachricht auf die andere Seite.
@@ -21,6 +22,8 @@ pub enum Mail {
     Chats { all: Vec<Chat> },
     Letter { letter: Box<Letter> },
     Done { outcome: Outcome },
+    Task { task: Box<Task> },
+    Report { report: Report },
 }
 
 pub struct Exchange {
@@ -55,6 +58,7 @@ impl Exchange {
                 out.push(Mail::Letter { letter: Box::new(letter) });
             }
         }
+        out.extend(self.post.tasks(now).into_iter().map(|t| Mail::Task { task: Box::new(t) }));
         Ok(out)
     }
 
@@ -73,7 +77,9 @@ impl Exchange {
                 };
                 Ok(vec![Mail::Done { outcome }])
             }
-            Mail::Letter { .. } => Ok(Vec::new()),
+            Mail::Report { report } => self.post.answer(&report).map(|()| Vec::new()),
+            // Aufträge führt aus, wer die Verbindung hält.
+            Mail::Letter { .. } | Mail::Task { .. } => Ok(Vec::new()),
         }
     }
 

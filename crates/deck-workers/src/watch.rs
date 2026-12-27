@@ -36,6 +36,11 @@ impl WorkerWatch {
         &self.live
     }
 
+    /// Stand des letzten Blicks.
+    pub fn last(&self) -> &[WorkerRecord] {
+        &self.live
+    }
+
     fn look(&mut self) {
         let mut seen = HashMap::new();
         for e in fs::read_dir(&self.places.workers).into_iter().flatten().flatten() {

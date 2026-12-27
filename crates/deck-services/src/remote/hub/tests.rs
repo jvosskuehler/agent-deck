@@ -120,7 +120,7 @@ fn wait(what: &str, mut f: impl FnMut() -> bool) {
 }
 
 impl World {
-    fn new(mode: bool) -> World {
+    fn new() -> World {
         let dir = tempfile::tempdir().unwrap();
         let p = HubPaths { state_dir: dir.path().join("state"), linux_dir: dir.path().join("linux"), claude_dir: dir.path().join("claude"), app_dir: dir.path().join("app"), usage_dir: dir.path().join("usage") };
         std::fs::create_dir_all(&p.linux_dir).unwrap();
@@ -132,7 +132,7 @@ impl World {
         let hub = Hub::new(ssh.clone(), p, Arc::new(|_| {}));
         let mirror = dir.path().join("mirror").to_string_lossy().into_owned();
         let remote = Remote { host: Host::parse("box").unwrap(), home: "/home/dev".into(), repos_root: "/home/dev/repos".into(), mirror, remote_control: false };
-        hub.configure(Some(remote.clone()), "d1", mode);
+        hub.configure(Some(remote.clone()), "d1");
         hub.start();
         World { ssh, hub, dir, remote }
     }
@@ -184,7 +184,7 @@ fn file(name: &str) -> ToDeck {
 
 #[test]
 fn missing_programs_are_copied_once_and_the_state_reaches_the_slot() {
-    let w = World::new(true);
+    let w = World::new();
     let far = w.far();
     assert_eq!(*w.ssh.uploads.lock().unwrap(), 1);
     assert!(matches!(far.start(), (ToServer::Start { deck, .. }, _) if deck == "d1"));
@@ -201,7 +201,7 @@ fn missing_programs_are_copied_once_and_the_state_reaches_the_slot() {
 
 #[test]
 fn closing_offline_ends_the_session_as_soon_as_the_server_is_back() {
-    let w = World::new(true);
+    let w = World::new();
     let far = w.far();
     far.say(ToDeck::Hello { v: 1, now: unix_now() });
     let name = w.hub.open("A1", None, None);
@@ -221,25 +221,25 @@ fn closing_offline_ends_the_session_as_soon_as_the_server_is_back() {
 }
 
 #[test]
-fn with_the_mode_off_the_link_lives_only_as_long_as_sessions_do() {
-    let w = World::new(false);
-    std::thread::sleep(Duration::from_millis(50));
-    assert_eq!((w.hub.status().link, w.ssh.links.lock().unwrap().len()), (LinkState::Off, 0));
-    w.hub.open("A1", None, None);
+fn the_link_stands_without_a_session_there_until_the_server_is_removed() {
+    let w = World::new();
     let far = w.far();
     far.say(ToDeck::Hello { v: 1, now: unix_now() });
     wait("verbunden", || w.hub.status().link == LinkState::Up);
+    w.hub.open("A1", None, None);
     assert!(w.state(FILE).exists());
     // Ein anderer Server: die alten Namen gelten dort nicht.
     let other = Remote { host: Host::parse("other").unwrap(), ..w.remote.clone() };
-    w.hub.configure(Some(other), "d1", false);
-    wait("aus", || w.hub.status().link == LinkState::Off);
+    w.hub.configure(Some(other), "d1");
+    let _other = w.far();
     assert!(w.hub.slots().sessions.is_empty());
+    w.hub.configure(None, "d1");
+    wait("aus", || w.hub.status().link == LinkState::Off);
 }
 
 #[test]
 fn a_gap_in_a_transcript_reconnects_with_the_real_length() {
-    let w = World::new(true);
+    let w = World::new();
     let far = w.far();
     let _ = far.hear();
     let path = "/home/dev/.claude/projects/p/a.jsonl".to_string();
@@ -252,7 +252,7 @@ fn a_gap_in_a_transcript_reconnects_with_the_real_length() {
 
 #[test]
 fn costs_land_on_disk_and_the_next_connection_goes_on_from_there() {
-    let w = World::new(true);
+    let w = World::new();
     let far = w.far();
     assert!(far.start().1.is_empty());
     let piece = CostPiece { path: "p/a.jsonl".into(), to: 700, lines: "{}\n".into() };
@@ -267,18 +267,19 @@ fn costs_land_on_disk_and_the_next_connection_goes_on_from_there() {
 
 #[test]
 fn git_never_runs_on_another_server_than_the_one_it_was_meant_for() {
-    let w = World::new(false);
+    let w = World::new();
+    let _far = w.far();
     let before = *w.ssh.uploads.lock().unwrap();
     assert!(w.hub.git("anderer", "/home/dev/x", &["status"], Duration::from_secs(1)).is_err());
     assert_eq!(*w.ssh.uploads.lock().unwrap(), before, "kein Aufruf");
     assert_eq!(w.hub.git("box", "/home/dev/x", &["status"], Duration::from_secs(1)), Ok((0, String::new())));
-    w.hub.configure(None, "d1", false);
+    w.hub.configure(None, "d1");
     assert!(w.hub.git("box", "/home/dev/x", &["status"], Duration::from_secs(1)).is_err(), "Server entfernt");
 }
 
 #[test]
 fn the_accounts_go_out_with_every_connection_and_their_state_comes_back() {
-    let w = World::new(true);
+    let w = World::new();
     let list = vec![ServerAccount { id: "main".into(), ..Default::default() }, ServerAccount { id: "zwei".into(), ..Default::default() }];
     let far = w.far();
     let _ = far.start();
@@ -319,19 +320,8 @@ fn the_accounts_go_out_with_every_connection_and_their_state_comes_back() {
 }
 
 #[test]
-fn the_settings_learn_the_sign_ins_before_the_first_agent_runs_there() {
-    let w = World::new(false);
-    std::thread::sleep(Duration::from_millis(50));
-    assert!(w.ssh.links.lock().unwrap().is_empty(), "ohne Bedarf keine Verbindung");
-    w.hub.peek();
-    let far = w.far();
-    far.say(ToDeck::Hello { v: 1, now: 0.0 });
-    wait("verbunden", || w.hub.status().link == LinkState::Up);
-}
-
-#[test]
 fn a_restart_keeps_its_number_until_it_is_called_off() {
-    let w = World::new(false);
+    let w = World::new();
     let name = w.hub.open("A1", None, None);
     assert_eq!(w.hub.renewal(&name), 0);
     w.hub.renew("A1");
@@ -348,7 +338,7 @@ fn a_restart_keeps_its_number_until_it_is_called_off() {
 
 #[test]
 fn somebody_else_under_the_same_id_counts_as_unchecked_until_the_server_says_so() {
-    let w = World::new(true);
+    let w = World::new();
     let owned = |who: &str| ServerAccount { id: "main".into(), owner: Some(Owner { account: who.into(), org: "o".into() }), ..Default::default() };
     let far = w.far();
     far.say(ToDeck::Hello { v: 1, now: 0.0 });
@@ -363,7 +353,7 @@ fn somebody_else_under_the_same_id_counts_as_unchecked_until_the_server_says_so(
 
 #[test]
 fn workers_on_the_server_get_the_laptops_usage_and_limits_and_show_up_here() {
-    let w = World::new(true);
+    let w = World::new();
     let at = |p: &str| w.dir.path().join(p);
     save_json(&at("app/worker_limits.json"), &serde_json::json!({"max_workers": 3, "week": {"zwei": {"percent": 98}}})).unwrap();
     save_json(&at("usage/accounts/zwei/usage.json"), &serde_json::json!({"data": {"five_hour": {}}, "data_ts": 1000.0, "account": "geheim"})).unwrap();

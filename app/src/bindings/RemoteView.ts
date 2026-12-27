@@ -2,7 +2,6 @@
 import type { RemoteAccount } from "./RemoteAccount";
 import type { RemoteCheck } from "./RemoteCheck";
 import type { RemoteLink } from "./RemoteLink";
-import type { SyncView } from "./SyncView";
 
 export type RemoteView = { 
 /**
@@ -32,4 +31,12 @@ accounts: Array<RemoteAccount>,
 /**
  * Agenten, die gerade auf dem Server laufen.
  */
-sessions: number, sync: SyncView, };
+sessions: number, 
+/**
+ * Code, wenn der Abgleich klemmt.
+ */
+syncProblem: string | null, 
+/**
+ * Namen der Arbeiter, die Chats auf dem Server hier gerade laufen haben (`chats::task`).
+ */
+guests: Array<string>, };

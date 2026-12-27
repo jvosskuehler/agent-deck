@@ -35,9 +35,7 @@ pub struct RemoteAccount {
 }
 
 /// Worum es in einem Hinweis zum Abgleich geht.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncNoteKind {
     /// Der Abgleich scheiterte; `what` = Code und Grund.
     Failed,
@@ -49,28 +47,21 @@ pub enum SyncNoteKind {
     PortBusy,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SyncNote {
     pub kind: SyncNoteKind,
     pub what: String,
 }
 
 /// Der Abgleich mit dem Server (`remote::sync`).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SyncView {
     pub on: bool,
-    pub running: bool,
     /// Wann er zuletzt gelang (Unix-Sekunden).
     pub last: Option<f64>,
     pub notes: Vec<SyncNote>,
     /// Ports des Servers, die gerade auf dem Laptop offen sind.
     pub ports: Vec<u16>,
-    /// Branches mit Arbeit, die vom Server kam (`server/…`).
-    pub branches: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -92,5 +83,8 @@ pub struct RemoteView {
     pub accounts: Vec<RemoteAccount>,
     /// Agenten, die gerade auf dem Server laufen.
     pub sessions: u32,
-    pub sync: SyncView,
+    /// Code, wenn der Abgleich klemmt.
+    pub sync_problem: Option<String>,
+    /// Namen der Arbeiter, die Chats auf dem Server hier gerade laufen haben (`chats::task`).
+    pub guests: Vec<String>,
 }

@@ -97,7 +97,7 @@ impl Deck {
             let _ = std::fs::create_dir_all(r.to_windows(&r.repos_root));
         }
         self.tell_server_accounts();
-        hub.configure(remote.clone(), &self.setting_str(DECK_ID).unwrap_or_default(), self.remote_wanted() && remote.is_some());
+        hub.configure(remote.clone(), &self.setting_str(DECK_ID).unwrap_or_default());
         self.wt.set_remote(remote.clone().map(|remote| RemoteLaunch {
             remote,
             hub,
@@ -111,6 +111,7 @@ impl Deck {
             self.remote.env = env;
         }
         self.refresh_sync();
+        self.refresh_guests();
     }
 
     fn remote_wanted(&self) -> bool {
@@ -251,7 +252,8 @@ impl Deck {
             repos_root: r.map(|r| r.repos_root.clone()).unwrap_or_default(),
             accounts: self.remote_accounts(&status),
             sessions: self.remote_sessions(),
-            sync: self.remote.hub.as_ref().filter(|_| r.is_some()).map(Hub::sync_view).unwrap_or_default(),
+            sync_problem: self.remote.hub.as_ref().filter(|_| r.is_some()).and_then(Hub::sync_problem),
+            guests: self.guests(),
         }
     }
 

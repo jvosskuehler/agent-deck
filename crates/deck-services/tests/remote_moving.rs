@@ -55,7 +55,7 @@ fn hub(ssh: Arc<dyn Ssh>, dir: &Path, linux: PathBuf, host: &str, root: &str) ->
     let p = HubPaths { state_dir: dir.join("state"), linux_dir: linux, claude_dir: dir.join("claude"), app_dir: dir.join("app"), usage_dir: dir.join("usage") };
     let hub = Hub::new(ssh, p, Arc::new(|m| println!("{m}")));
     let remote = Remote { host: Host::parse(host).unwrap(), home: "/r".into(), repos_root: root.into(), mirror: dir.join("mirror").to_string_lossy().into_owned(), remote_control: false };
-    hub.configure(Some(remote.clone()), "d1", false);
+    hub.configure(Some(remote.clone()), "d1");
     (hub, remote)
 }
 

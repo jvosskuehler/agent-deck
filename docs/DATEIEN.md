@@ -123,7 +123,6 @@ tolerant, ein Schalter mit falschem Typ gilt als fehlend.
 | `remote_servers` | Liste | fehlt | – | Server für den Remote-Modus, je `{host, home, repos_root, remote_control}`; heute gilt der erste. Eingetragen erst, wenn die Prüfung alles fand |
 | `remote_mode` | Schalter | fehlt = aus | – | neue Agenten starten auf dem Server |
 | `remote_deck_id` | Text | fehlt | – | Kennung dieses Rechners in den Sitzungsnamen; entsteht beim ersten Server |
-| `remote_sync` | Schalter | fehlt = an | – | Regeln, Einstellungen, Erinnerungen und Projekte mit dem Server abgleichen |
 | `remote_sync_folders` | Liste | fehlt | – | weitere Ordner ohne git unter dem Repos-Ordner, die der Laptop hinschickt (`["werkzeug"]`) |
 | `server_accounts` | Schalter | fehlt | – | einmal gesetzt: die Festlegungen auf das Hauptkonto aus der Zeit, als es auf dem Server nur ein Konto gab, sind gelöst |
 | `pinned_folders` | Liste von Pfaden | fehlt | – | Angeheftete Ordner im Menü der ＋-Karte (`deck_core::start_folders`), als Windows-Pfade wie in `wt_hosts.json` (in WSL `\\wsl.localhost\…`); die letzte Nadel nimmt den Schlüssel mit |
@@ -519,7 +518,8 @@ Laptop nichts an), `seen.json` (Checkouts, die ein Chat holte). `asks/<remote_de
 
 **Post zwischen den Chats** (`deck_core::chats::post`), auf dem Laptop in `<App-Ordner>\chats`, auf
 dem Server in `chats/<remote_deck_id>/`: `out/<id>.json` wartet auf die Verbindung, `out/<id>.late`
-heißt, dass der Absender nicht mehr wartet, `done/<id>.json` ist das Ergebnis, `there.json` die Chats
+heißt, dass der Absender nicht mehr wartet, `ask/<id>.json` ist ein Auftrag von `deck-chat worker`,
+`done/<id>.json` das Ergebnis, `run/` hält Auftrag und Ausgabe fremder Aufträge, `there.json` die Chats
 der anderen Seite, `got.json` die zuletzt angenommenen Ids (nichts kommt doppelt an) und `up` das
 Lebenszeichen der Verbindung.
 

@@ -160,3 +160,14 @@ fn a_chat_on_the_same_machine_gets_it_directly_and_nobody_writes_to_himself() {
     assert_eq!(server.say("id-one", &["send", "B2", " "], 1.0).0, 1);
     assert_eq!(server.say("id-one", &["send"], 1.0).0, 2);
 }
+
+#[test]
+fn an_order_nobody_picks_up_is_withdrawn_and_said_to_be_unsent() {
+    let dir = tempfile::tempdir().unwrap();
+    let post = Post::new(dir.path().into());
+    post.touch().unwrap();
+    let desk = Desk { post: post.clone(), place: Place::Laptop, here: Vec::new(), me: None, asks_first: false, command: "deck-chat".into(), now: 0.0 };
+    let (code, text) = desk.run(&["worker".into(), "list".into()], &mut || Ok(String::new()));
+    assert!(code == 1 && text.starts_with("WORKER_NOT_CONNECTED") && text.contains("nothing was sent"), "{text}");
+    assert!(post.tasks(f64::MAX).is_empty());
+}

@@ -43,12 +43,7 @@ fn check(app: &AppHandle, host: &Host) -> RemoteView {
 
 #[tauri::command]
 pub async fn get_remote(app: AppHandle) -> Res<RemoteView> {
-    let s = shared(&app);
-    let d = lock(&s.deck);
-    if let Some(h) = d.remote.hub.as_ref().filter(|_| d.remote.env.is_some()) {
-        h.peek();
-    }
-    Ok(d.remote_view())
+    Ok(view(&app))
 }
 
 /// Vorschläge für das Feld „Server“.
@@ -127,13 +122,6 @@ pub async fn remote_set_repos(app: AppHandle, path: String) -> Res<RemoteView> {
         Ok(view(&app))
     })
     .await
-}
-
-/// Den Abgleich mit dem Server ein- oder ausschalten.
-#[tauri::command]
-pub async fn remote_set_sync(app: AppHandle, on: bool) -> Res<RemoteView> {
-    lock(&shared(&app).deck).set_remote_sync(on);
-    Ok(view(&app))
 }
 
 /// Sofort abgleichen; der Stand kommt mit der nächsten Abfrage.

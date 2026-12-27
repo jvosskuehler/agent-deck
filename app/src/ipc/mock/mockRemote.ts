@@ -8,7 +8,7 @@ import type { RemoteView } from "../../bindings/RemoteView";
 import type { Lang } from "../../logic/i18n";
 import type { Commands } from "../contract";
 
-type RemoteCommands = "get_remote" | "remote_known" | "remote_check" | "remote_step" | "remote_set_mode" | "remote_set_repos" | "remote_set_sync" | "remote_sync_now" | "remote_remove";
+type RemoteCommands = "get_remote" | "remote_known" | "remote_check" | "remote_step" | "remote_set_mode" | "remote_set_repos" | "remote_sync_now" | "remote_remove";
 type Handlers = { [K in RemoteCommands]: (args: Commands[K]["args"]) => Commands[K]["ret"] };
 
 const ok = (text: string): RemoteCheck => ({ ok: true, required: true, text, command: null, action: null });
@@ -23,13 +23,13 @@ export function createMockRemote(scene: string | null, lang: Lang): Handlers {
   ];
   const acc = (id: string, label: string, state: RemoteAccount["state"], until: number | null = null): RemoteAccount => ({ id, label, state, until });
   const signedIn = [acc("main", "Arbeit", "signedIn"), acc("a2", "Privat", "signedIn"), acc("a3", "Team", "signedIn")];
-  const none: RemoteView = { host: "", configured: false, mode: false, link: "off", checks: [], reposRoot: "", accounts: [], sessions: 0, sync: { on: false, running: false, last: null, notes: [], ports: [], branches: 0 } };
-  const set: RemoteView = { ...none, host: "dev@server", configured: true, mode: true, link: "up", reposRoot: "/home/dev/repos", accounts: signedIn, sync: { on: true, running: false, last: Date.now() / 1000 - 120, notes: [], ports: [3000], branches: 2 } };
+  const none: RemoteView = { host: "", configured: false, mode: false, link: "off", checks: [], reposRoot: "", accounts: [], sessions: 0, syncProblem: null, guests: [] };
+  const set: RemoteView = { ...none, host: "dev@server", configured: true, mode: true, link: "up", reposRoot: "/home/dev/repos", accounts: signedIn, guests: ["build"] };
   let view: RemoteView =
     scene === "missing"
       ? { ...none, host: "dev@server", checks: gaps }
       : scene === "stuck"
-        ? { ...set, checks: good, sync: { ...set.sync, notes: [{ kind: "failed", what: "REMOTE_SYNC_TOO_MANY_DELETIONS: 40" }, { kind: "portBusy", what: "5173" }, { kind: "hookLeft", what: "Stop: laut.ps1" }] } }
+        ? { ...set, checks: good, syncProblem: "REMOTE_SYNC_TOO_MANY_DELETIONS: 40" }
       : scene === "on"
         ? { ...set, checks: good }
         : scene === "down"
@@ -51,8 +51,7 @@ export function createMockRemote(scene: string | null, lang: Lang): Handlers {
     remote_step: ({ host }) => (view = { ...set, mode: view.mode, host, checks: good }),
     remote_set_mode: ({ on }) => (view = { ...view, mode: on }),
     remote_set_repos: ({ path }) => (view = { ...view, reposRoot: path }),
-    remote_set_sync: ({ on }) => (view = { ...view, sync: { ...view.sync, on } }),
-    remote_sync_now: () => (view = { ...view, sync: { ...view.sync, last: Date.now() / 1000 } }),
+    remote_sync_now: () => (view = { ...view, syncProblem: null }),
     remote_remove: () => (view = none),
   };
 }

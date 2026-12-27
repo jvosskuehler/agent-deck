@@ -3,8 +3,6 @@
 import type { KnownServer } from "../bindings/KnownServer";
 import type { RemoteAccount } from "../bindings/RemoteAccount";
 import type { RemoteView } from "../bindings/RemoteView";
-import type { SyncNote } from "../bindings/SyncNote";
-import type { SyncView } from "../bindings/SyncView";
 import { t, type Lang } from "./i18n";
 
 /** So lange vor Ablauf der Claude-Anmeldung auf dem Server erscheint der Hinweis (Sekunden, wie `accounts::RENEW_BEFORE_S`). */
@@ -12,8 +10,8 @@ export const LOGIN_WARN_S = 7 * 86_400;
 
 export interface RemoteNotice {
   text: string;
-  /** Der Hinweis lässt sich mit einer Anmeldung erledigen. */
-  login: boolean;
+  /** Womit er sich erledigen lässt. */
+  fix: "login" | "sync" | null;
 }
 
 function untilText(until: number, lang: Lang): string {
@@ -42,34 +40,23 @@ export function accountStateText(a: RemoteAccount, lang: Lang, now: number): str
 }
 
 const TOO_MANY = /^REMOTE_SYNC_TOO_MANY_DELETIONS: (\d+)/;
-const NOTE_TEXT = { failed: "remoteSyncFailed", hookLeft: "remoteSyncHook", pluginFailed: "remoteSyncPlugin", repoFailed: "remoteSyncRepo", portBusy: "remoteSyncPort" } as const;
-
-export function syncNoteText(note: SyncNote, lang: Lang): string {
-  const many = TOO_MANY.exec(note.what);
-  return many ? t(lang, "remoteSyncMany", { n: many[1] }) : t(lang, NOTE_TEXT[note.kind], { what: note.what });
-}
-
-export function syncState(sync: SyncView, lang: Lang): string {
-  if (sync.running) return t(lang, "remoteSyncRunning");
-  if (sync.last === null) return t(lang, "remoteSyncNever");
-  const time = new Date(sync.last * 1000).toLocaleTimeString(lang === "en" ? "en-GB" : "de-DE", { hour: "2-digit", minute: "2-digit" });
-  return t(lang, "remoteSyncLast", { time });
-}
 
 export function remoteNotice(view: RemoteView, lang: Lang, now: number): RemoteNotice | null {
   if (!view.configured) return null;
-  if (view.link === "unreachable") return { text: t(lang, "remoteUnreachable"), login: false };
-  if (view.link === "denied") return { text: t(lang, "remoteDenied"), login: false };
-  if (view.link === "broken") return { text: t(lang, "remoteBroken"), login: false };
+  if (view.link === "unreachable") return { text: t(lang, "remoteUnreachable"), fix: null };
+  if (view.link === "denied") return { text: t(lang, "remoteDenied"), fix: null };
+  if (view.link === "broken") return { text: t(lang, "remoteBroken"), fix: null };
   const out = view.accounts.filter(signedOut);
   if (out.length > 0) {
     const names = out.map((a) => a.label).join(", ");
-    return { text: view.accounts.length > 1 ? t(lang, "remoteLoginNames", { names }) : t(lang, "remoteLoginExpired"), login: true };
+    return { text: view.accounts.length > 1 ? t(lang, "remoteLoginNames", { names }) : t(lang, "remoteLoginExpired"), fix: "login" };
   }
-  const stuck = view.sync.notes.find((n) => n.kind === "failed");
-  if (stuck) return { text: syncNoteText(stuck, lang), login: false };
+  if (view.syncProblem !== null) {
+    const many = TOO_MANY.exec(view.syncProblem);
+    return many ? { text: t(lang, "remoteSyncMany", { n: many[1] }), fix: "sync" } : { text: t(lang, "remoteSyncFailed", { what: view.syncProblem }), fix: null };
+  }
   const soon = view.accounts.filter((a) => endsSoon(a, now)).map((a) => a.until ?? 0);
-  if (soon.length > 0) return { text: t(lang, "remoteLoginSoon", { date: untilText(Math.min(...soon), lang) }), login: true };
+  if (soon.length > 0) return { text: t(lang, "remoteLoginSoon", { date: untilText(Math.min(...soon), lang) }), fix: "login" };
   return null;
 }
 

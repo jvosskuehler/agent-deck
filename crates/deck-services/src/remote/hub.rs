@@ -1,8 +1,8 @@
 //! Die ständige Verbindung zum Server und alles, was das Deck über seine Sitzungen weiß.
 //!
 //! Ein Thread hält `deck-server feed` über ssh offen, schreibt Gemeldetes in den Spiegel
-//! und verbindet sich nach jedem Abbruch neu. Er läuft nur, wenn er gebraucht wird: im
-//! Remote-Modus oder solange auf dem Server noch Sitzungen dieses Decks sind.
+//! und verbindet sich nach jedem Abbruch neu. Sie steht, sobald ein Server eingerichtet ist, auch
+//! ohne Agenten dort: die Chats beider Seiten sollen einander immer erreichen.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -52,11 +52,9 @@ pub struct HubPaths {
     pub usage_dir: PathBuf,
 }
 
-const PEEK: Duration = Duration::from_secs(600);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LinkState {
-    /// Wird nicht gebraucht.
+    /// Kein Server eingerichtet.
     #[default]
     Off,
     Connecting,
@@ -84,7 +82,6 @@ type Note = Arc<dyn Fn(String) + Send + Sync>;
 struct Inner {
     remote: Option<Remote>,
     deck_id: String,
-    mode: bool,
     slots: RemoteSlots,
     status: Status,
     accounts: Vec<ServerAccount>,
@@ -94,6 +91,8 @@ struct Inner {
     workers: Vec<ServerWorker>,
     /// Von den Chats dort, noch nicht bearbeitet.
     mail: Vec<Mail>,
+    /// Repos-Ordner hier, für Arbeiter der Chats auf dem Server.
+    guests: Option<PathBuf>,
     /// Steigt mit jeder Verbindung, die steht.
     links: u64,
     /// Plugins, nach denen der Server zuletzt gefragt wurde.
@@ -116,17 +115,10 @@ struct Inner {
     generation: u64,
     /// Nicht länger warten, gleich verbinden.
     hurry: bool,
-    /// Bis dahin verbunden, auch wenn kein Agent dort läuft ([`Hub::check_login`]).
-    peek_until: Option<Instant>,
     stop: bool,
 }
 
 impl Inner {
-    fn wanted(&self) -> bool {
-        let peek = self.peek_until.is_some_and(|t| Instant::now() < t);
-        self.remote.is_some() && (self.mode || peek || !self.slots.sessions.is_empty() || !self.slots.kills.is_empty())
-    }
-
     fn send(&self, m: ToServer) {
         if let Some(o) = &self.out {
             let _ = o.send(m);
@@ -194,7 +186,7 @@ impl Hub {
     }
 
     /// Einstellungen übernehmen. Ein anderer Server trennt die alte Verbindung.
-    pub fn configure(&self, remote: Option<Remote>, deck_id: &str, mode: bool) {
+    pub fn configure(&self, remote: Option<Remote>, deck_id: &str) {
         let mut i = self.lock();
         if i.remote != remote || i.deck_id != deck_id {
             // Namen auf einem anderen Server sagen hier nichts.
@@ -207,7 +199,6 @@ impl Hub {
             (i.remote, i.deck_id) = (remote, deck_id.to_string());
             i.cut();
         }
-        i.mode = mode;
         self.shared.wake.notify_all();
     }
 
@@ -271,14 +262,7 @@ impl Hub {
 
     /// Den Anmeldestand neu holen.
     pub fn check_login(&self) {
-        self.peek();
         self.lock().send(ToServer::CheckLogin);
-    }
-
-    /// Eine Weile verbunden sein, auch ohne Agenten dort: die Einstellungen zeigen den Stand.
-    pub fn peek(&self) {
-        self.lock().peek_until = Some(Instant::now() + PEEK);
-        self.shared.wake.notify_all();
     }
 
     pub fn retry_now(&self) {
@@ -312,7 +296,7 @@ impl Shared {
         loop {
             let (remote, deck, generation) = {
                 let mut i = self.lock();
-                while !i.stop && !i.wanted() {
+                while !i.stop && i.remote.is_none() {
                     i.status.link = LinkState::Off;
                     i = self.wake.wait(i).unwrap_or_else(|e| e.into_inner());
                 }

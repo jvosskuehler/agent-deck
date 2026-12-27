@@ -9,7 +9,7 @@ use super::*;
 use crate::remote::sync::files::Layout;
 
 fn synced() -> World {
-    let w = World::new(false);
+    let w = World::new();
     for (word, answer) in [("sync-look", r#"{"files":{},"texts":{}}"#), ("sync-put", r#"{"skipped":[]}"#), ("repos", r#"{"cloned":[],"failed":[["alt","Exit 1"]]}"#), ("bring", "null"), ("known", "[]")] {
         w.ssh.answers.lock().unwrap().insert(word, format!("{ANSWER}{answer}\n"));
     }
@@ -20,7 +20,6 @@ fn synced() -> World {
     std::fs::write(home.join(".claude").join("CLAUDE.md"), "x").unwrap();
     let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
     w.hub.set_sync(Some(Layout::new(home.join(".claude"), s(&home), s(&root), w.remote.clone(), vec![])));
-    w.hub.configure(Some(w.remote.clone()), "d1", true);
     w
 }
 
@@ -46,20 +45,12 @@ fn a_connection_brings_the_sync_and_a_new_memory_there_another_one() {
 }
 
 #[test]
-fn without_an_agent_there_it_connects_by_itself() {
-    let w = synced();
-    w.hub.configure(Some(w.remote.clone()), "d1", false);
-    up(&w);
-    assert!(w.hub.sync_view().last.is_some());
-}
-
-#[test]
 fn a_failing_sync_is_shown_and_goes_away_with_the_next_good_one() {
     let w = synced();
     w.ssh.answers.lock().unwrap().insert("sync-look", "Unsinn".into());
     let far = w.far();
     far.say(ToDeck::Hello { v: 1, now: unix_now() });
-    let failed = || w.hub.sync_view().notes.iter().any(|n| n.kind == SyncNoteKind::Failed);
+    let failed = || w.hub.sync_problem().is_some();
     wait("Fehler", failed);
     assert_eq!(w.hub.sync_view().last, None);
     w.ssh.answers.lock().unwrap().insert("sync-look", format!("{ANSWER}{}\n", r#"{"files":{},"texts":{}}"#));

@@ -5,6 +5,7 @@
 //! |---|---|
 //! | `out/<id>.json` | Nachricht, die noch niemand bestätigt hat |
 //! | `out/<id>.late` | der Absender wartet nicht mehr auf das Ergebnis |
+//! | `ask/<id>.json` | Auftrag an die andere Seite, geht höchstens einmal hinaus |
 //! | `done/<id>.json` | Ergebnis für den wartenden Absender |
 //! | `there.json` | Chats der anderen Seite |
 //! | `got.json` | zuletzt Zugestelltes, gegen doppelte Zustellung nach einem Abbruch |
@@ -21,12 +22,15 @@ use serde::{Deserialize, Serialize};
 
 use super::{Chat, Place};
 use super::letter::Letter;
+use super::task::{Report, Task};
 use crate::paths::{load_json, save_json};
 
 /// So alt darf das Lebenszeichen sein.
 const QUIET: Duration = Duration::from_secs(90);
 /// Ein Ergebnis, das niemand abholte.
 const FORGOTTEN: Duration = Duration::from_secs(3600);
+/// Ein Auftrag, dessen Absender nicht mehr wartet.
+const STALE_S: f64 = 60.0;
 /// So viele Zustellungen bleiben gemerkt.
 const REMEMBERED: usize = 200;
 
@@ -132,6 +136,37 @@ impl Post {
         all.push(o.clone());
         all.drain(..all.len().saturating_sub(REMEMBERED));
         save(&p, &all)
+    }
+
+    fn asked(&self, id: &str) -> PathBuf {
+        self.dir.join("ask").join(format!("{id}.json"))
+    }
+
+    pub fn ask(&self, t: &Task) -> io::Result<()> {
+        save(&self.asked(&t.id), t)
+    }
+
+    /// Den Auftrag zurückziehen; `true` = er war noch hier, drüben weiß niemand davon.
+    pub fn withdraw(&self, id: &str) -> bool {
+        fs::remove_file(self.asked(id)).is_ok()
+    }
+
+    /// Neue Aufträge. Jeder nur einmal, auch nach einem Abbruch: zweimal gestartet wäre schlimmer
+    /// als gar nicht.
+    pub fn tasks(&self, now: f64) -> Vec<Task> {
+        let files = fs::read_dir(self.dir.join("ask")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json"));
+        files.filter_map(|p| load::<Task>(&p).filter(|_| fs::remove_file(p).is_ok())).filter(|t| valid_id(&t.id) && now - t.at < STALE_S).collect()
+    }
+
+    pub fn answer(&self, r: &Report) -> io::Result<()> {
+        if valid_id(&r.id) { save(&self.result(&r.id), r) } else { Ok(()) }
+    }
+
+    pub fn answered(&self, id: &str) -> Option<Report> {
+        let p = self.result(id);
+        let r = load(&p)?;
+        let _ = fs::remove_file(p);
+        Some(r)
     }
 
     pub fn there(&self) -> Vec<Chat> {

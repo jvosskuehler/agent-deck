@@ -179,7 +179,7 @@ fn serve(dirs: &Dirs, tmux: &Tmux, w: &mut Watch, rx: &Receiver<Event>, tx: &Sen
     let (mut watch, mut last_workers) = (workers::watch(dirs, &w.deck), Vec::new());
     let (mut settled, mut list_number) = (false, 0);
     let mut synced: Option<Synced> = None;
-    let (mut chats_due, mut chats) = (Due(None, CHATS_EVERY), chats::End::new(dirs, &w.deck));
+    let (mut chats_due, mut chats) = (Due(None, CHATS_EVERY), chats::End::new(dirs, &w.deck, &w.repos_root));
     loop {
         send(out, &w.states(dirs))?;
         let (logs, more) = w.logs();

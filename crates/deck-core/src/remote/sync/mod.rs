@@ -22,8 +22,6 @@ use serde_json::{Map, Value};
 use super::Remote;
 use crate::claude::summarize::enc_cwd;
 
-/// Schalter in `deck_settings.json`; fehlt = an.
-pub const SYNC: &str = "remote_sync";
 /// Weitere Ordner unter dem Repos-Ordner ohne git, die der Laptop hinschickt.
 pub const FOLDERS: &str = "remote_sync_folders";
 /// Vor der Antwort des Servers auf stdout.

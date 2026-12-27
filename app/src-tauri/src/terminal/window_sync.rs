@@ -19,6 +19,7 @@ impl Deck {
         self.home_win = None;
         self.repos_root = usable_repos_root(&self.store.settings);
         self.refresh_sync();
+        self.refresh_guests();
         let Some(path) = self.repos_root.clone() else { return };
         let folder = path.to_string_lossy().into_owned();
         let key = norm(&folder);

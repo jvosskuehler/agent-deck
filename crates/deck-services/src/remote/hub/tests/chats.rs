@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn letters_cross_the_link_both_ways_and_go_out_again_after_a_cut() {
-    let w = World::new(true);
+    let w = World::new();
     let post = Post::new(w.dir.path().join("app").join(DIR));
     let letter = |id: &str, place| Letter { id: id.into(), to: Chat { id: "weg".into(), ..Default::default() }, from: None, place, bypass: None, text: "hallo".into(), at: unix_now() };
     let far = w.far();
@@ -32,4 +32,26 @@ fn letters_cross_the_link_both_ways_and_go_out_again_after_a_cut() {
     far.say(ToDeck::Mail { mail: Mail::Done { outcome: Outcome { id: "laptop-1".into(), problem: String::new() } } });
     wait("bestätigt", || post.waiting().is_empty());
     assert_eq!(post.outcome("laptop-1").map(|o| o.problem), Some(String::new()));
+}
+
+#[test]
+fn an_order_from_the_server_needs_a_repos_folder_and_never_leaves_it() {
+    use deck_core::chats::task::{Do, Task};
+    let w = World::new();
+    let far = w.far();
+    far.say(ToDeck::Hello { v: 1, now: unix_now() });
+    let order = |id: &str, cwd: &str| {
+        let what = Do::Start { cwd: cwd.into(), prompt: "x".into(), model: None, effort: None };
+        far.say(ToDeck::Mail { mail: Mail::Task { task: Box::new(Task { id: id.into(), name: "bau".into(), what, from: None, shell: None, bypass: Some(true), at: unix_now() }) } });
+        std::iter::repeat_with(|| far.hear_mail()).find_map(|m| if let Mail::Report { report } = m { Some(report) } else { None }).unwrap()
+    };
+    let r = order("t-1", ".");
+    assert!(r.id == "t-1" && r.code == 1 && r.text.starts_with("WORKERS_NO_FOLDER"), "{r:?}");
+
+    let repos = w.dir.path().join("repos");
+    std::fs::create_dir_all(&repos).unwrap();
+    w.hub.set_guests(Some(repos));
+    assert!(order("t-2", "..").text.starts_with("WORKER_FOLDER_REFUSED"));
+    // Hier liegt kein deck-worker.exe.
+    assert!(order("t-3", ".").text.starts_with("WORKER_NOT_STARTED"));
 }

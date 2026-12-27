@@ -98,14 +98,13 @@ nicht auf das erste Ereignis warten muss.
 | `orpheus_link` | `connect`: `boolean` | `boolean` | mit ORPHEUS verbinden (öffnet den Browser, wartet bis zu 5 Minuten) bzw. trennen; Antwort: jetzt verbunden? Scheitert mit einem Satz in der Sprache des Decks |
 | `orpheus_pick_key` | – | `string` \| `null` | Diktiertaste wählen: wartet höchstens 10 s auf den nächsten Tastendruck (jede Taste außer Esc, allein oder mit Strg, Alt, Windows) und speichert ihn; `null` = abgebrochen (Esc). Scheitert mit einem Satz, wenn nichts ankam oder das Deck die Kombination selbst benutzt |
 | `orpheus_cancel_pick` | – | – | die Wahl abbrechen |
-| `get_remote` | – | `RemoteView` | Server für den Remote-Modus: Einrichtung, Verbindung, Anmeldestand je Konto (`accounts`); das Einstellungsfenster fragt alle 3 s, solange steht die Verbindung auch ohne Agenten dort |
+| `get_remote` | – | `RemoteView` | Server für den Remote-Modus: Einrichtung, Verbindung, Anmeldestand je Konto (`accounts`) und Arbeiter der Chats dort (`guests`); das Einstellungsfenster fragt alle 3 s |
 | `remote_known` | – | `KnownServer[]` | Vorschläge für den Server aus `~/.ssh/config`, direkt erreichbare zuerst; ohne Datei leer |
 | `remote_check` | `host` | `RemoteView` | Server prüfen; ist alles da, gilt er als eingerichtet. Scheitert, wenn auf dem bisherigen noch Agenten laufen |
 | `remote_step` | `host`, `action`: `RemoteAction` | `RemoteView` | ein Schritt der Einrichtung im eigenen Terminal-Fenster; antwortet, wenn er vorbei ist und neu geprüft wurde (höchstens 15 Minuten) |
 | `remote_set_mode` | `on` | `RemoteView` | neue Agenten auf dem Server oder dem Laptop starten |
 | `remote_set_repos` | `path` | `RemoteView` | Repos-Ordner auf dem Server; scheitert, wenn es ihn dort nicht gibt |
-| `remote_set_sync` | `on` | `RemoteView` | Abgleich mit dem Server ein- oder ausschalten |
-| `remote_sync_now` | – | `RemoteView` | sofort abgleichen, auch wenn dabei viele Erinnerungen verschwinden; der Stand steht in `RemoteView.sync` |
+| `remote_sync_now` | – | `RemoteView` | sofort abgleichen, auch wenn dabei viele Erinnerungen verschwinden; klemmt er, steht der Code in `RemoteView.syncProblem` |
 | `remote_remove` | – | `RemoteView` | Server entfernen; scheitert, solange dort Agenten laufen |
 | `ui_pong` | – | – | Antwort auf `deck://ping`; schweigt die Seite des sichtbaren Fensters oder der Hauptthread 60 s, startet das Deck neu (`deck_core::liveness`) |
 | `set_default_account` | `id` | – | Standardkonto setzen: neue Agenten starten darunter, alle nicht festgelegten ziehen um, sobald ihre Antwort zu Ende ist. Abgelehnt für ein nicht angemeldetes Konto |

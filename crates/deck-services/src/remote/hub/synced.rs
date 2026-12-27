@@ -3,7 +3,7 @@
 use deck_core::remote::host::Host;
 use deck_core::remote::sync::ask::{Refreshed, Repos};
 use deck_core::remote::sync::{ANSWER, Done, Look, PUT, Plugins, Put, Seen};
-use deck_core::remote::view::SyncView;
+use deck_core::remote::view::{SyncNoteKind, SyncView};
 
 use super::*;
 use crate::remote::bundle::{TarFile, tar};
@@ -44,9 +44,13 @@ impl Hub {
         self.shared.sync.view()
     }
 
+    /// Der Code, wenn der Abgleich klemmt.
+    pub fn sync_problem(&self) -> Option<String> {
+        self.sync_view().notes.into_iter().find(|n| n.kind == SyncNoteKind::Failed).map(|n| n.what)
+    }
+
     /// Sofort abgleichen, auch wenn dabei viele Erinnerungen verschwinden.
     pub fn sync_now(&self) {
-        self.peek();
         self.shared.sync.tell(Event::Now(true));
     }
 

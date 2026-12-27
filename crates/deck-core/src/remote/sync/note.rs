@@ -19,7 +19,7 @@ pub fn text(home: &str, local_root: &str, remote: &Remote, left: &[String]) -> S
          - Projects: main checkouts follow origin. Work that exists only on the laptop (worktrees, branches not pushed, uncommitted changes) is fetched on request: `{COMMAND} list` shows every checkout there, `{COMMAND} checkout wt/<name>` brings one here. Before you continue existing work or start a ticket that may already have a worktree, look there first.\n\
          - Your own work goes back by itself: every branch with commits or changes that only exist here appears in the same repository on the laptop as `server/<branch>`. Never push just for that.\n\
          - A web server you start opens on the laptop under the same `http://localhost:<port>`, so the user can look at it. For a port of a container run `{COMMAND} port <port>` first.\n\
-         - Only on the laptop: Windows programs, Outlook, the user's signed-in browser, files outside `{root}`, and tools whose path does not exist here. If a task needs one of them, say so and ask the user to run that part in a chat on the laptop. Do not build a replacement.\n\
+         - Only on the laptop: Windows programs, Outlook, the user's signed-in browser, files outside `{root}`, and tools whose path does not exist here. If a task needs one of them, start a worker on the laptop with `deck-chat worker` or write to a chat there with `deck-chat send`. If the laptop is not connected, say so and ask the user to run that part in a chat on the laptop. Do not build a replacement.\n\
          {hooks}",
         home = home.trim_end_matches(['\\', '/']),
         home_there = remote.home,

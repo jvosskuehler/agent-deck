@@ -5,13 +5,16 @@
 //! * [`letter`]: eine Nachricht und die Zeile, die Claude Code in seinem Postfach erwartet.
 //! * [`post`]: Ausgang, Bestätigungen und die Liste der anderen Seite, als Dateien.
 //! * [`exchange`]: was beide Enden der Verbindung zum Server gleich tun.
-//! * [`command`]: `deck-chat` selbst.
+//! * [`task`]: ein Arbeiter auf der anderen Seite, und was sie erlaubt.
+//! * [`command`], [`order`]: `deck-chat` selbst, mit `worker` in `order`.
 
 pub mod command;
 pub mod exchange;
 pub mod letter;
+pub mod order;
 pub mod post;
 pub mod roster;
+pub mod task;
 
 use serde::{Deserialize, Serialize};
 

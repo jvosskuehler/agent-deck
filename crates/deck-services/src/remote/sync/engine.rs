@@ -19,8 +19,6 @@ use crate::remote::hub::Hub;
 
 /// So oft wird nachgesehen, ob sich hier etwas geändert hat.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
-/// So oft verbindet er sich von sich aus, wenn gerade kein Agent dort läuft.
-const CONNECT_EVERY: Duration = Duration::from_secs(3600);
 const REPOS_EVERY: Duration = Duration::from_secs(3600);
 /// Eine Änderung kommt selten allein: so lange muss Ruhe sein.
 const SETTLE: Duration = Duration::from_secs(3);
@@ -91,7 +89,7 @@ impl Syncer {
 
     pub fn view(&self) -> SyncView {
         let s = self.lock();
-        SyncView { notes: s.notes.values().flatten().cloned().collect(), branches: s.fetched.values().map(|f| f.1 as u32).sum(), ..s.view.clone() }
+        SyncView { notes: s.notes.values().flatten().cloned().collect(), ..s.view.clone() }
     }
 
     fn layout(&self) -> Option<Layout> {
@@ -105,7 +103,7 @@ impl Syncer {
     /// Läuft, bis das Deck endet.
     pub fn serve(&self, hub: &Hub) {
         let Some(rx) = self.rx.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
-        let mut w = Work { sync: self.clone(), hub: hub.clone(), up: false, due: None, force: false, here: String::new(), there: String::new(), tunnels: Tunnels::default(), last_error: String::new(), looked: Instant::now(), connected: Instant::now(), asked: BTreeSet::new() };
+        let mut w = Work { sync: self.clone(), hub: hub.clone(), up: false, due: None, force: false, here: String::new(), there: String::new(), tunnels: Tunnels::default(), last_error: String::new(), looked: Instant::now(), asked: BTreeSet::new() };
         loop {
             let wait = w.due.map_or(LOOK_EVERY, |d| d.saturating_duration_since(Instant::now())).min(LOOK_EVERY);
             match rx.recv_timeout(wait) {
@@ -134,7 +132,6 @@ struct Work {
     tunnels: Tunnels,
     last_error: String,
     looked: Instant,
-    connected: Instant,
     asked: BTreeSet<String>,
 }
 
@@ -161,7 +158,6 @@ impl Work {
             }
             Event::Now(force) => {
                 (self.due, self.force) = (Some(Instant::now()), force);
-                self.connect();
                 if force {
                     self.sync.lock().repos_at = None;
                 }
@@ -196,14 +192,10 @@ impl Work {
 
     fn show_ports(&self) {
         self.sync.lock().view.ports = self.tunnels.ports();
-        self.sync.note("ports", notes(SyncNoteKind::PortBusy, self.tunnels.busy().into_iter().map(|p| p.to_string())));
-    }
-
-    /// Ohne Agenten dort ruht die Verbindung; für den Abgleich steht sie eine Weile.
-    fn connect(&mut self) {
-        if !self.up {
-            self.connected = Instant::now();
-            self.hub.peek();
+        let busy = notes(SyncNoteKind::PortBusy, self.tunnels.busy().into_iter().map(|p| p.to_string()));
+        let was = self.sync.lock().notes.insert("ports", busy.clone()).unwrap_or_default();
+        for n in busy.iter().filter(|n| !was.contains(n)) {
+            self.hub.report(format!("REMOTE_PORT_BUSY: {}", n.what));
         }
     }
 
@@ -214,9 +206,6 @@ impl Work {
         self.looked = Instant::now();
         let Some(l) = self.sync.layout() else { return };
         if !self.up {
-            if self.connected.elapsed() > CONNECT_EVERY {
-                self.connect();
-            }
             return;
         }
         if self.hub.with_ssh(|ssh| self.tunnels.repair(ssh, &l.remote.host)) {
@@ -231,7 +220,6 @@ impl Work {
 
     fn files(&mut self) {
         let Some(l) = self.sync.layout() else { return };
-        self.sync.lock().view.running = true;
         let stamp = l.stamp().unwrap_or_default();
         let mut store = Store::open(self.hub.sync_dir(&l.remote.host));
         let done = run(&self.hub, &l, &mut store, std::mem::take(&mut self.force));
@@ -258,7 +246,6 @@ impl Work {
             self.hub.report(error.clone());
         }
         self.last_error = error;
-        self.sync.lock().view.running = false;
         self.sync.note("files", news);
         if let Some(p) = plugins {
             self.sync.note("plugins", p);
@@ -348,7 +335,12 @@ fn plugins(l: &Layout, hub: &Hub) -> Vec<SyncNote> {
         return Vec::new();
     }
     match hub.plugins(&p) {
-        Ok(bad) => notes(SyncNoteKind::PluginFailed, bad),
+        Ok(bad) => {
+            if !bad.is_empty() {
+                hub.report(format!("REMOTE_PLUGIN_MISSING: {}", bad.join(", ")));
+            }
+            notes(SyncNoteKind::PluginFailed, bad)
+        }
         Err(e) => {
             hub.report(format!("REMOTE_PLUGINS_FAILED: {e}"));
             Vec::new()

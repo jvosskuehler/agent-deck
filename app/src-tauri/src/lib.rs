@@ -163,6 +163,8 @@ pub mod remote;
 pub mod remote_commands;
 #[path = "chats/remote_picture.rs"]
 mod remote_picture;
+#[path = "chats/guests.rs"]
+mod guests;
 #[path = "chats/remote_sync.rs"]
 mod remote_sync;
 #[path = "chats/restore.rs"]
@@ -498,7 +500,6 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
         remote_commands::remote_step,
         remote_commands::remote_set_mode,
         remote_commands::remote_set_repos,
-        remote_commands::remote_set_sync,
         remote_commands::remote_sync_now,
         remote_commands::remote_remove,
         costs::get_costs,

@@ -49,6 +49,15 @@ pub fn resume_model(running: Option<&str>, default: Option<&str>) -> Option<Stri
     }
 }
 
+/// Ein Modellname, der auf eine Befehlszeile darf.
+pub fn valid_model(m: &str) -> Option<&str> {
+    Some(m.trim()).filter(|m| MODEL.is_match(m) && !m.starts_with('-'))
+}
+
+pub fn valid_effort(e: &str) -> Option<&str> {
+    Some(e.trim()).filter(|e| EFFORTS.contains(e))
+}
+
 /// Ist das eine brauchbare Session-ID (UUID, Rand-Leerraum egal)?
 pub fn valid_session(sid: &str) -> bool {
     UUID.is_match(sid.trim())

@@ -117,9 +117,6 @@ impl Deck {
         note(format!("Agent {slot}: zieht auf den Server um, {}", if at_once { "sofort" } else { "sobald er fertig ist" }));
         self.remote.to_server.failed.remove(slot);
         self.remote.to_server.leaving.insert(slot.into(), Leaving { at_once, cut, since: now, rounds: 0, phase: Phase::Waiting, held: None });
-        if let Some(h) = &self.remote.hub {
-            h.peek();
-        }
     }
 
     pub fn stay_on_laptop(&mut self, slot: &str) {
@@ -183,7 +180,6 @@ impl Deck {
         }
         let ready = ready && self.hold_crew(slot, &mut l.held, &workers, l.at_once, now);
         if let Phase::Packing { done, session, len } = &l.phase {
-            hub.peek();
             let Some(result) = done.lock().unwrap_or_else(|e| e.into_inner()).take() else { return Ok(Next::Stay) };
             let same = self.log_of(slot).is_some_and(|(sid, p)| sid == *session && p.metadata().is_ok_and(|m| m.len() == *len));
             let (session, landed) = (session.clone(), result?);
@@ -201,7 +197,6 @@ impl Deck {
         }
         let st = hub.status();
         if st.link != LinkState::Up || st.logins.is_empty() {
-            hub.peek();
             return if l.at_once && now - l.since > LINK_WAIT_S { Err(OFFLINE.into()) } else { Ok(Next::Stay) };
         }
         self.server_account(slot, now)?;

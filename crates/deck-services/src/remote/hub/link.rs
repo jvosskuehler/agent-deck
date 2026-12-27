@@ -84,11 +84,6 @@ impl Shared {
                         reason = Some("REMOTE_LOG_GAP");
                         break;
                     }
-                    let mut i = self.lock();
-                    if i.generation == generation && !i.wanted() {
-                        i.cut();
-                        return End::Cut;
-                    }
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     reason = Some("REMOTE_SILENT");
