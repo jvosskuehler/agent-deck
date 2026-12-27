@@ -44,6 +44,17 @@ fn interrupted(t: &str) -> String {
         "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}))
 }
 
+/// Ein anderer Hook hat entschieden (Form von Claude Code 2.1.358).
+fn decided(t: &str, tool: &str, decision: &str, sidechain: bool) -> String {
+    line(json!({"type": "attachment", "isSidechain": sidechain, "timestamp": at(t),
+        "attachment": {"type": "hook_permission_decision", "decision": decision, "toolUseID": tool, "hookEvent": "PermissionRequest"}}))
+}
+
+fn result(t: &str, tool: &str) -> String {
+    line(json!({"type": "user", "isSidechain": false, "timestamp": at(t),
+        "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool, "content": "ok"}]}}))
+}
+
 /// Was Claude auch bei offenem Dialog oder kurz davor schreibt.
 fn noise(t: &str) -> Vec<String> {
     vec![
@@ -85,6 +96,22 @@ fn an_open_dialog_stays_open_whatever_else_lands_in_the_transcript() {
     let mut lines = vec![prompt("12:50:52.999"), tool_use("12:50:54.697")];
     lines.extend(noise("12:51:30.000"));
     assert_eq!(scan(&text(&lines), since()), None);
+}
+
+#[test]
+fn a_yes_from_another_hook_ends_the_question() {
+    let t = text(&[tool_use("12:50:54.697"), decided("12:50:54.990", "toolu_1", "allow", false)]);
+    assert_eq!(scan(&t, since()), Some(QueryEnd::Allowed));
+    for other in [decided("12:50:54.990", "toolu_1", "ask", false), decided("12:50:54.990", "toolu_1", "allow", true)] {
+        assert_eq!(scan(&text(&[other]), since()), None);
+    }
+}
+
+#[test]
+fn a_yes_to_the_tool_before_does_not_hide_an_open_question() {
+    // Beides in einer Antwort: der Befehl ist erlaubt und schon fertig, dann erst die Frage.
+    let t = text(&[decided("12:50:54.700", "toolu_0", "allow", false), result("12:50:54.800", "toolu_0"), tool_use("12:50:54.900")]);
+    assert_eq!(scan(&t, since()), None);
 }
 
 #[test]
@@ -158,6 +185,17 @@ fn the_tile_falls_back_to_idle_once_the_rejection_is_written_and_is_reported_onc
     let mut m = states(waiting(&tr, since()));
     assert!(w.settle(&mut m).is_empty());
     assert_eq!(status(&m), "idle");
+}
+
+#[test]
+fn the_tile_shows_a_running_agent_once_another_hook_said_yes() {
+    let dir = tempfile::tempdir().unwrap();
+    let tr = dir.path().join("s.jsonl");
+    append(&tr, &[tool_use("12:50:54.697"), decided("12:50:54.990", "toolu_1", "allow", false)]);
+    let mut w = QueryWatch::default();
+    let mut m = states(waiting(&tr, since()));
+    assert_eq!(w.settle(&mut m), [("A4".to_string(), QueryEnd::Allowed)]);
+    assert_eq!(status(&m), "running", "nicht idle: sonst zöge das Deck den Chat mitten im Befehl um");
 }
 
 #[test]

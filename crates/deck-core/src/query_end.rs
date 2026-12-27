@@ -6,10 +6,14 @@
 //! und die Kachel orange, bis zum nächsten Prompt. Claude schreibt die Ablehnung aber
 //! sofort ins Transcript (gemessen: 0,2 s nach Esc), und dort schaut das Deck nach.
 //!
+//! Beantwortet ein anderer `PermissionRequest`-Hook die Frage mit Ja, erscheint gar kein
+//! Dialog, das Werkzeug läuft sofort los. Auch das meldet erst `PostToolUse`, bei einem
+//! langen Befehl also Minuten später; im Transcript steht die Erlaubnis gleich.
+//!
 //! Eine offene Rückfrage darf nie verschwinden. Darum zählen nur Einträge, die es erst
 //! gibt, wenn der Dialog zu ist: die Ablehnung (`toolUseResult` „User rejected tool use“
 //! bzw. ihr Text), der Abbruch („[Request interrupted by user“) und ein Compact
-//! (`compact_boundary`, startet nur an der Eingabezeile). Nur aus dem Hauptverlauf:
+//! (`compact_boundary`, startet nur an der Eingabezeile), dazu die Erlaubnis durch einen Hook. Nur aus dem Hauptverlauf:
 //! Unteragenten haben eigene Dialoge. Alles andere schreibt Claude auch bei offenem
 //! Dialog oder kurz davor (Anhänge, Modus, file-history, Protokoll der Anfrage, das
 //! Ergebnis eines parallelen Werkzeugs) und bleibt außen vor. Die Statuszeile taugt
@@ -33,6 +37,8 @@ pub enum QueryEnd {
     Rejected,
     Interrupted,
     Compacted,
+    /// Ein anderer Hook hat Ja gesagt: das Werkzeug läuft.
+    Allowed,
 }
 
 impl QueryEnd {
@@ -42,6 +48,15 @@ impl QueryEnd {
             QueryEnd::Rejected => "abgelehnt",
             QueryEnd::Interrupted => "abgebrochen",
             QueryEnd::Compacted => "kompaktiert",
+            QueryEnd::Allowed => "von einem Hook erlaubt",
+        }
+    }
+
+    /// Was der Agent danach tut.
+    fn status(self) -> &'static str {
+        match self {
+            QueryEnd::Allowed => "running",
+            QueryEnd::Rejected | QueryEnd::Interrupted | QueryEnd::Compacted => "idle",
         }
     }
 }
@@ -84,6 +99,18 @@ fn user_end(rec: &Value) -> Option<QueryEnd> {
     rejected.then_some(QueryEnd::Rejected)
 }
 
+/// Das Werkzeug, das dieser Eintrag als von einem Hook erlaubt nennt.
+fn allowed_tool(rec: &Value) -> Option<&str> {
+    let a = rec.get("attachment")?;
+    let is = |k: &str, v: &str| a.get(k).and_then(Value::as_str) == Some(v);
+    (is("type", "hook_permission_decision") && is("hookEvent", "PermissionRequest") && is("decision", "allow")).then(|| text(a.get("toolUseID")))?
+}
+
+fn has_result(rec: &Value, tool: &str) -> bool {
+    let blocks = rec.get("message").and_then(|m| m.get("content")).and_then(Value::as_array);
+    blocks.is_some_and(|b| b.iter().any(|b| b.get("type").and_then(Value::as_str) == Some("tool_result") && text(b.get("tool_use_id")) == Some(tool)))
+}
+
 /// Beendet dieser Transcript-Eintrag eine Rückfrage, die um `since` gemeldet wurde?
 pub fn end_of(rec: &Value, since: f64) -> Option<QueryEnd> {
     if rec.get("isSidechain").and_then(Value::as_bool) == Some(true) {
@@ -95,6 +122,7 @@ pub fn end_of(rec: &Value, since: f64) -> Option<QueryEnd> {
     }
     match rec.get("type").and_then(Value::as_str)? {
         "user" => user_end(rec),
+        "attachment" => allowed_tool(rec).map(|_| QueryEnd::Allowed),
         "system" if rec.get("subtype").and_then(Value::as_str) == Some("compact_boundary") => Some(QueryEnd::Compacted),
         _ => None,
     }
@@ -102,7 +130,14 @@ pub fn end_of(rec: &Value, since: f64) -> Option<QueryEnd> {
 
 /// Das erste Ende in einem Stück Transcript (JSON-Zeilen, kaputte Zeilen zählen nicht).
 pub fn scan(chunk: &str, since: f64) -> Option<QueryEnd> {
-    chunk.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find_map(|rec| end_of(&rec, since))
+    let recs: Vec<Value> = chunk.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    recs.iter().enumerate().find_map(|(i, rec)| {
+        let end = end_of(rec, since)?;
+        // Ist das erlaubte Werkzeug schon fertig, galt das Ja einer früheren Rückfrage, die
+        // nur wegen `SLACK_S` noch in Reichweite liegt.
+        let earlier = end == QueryEnd::Allowed && allowed_tool(rec).is_some_and(|tool| recs[i + 1..].iter().any(|r| has_result(r, tool)));
+        (!earlier).then_some(end)
+    })
 }
 
 /// Eine beobachtete Rückfrage: ab wann, in welchem Transcript, bis wohin gelesen.
@@ -160,7 +195,7 @@ pub struct QueryWatch {
 
 impl QueryWatch {
     /// Für jeden Slot mit `waiting` nachsehen, ob die Rückfrage im Transcript schon
-    /// erledigt ist; dann gilt er als `idle`, nur in `states` (die Datei gehört den
+    /// erledigt ist; dann gilt er als `idle` (nach einem Ja als `running`), nur in `states` (die Datei gehört den
     /// Hooks, ihre nächste Meldung gilt wieder). Ohne `transcript` in der Meldung bleibt
     /// alles, wie es ist. Rückgabe: die Slots, die eben erst als erledigt erkannt wurden.
     pub fn settle(&mut self, states: &mut HashMap<String, SlotState>) -> Vec<(String, QueryEnd)> {
@@ -181,8 +216,8 @@ impl QueryWatch {
                     fresh.push((slot.clone(), end));
                 }
             }
-            if w.end.is_some() {
-                st.insert("status".into(), "idle".into());
+            if let Some(end) = w.end {
+                st.insert("status".into(), end.status().into());
             }
         }
         fresh.sort_by(|a, b| a.0.cmp(&b.0));

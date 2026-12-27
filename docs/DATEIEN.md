@@ -18,7 +18,9 @@ Windows-Pfad. Das Deck braucht ihn für eine Rückfrage, die ohne Hook endet: le
 den Berechtigungsdialog ab oder bricht ab, ruft Claude Code keinen Hook auf, die Datei
 bleibt auf `waiting`. Das Deck liest dann das Ende des Transcripts
 (`deck_core::query_end`) und zeigt den Agenten als `idle`, sobald dort nach dem `ts` der
-Rückfrage eine Ablehnung, ein Abbruch oder ein Compact steht. Nur in der Anzeige: die
+Rückfrage eine Ablehnung, ein Abbruch oder ein Compact steht. Hat ein anderer
+`PermissionRequest`-Hook die Frage mit Ja beantwortet (`hook_permission_decision`), gilt der
+Agent als `running`: das Werkzeug läuft schon. Nur in der Anzeige: die
 Datei bleibt, wie der Hook sie schrieb, bis zur nächsten Meldung.
 `waiting` melden zwei Hooks: `PermissionRequest` sofort, wenn Claude Code fragen will,
 `Notification` (`permission_prompt`) rund 6 s später; Rückfragen ohne Berechtigung
