@@ -61,7 +61,7 @@ pub fn fragment(icon: Option<&str>, shell: &str, shader: Option<&str>) -> Value 
     p.insert("closeOnExit".into(), "always".into());
     p.insert("colorScheme".into(), json!({"light": SCHEME_LIGHT, "dark": SCHEME_DARK}));
     p.insert("commandline".into(), shell.into());
-    p.insert("font".into(), json!({"face": crate::look::FONT_FACE, "size": 10.5}));
+    p.insert("font".into(), json!({"face": crate::look::FONT_FACES, "size": 10.5}));
     p.insert("hidden".into(), true.into());
     if let Some(i) = icon.filter(|i| !i.is_empty()) {
         p.insert("icon".into(), i.into());

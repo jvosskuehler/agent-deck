@@ -37,7 +37,9 @@ use crate::status_extras::{pr_of, pr_part};
 
 pub const SEP: &str = "  ·  ";
 pub const TITLE_MAX: usize = 70;
-pub const SERVER_MARK: &str = "☁";
+/// Wolke als Umriss (Segoe Fluent Icons); ☁ zeichnet Windows gefüllt. Ohne die Ersatzschriften
+/// aus `look::FONT_FACES` steht im Terminal ein Fragezeichen.
+pub const SERVER_MARK: &str = "\u{E753}";
 
 /// Eine Token-Zahl: eine nicht negative JSON-Zahl, ganz gemacht.
 fn tokens(v: Option<&Value>) -> Option<u64> {

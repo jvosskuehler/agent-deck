@@ -132,9 +132,9 @@ fn on_the_server_the_second_line_ends_with_a_cloud_behind_the_account() {
     let mut env = env_in(dir.path(), Some("A1"));
     std::fs::create_dir_all(&env.state_dir).unwrap();
     env.on_server = true;
-    assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  ☁"));
+    assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  \u{E753}"));
     env.account = Some("Privat".into());
-    assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  Privat  ·  ☁"));
+    assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  Privat  ·  \u{E753}"));
     // Eine selbst gestartete Session gehört nicht zum Deck.
     env.agent_slot = None;
     assert!(run_with(&env, &full()).ends_with("cache 29 min  ·  Privat"));

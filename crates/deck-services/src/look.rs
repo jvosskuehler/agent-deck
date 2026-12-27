@@ -30,7 +30,8 @@ pub const FONTS: [(&str, &str); 4] = [
     ("IBMPlexMono-Bold.ttf", "IBM Plex Mono Bold (TrueType)"),
     ("IBMPlexMono-BoldItalic.ttf", "IBM Plex Mono Bold Italic (TrueType)"),
 ];
-pub const FONT_FACE: &str = "IBM Plex Mono";
+/// Mit Ersatzschriften für die Wolke in der Statuszeile (`deck-statusline`): Windows 11, dann 10.
+pub const FONT_FACES: &str = "IBM Plex Mono, Segoe Fluent Icons, Segoe MDL2 Assets";
 const THEME: &str = "claude-theme-papier.json";
 const WT_SETTINGS: &str = "agent-deck-wt.settings.json";
 pub const SHADER: &str = "wt-faint-hell.hlsl";

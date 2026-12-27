@@ -11,7 +11,7 @@ fn plain() -> Value {
 fn the_profile_is_exactly_the_authors_papier_profile() {
     let f = fragment(Some(CLAUDE), shell_commandline(true), Some(SHADER));
     let want = json!({"closeOnExit": "always", "colorScheme": {"light": "papier-ebenen", "dark": "papier-ebenen-nacht"},
-        "commandline": "pwsh.exe -NoLogo", "font": {"face": "IBM Plex Mono", "size": 10.5}, "hidden": true, "icon": CLAUDE,
+        "commandline": "pwsh.exe -NoLogo", "font": {"face": "IBM Plex Mono, Segoe Fluent Icons, Segoe MDL2 Assets", "size": 10.5}, "hidden": true, "icon": CLAUDE,
         "name": "Agent Deck", "scrollbarState": "hidden", "suppressApplicationTitle": true, "intenseTextStyle": "bold",
         "experimental.pixelShaderPath": SHADER});
     assert_eq!(f["profiles"][0], want);
