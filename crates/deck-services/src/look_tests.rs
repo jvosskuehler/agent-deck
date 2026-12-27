@@ -134,6 +134,23 @@ fn a_font_still_in_use_is_deleted_at_the_next_login() {
 }
 
 #[test]
+fn a_font_the_deck_no_longer_ships_is_taken_out_by_the_update() {
+    let mut g = Rig::new();
+    g.install();
+    let (file, name) = ("AgentDeckSymbols-Regular.ttf", "Agent Deck Symbols (TrueType)");
+    let old = g.p.fonts_dir.join(file);
+    std::fs::write(&old, "ttf alt").unwrap();
+    let path = old.to_string_lossy().into_owned();
+    g.sys.set(FONTS_KEY, name, &RegValue::Str(path.clone())).unwrap();
+    g.m.record_font(Font { file: file.into(), name: name.into(), path });
+    let r = g.install();
+    assert!(r.is_ok() && r.changed, "{r:?}");
+    assert!(!old.exists() && g.font_value(name).is_none());
+    assert_eq!(g.m.fonts.len(), FONTS.len(), "die übrigen bleiben verzeichnet");
+    assert!(!g.install().changed);
+}
+
+#[test]
 fn without_the_papier_folder_nothing_changes() {
     let mut g = Rig::new();
     let r = install(&g.src.join("fehlt"), &g.p, &g.sys, &mut g.m);

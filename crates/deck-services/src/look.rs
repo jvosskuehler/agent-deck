@@ -4,7 +4,7 @@
 //!
 //! | Quelle | Ziel |
 //! |---|---|
-//! | `fonts\IBMPlexMono-*.ttf`, `fonts\AgentDeckSymbols-Regular.ttf` | `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, angemeldet unter `HKCU\…\Fonts` |
+//! | `fonts\IBMPlexMono-*.ttf`, `fonts\AgentDeckSymbols2-Regular.ttf` | `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, angemeldet unter `HKCU\…\Fonts` |
 //! | `claude-theme-papier.json` | `<Claude-Ordner>\themes\papier.json` (eigenes Theme `custom:papier`) |
 //! | `agent-deck-wt.settings.json` | `<Claude-Ordner>\agent-deck-wt.settings.json`; `wt_agent.ps1` gibt sie nur den Agenten des Decks mit |
 //! | `wt-faint-hell.hlsl` | `%LOCALAPPDATA%\claude-agent-deck\wt-faint-hell.hlsl` (Profil „Agent Deck“) |
@@ -29,11 +29,11 @@ pub const FONTS: [(&str, &str); 5] = [
     ("IBMPlexMono-Italic.ttf", "IBM Plex Mono Italic (TrueType)"),
     ("IBMPlexMono-Bold.ttf", "IBM Plex Mono Bold (TrueType)"),
     ("IBMPlexMono-BoldItalic.ttf", "IBM Plex Mono Bold Italic (TrueType)"),
-    ("AgentDeckSymbols-Regular.ttf", "Agent Deck Symbols (TrueType)"),
+    ("AgentDeckSymbols2-Regular.ttf", "Agent Deck Symbols 2 (TrueType)"),
 ];
 /// Mit Ersatzschriften für die Wolke in der Statuszeile (`deck-statusline`): die eigene
 /// (`tools/symbols_font.py`), sonst die von Windows 11 und 10, wo sie zu hoch sitzt.
-pub const FONT_FACES: &str = "IBM Plex Mono, Agent Deck Symbols, Segoe Fluent Icons, Segoe MDL2 Assets";
+pub const FONT_FACES: &str = "IBM Plex Mono, Agent Deck Symbols 2, Segoe Fluent Icons, Segoe MDL2 Assets";
 const THEME: &str = "claude-theme-papier.json";
 const WT_SETTINGS: &str = "agent-deck-wt.settings.json";
 pub const SHADER: &str = "wt-faint-hell.hlsl";
@@ -159,6 +159,11 @@ pub fn install(src: &Path, p: &LookPaths, sys: &dyn UserSystem, m: &mut Installe
     }
     for (file, name) in FONTS {
         install_font(src, file, name, p, sys, m, &mut r);
+    }
+    let (keep, retired) = std::mem::take(&mut m.fonts).into_iter().partition(|f| FONTS.iter().any(|(file, _)| f.file.eq_ignore_ascii_case(file)));
+    m.fonts = keep;
+    for f in &retired {
+        remove_font(f, sys, &mut r);
     }
     for (from, dst, label) in [(THEME, p.theme(), "Farben für Claude"), (WT_SETTINGS, p.wt_settings(), "Einstellungen der Deck-Agenten"), (SHADER, p.shader(), "Shader")] {
         match std::fs::read(src.join(from)) {
