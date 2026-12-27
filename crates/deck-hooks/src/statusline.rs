@@ -37,7 +37,7 @@ use crate::status_extras::{pr_of, pr_part};
 
 pub const SEP: &str = "  ·  ";
 pub const TITLE_MAX: usize = 70;
-/// Wolke als Umriss (Agent Deck Symbols 2); ☁ zeichnet Windows gefüllt. Ohne die Ersatzschriften
+/// Wolke als Umriss (Agent Deck Symbols 3); ☁ zeichnet Windows gefüllt. Ohne die Ersatzschriften
 /// aus `look::FONT_FACES` steht im Terminal ein Fragezeichen.
 pub const SERVER_MARK: &str = "\u{E753}";
 
