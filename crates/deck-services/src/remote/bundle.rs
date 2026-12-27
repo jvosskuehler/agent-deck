@@ -18,6 +18,9 @@ const DECK_WORKER: &str = "#!/bin/sh\nexec \"$(dirname \"$0\")/deck-server\" wor
 /// Ebenso `deck-laptop`.
 const DECK_LAPTOP: &str = "#!/bin/sh\nexec \"$(dirname \"$0\")/deck-server\" laptop \"$@\"\n";
 
+/// Ebenso `deck-chat`.
+const DECK_CHAT: &str = "#!/bin/sh\nexec \"$(dirname \"$0\")/deck-server\" chat \"$@\"\n";
+
 pub struct TarFile {
     pub path: String,
     pub bytes: Vec<u8>,
@@ -81,7 +84,7 @@ impl Bundle {
             let bytes = std::fs::read(linux.join(p)).map_err(|e| format!("REMOTE_PROGRAMS_MISSING: {p} ({:?})", e.kind()))?;
             files.push(TarFile { path: p.into(), bytes, executable: true });
         }
-        for (name, text) in [("deck-worker", DECK_WORKER), (deck_core::remote::sync::ask::COMMAND, DECK_LAPTOP)] {
+        for (name, text) in [("deck-worker", DECK_WORKER), (deck_core::remote::sync::ask::COMMAND, DECK_LAPTOP), (deck_core::chats::COMMAND, DECK_CHAT)] {
             files.push(TarFile { path: name.into(), bytes: text.into(), executable: true });
         }
         for (name, text) in MOD_FILES {
@@ -132,7 +135,9 @@ mod tests {
         }
         let first = Bundle::load(d.path(), d.path()).unwrap();
         let there = |p: &str| first.files.iter().find(|f| f.path == p);
-        assert!(there("deck-worker").is_some_and(|f| f.executable && !f.bytes.contains(&b'\r')));
+        for p in ["deck-worker", "deck-chat"] {
+            assert!(there(p).is_some_and(|f| f.executable && !f.bytes.contains(&b'\r')), "{p}");
+        }
         assert!(there("mod/arbeiter-zeile/.claude-plugin/plugin.json").is_some());
         let a = first.stamp;
         std::fs::write(d.path().join("deck-report"), "neu").unwrap();

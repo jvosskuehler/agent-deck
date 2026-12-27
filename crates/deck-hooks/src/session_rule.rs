@@ -8,8 +8,11 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
+use deck_core::chats::post::Post;
+use deck_core::chats::{self, Place};
 use deck_core::paths::STANDBY_RULE_FILE;
 use deck_core::remote::moving::NOTE;
+use deck_core::text::shell_path;
 use serde_json::{Map, Value, json};
 
 use crate::env::HookEnv;
@@ -41,11 +44,21 @@ pub fn agent_command(exe: Option<&Path>, path_var: Option<&OsStr>, to_shell: imp
         return NAME.into();
     }
     let full = exe.to_string_lossy().replace('\\', "/");
-    let full = to_shell(&full).unwrap_or(full);
-    // Ohne Anführungszeichen läuft der Aufruf in bash UND PowerShell; mit ihnen bräuchte
-    // PowerShell ein `&` davor. Darum nur quoten, wenn der Pfad es verlangt.
-    let plain = full.chars().all(|c| c.is_alphanumeric() || "/:._-~".contains(c));
-    if plain { full } else { format!("\"{full}\"") }
+    shell_path(&to_shell(&full).unwrap_or(full))
+}
+
+/// Auf welcher Seite der Brücke dieser Chat läuft; `None` = es gibt keine. In WSL fehlt
+/// `deck-chat`.
+fn bridge(env: &HookEnv) -> Option<Place> {
+    if env.wsl.is_some() {
+        return None;
+    }
+    // Auf dem Server ist `app_dir` der Ordner der Sitzung: `<Basis>/sessions/<name>`.
+    let there = env.app_dir.parent().and_then(Path::parent).is_some_and(|base| env.app_dir.parent() == Some(&base.join("sessions")) && base.join(chats::DIR).is_dir());
+    if there {
+        return Some(Place::Server);
+    }
+    Post::new(env.app_dir.join(chats::DIR)).is_known().then_some(Place::Laptop)
 }
 
 /// Was `deck-report` für dieses Event ausgibt: beim SessionStart eines Deck-Agenten mit
@@ -59,7 +72,8 @@ pub fn output(env: &HookEnv, data: &Map<String, Value>, command: &str) -> Option
     let rule = env.app_dir.join(STANDBY_RULE_FILE).is_file().then(|| rule_text(command));
     // Nur auf dem Server: dort liegt der Hinweis im Ordner der Sitzung.
     let moved = std::fs::read_to_string(env.app_dir.join(NOTE)).ok().filter(|t| !t.trim().is_empty());
-    let text = rule.into_iter().chain(moved).collect::<Vec<_>>().join("\n\n");
+    let chats = bridge(env).map(|place| chats::command::rule(&command.replacen("deck-report", chats::COMMAND, 1), place));
+    let text = rule.into_iter().chain(chats).chain(moved).collect::<Vec<_>>().join("\n\n");
     if text.is_empty() {
         return None;
     }

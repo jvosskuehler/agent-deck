@@ -27,6 +27,7 @@ pub mod attention;
 pub mod auto_compact;
 pub mod bind_store;
 pub mod binding;
+pub mod chats;
 pub mod claude;
 pub mod closed_chats;
 pub mod config;

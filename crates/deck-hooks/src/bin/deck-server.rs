@@ -4,7 +4,7 @@
 fn main() -> std::process::ExitCode {
     use deck_core::remote::accounts::{ENV_PAGES, LoginSpec};
     use deck_core::remote::launch::{GitCall, ServerSpec, decode};
-    use deck_hooks::server::{Dirs, boot, feed, git, laptop, login, moving, paste, repos, run, session, sync, workers};
+    use deck_hooks::server::{Dirs, boot, chats, feed, git, laptop, login, moving, paste, repos, run, session, sync, workers};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
@@ -39,9 +39,10 @@ fn main() -> std::process::ExitCode {
         "sync-plugins" => sync::plugins(&dirs, std::io::stdin()),
         "repos" => repos::refresh(&dirs, std::io::stdin()),
         "laptop" => laptop::main(&dirs, &args[1..]),
+        "chat" => chats::main(&dirs, &args[1..]),
         "bring" => laptop::bring(&dirs, arg(1)),
         _ => {
-            eprintln!("deck-server attach|run|feed|login|login-pages|boot|git|known|receive|paste|worker|laptop|bring|repos|sync-look|sync-put|sync-plugins");
+            eprintln!("deck-server attach|run|feed|login|login-pages|boot|git|known|receive|paste|worker|laptop|chat|bring|repos|sync-look|sync-put|sync-plugins");
             2
         }
     };

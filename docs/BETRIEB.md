@@ -305,6 +305,33 @@ auch wenn dort kein Agent läuft; steht die Verbindung, außerdem nach jeder Än
   belegt, bleibt er, wie er ist, und die Einstellungen sagen es.
 - Nicht dabei: Anmeldungen, MCP-Server, ignorierte Dateien, Programme.
 
+**Chats schreiben einander (`deck-chat`).** Jeder laufende Chat erreicht jeden anderen, auf dem
+Laptop und auf dem Server und unter jedem Konto. Claude Codes eigenes `SendMessage` kann das nur auf
+demselben Rechner oder über Remote Control im selben Konto. Rechnen: `deck_core::chats`, Laptop:
+`remote/hub/chats.rs` und `deck-chat.exe`, Server: `deck-hooks/src/server/chats.rs`.
+
+```
+deck-chat list                          # alle laufenden Chats: Adresse, Ort, Zustand, Titel
+deck-chat send B4 "Ist der Branch fertig?"
+deck-chat send B4 --file bericht.md     # oder - für stdin
+```
+
+- Man sagt dem Chat einfach „frag B4, ob …“. Jeder Chat erfährt den Befehl beim Start, sobald ein
+  Server eingerichtet und einmal verbunden war (`session_rule.rs`).
+- Adresse ist der Slot, ohne Slot der Anfang der Session-Id. Ein Stück des Titels reicht nie: es
+  träfe leicht den falschen Chat.
+- Zugestellt wird in Claudes eigenes Postfach (`~/.claude/sessions/<pid>.json`), die Antwort kommt
+  auf demselben Weg zurück. Über die Rechnergrenze geht es durch die Verbindung `deck-server feed`,
+  ein Anmeldedatum oder Schlüssel reist nie mit.
+- Ohne Verbindung wartet eine Nachricht bis zu einem Tag. Scheitert sie danach, bekommt der Absender
+  eine Nachricht. Die Verbindung steht nur, solange der Remote-Modus an ist oder dort ein Agent läuft.
+- Claude Codes Regeln gelten weiter: Die Nachricht nennt den echten Rechte-Modus des Absenders, und
+  ein Chat im Bypass-Modus hält Nachrichten aus einem vorsichtigeren Modus zur Freigabe zurück. Mit
+  `isolatePeerMachines` geht nichts über die Rechnergrenze (`CHAT_NEEDS_APPROVAL`).
+- Kommt sie nicht an, sagt der Befehl es: `CHAT_GONE` (Chat beendet), `CHAT_INBOX_CLOSED` und
+  `CHAT_INBOX_SILENT` (Postfach nimmt nichts an), `CHAT_LETTER_EXPIRED` (ein Tag ohne Verbindung),
+  `CHAT_LETTER_UNSAVED`. Im Protokoll steht `CHAT_POST_FAILED`, wenn die Brücke selbst hakt.
+
 **Bilder.** Alt+V in einem Fenster des Servers holt das Bild aus der Zwischenablage des
 Laptops, kopiert es in den Ordner der Sitzung (`pictures/`) und fügt Claude den Pfad ein
 (`remote_picture.rs`, `deck-server paste`). Ohne Bild in der Zwischenablage geht die Taste

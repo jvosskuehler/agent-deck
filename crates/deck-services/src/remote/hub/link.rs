@@ -60,6 +60,7 @@ impl Shared {
             (i.mirror, i.out, i.abort) = (Some(mirror), Some(tx), Some(link.abort));
             i.costs = Some(costs);
             i.workers.clear();
+            i.mail.clear();
             i.budget = None;
             i.titles.clear();
             i.tiles.clear();
@@ -129,6 +130,7 @@ impl Shared {
                     (self.note)("Server verbunden".into());
                 }
                 i.status.link = LinkState::Up;
+                i.links += 1;
                 self.send_budget(i);
                 self.send_titles(i);
                 self.send_tiles(i);
@@ -177,6 +179,7 @@ impl Shared {
             ToDeck::Ask { ask } => self.sync.tell(Event::Ask(ask)),
             ToDeck::Out { repos } => self.sync.tell(Event::Out(repos)),
             ToDeck::Ports { all } => self.sync.tell(Event::Ports(all)),
+            ToDeck::Mail { mail } => i.mail.push(mail),
             ToDeck::Note { text } => (self.note)(format!("Server: {text}")),
             ToDeck::Ping => {
                 mirror.save();

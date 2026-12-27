@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use super::tmux::Tmux;
 use super::watch::Watch;
-use super::{Dirs, accounts, boot, costs, laptop, outbox, ports, sync, workers};
+use super::{Dirs, accounts, boot, chats, costs, laptop, outbox, ports, sync, workers};
 use crate::env::unix_now;
 
 const TICK: Duration = Duration::from_millis(250);
@@ -26,6 +26,7 @@ const HEADS_EVERY: Duration = Duration::from_secs(4);
 const REPOS_EVERY: Duration = Duration::from_secs(30);
 const LOGIN_EVERY: Duration = Duration::from_secs(1800);
 const ASKS_EVERY: Duration = Duration::from_secs(1);
+const CHATS_EVERY: Duration = Duration::from_secs(1);
 const PORTS_EVERY: Duration = Duration::from_secs(5);
 const MEMORIES_EVERY: Duration = Duration::from_secs(20);
 const OUT_EVERY: Duration = Duration::from_secs(120);
@@ -137,6 +138,7 @@ pub fn feed(dirs: &Dirs, input: impl BufRead + Send + 'static, out: &mut impl Wr
     let tmux = Tmux::new(dirs);
     let _ = serve(dirs, &tmux, &mut w, &rx, &tx, out);
     laptop::gone(dirs, &w.deck);
+    chats::post(dirs, &w.deck).down();
 }
 
 fn send(out: &mut impl Write, all: &[ToDeck]) -> std::io::Result<()> {
@@ -177,6 +179,7 @@ fn serve(dirs: &Dirs, tmux: &Tmux, w: &mut Watch, rx: &Receiver<Event>, tx: &Sen
     let (mut watch, mut last_workers) = (workers::watch(dirs, &w.deck), Vec::new());
     let (mut settled, mut list_number) = (false, 0);
     let mut synced: Option<Synced> = None;
+    let (mut chats_due, mut chats) = (Due(None, CHATS_EVERY), chats::End::new(dirs, &w.deck));
     loop {
         send(out, &w.states(dirs))?;
         let (logs, more) = w.logs();
@@ -209,6 +212,9 @@ fn serve(dirs: &Dirs, tmux: &Tmux, w: &mut Watch, rx: &Receiver<Event>, tx: &Sen
         }
         if let Some(s) = &mut synced {
             send(out, &s.tick(dirs, tmux, w, tx))?;
+        }
+        if chats_due.now() {
+            send(out, &chats.tick(dirs))?;
         }
         if ping_due.now() {
             send(out, &[ToDeck::Ping])?;
@@ -267,6 +273,7 @@ fn serve(dirs: &Dirs, tmux: &Tmux, w: &mut Watch, rx: &Receiver<Event>, tx: &Sen
             }
             Event::Command(ToServer::Titles { titles }) => send(out, &failed_note("REMOTE_TITLES_UNSAVED", take_titles(dirs, &w.deck, &titles)))?,
             Event::Command(ToServer::Tiles { tiles }) => send(out, &failed_note("REMOTE_TILES_UNSAVED", take_tiles(dirs, &w.deck, &tiles)))?,
+            Event::Command(ToServer::Mail { mail }) => send(out, &chats.take(dirs, mail))?,
             Event::Command(ToServer::CheckLogin) => login_due.0 = None,
             Event::Command(ToServer::Accounts { accounts }) => {
                 let (list, failed) = accounts::apply(dirs, &w.deck, accounts);

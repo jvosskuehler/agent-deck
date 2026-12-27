@@ -1,3 +1,5 @@
+mod chats;
+
 use std::io::Write;
 use std::sync::mpsc::channel;
 
@@ -161,9 +163,14 @@ impl Far {
         let ToServer::Costs { seen } = self.hear() else { panic!("Stand der Kosten fehlt") };
         (start, seen)
     }
-    /// Die nächste Nachricht außer den Kacheln: die gehen bei jedem Verbinden mit.
+    /// Die nächste Nachricht außer Kacheln und Chats: die gehen bei jedem Verbinden mit.
     fn hear(&self) -> ToServer {
-        std::iter::repeat_with(|| self.hear_any()).find(|m| !matches!(m, ToServer::Tiles { .. })).unwrap()
+        std::iter::repeat_with(|| self.hear_any()).find(|m| !matches!(m, ToServer::Tiles { .. } | ToServer::Mail { .. })).unwrap()
+    }
+
+    /// Die nächste Nachricht der Brücke zwischen den Chats.
+    fn hear_mail(&self) -> Mail {
+        std::iter::repeat_with(|| self.hear_any()).find_map(|m| if let ToServer::Mail { mail } = m { Some(mail) } else { None }).unwrap()
     }
 
     fn hear_any(&self) -> ToServer {

@@ -24,6 +24,11 @@ path = "src/bin/deck-remote.rs"
 name = "deck-worker"
 path = "src/bin/deck-worker.rs"
 
+# Chats auf Laptop und Server schreiben einander (src/bin/deck-chat.rs, deck_core::chats).
+[[bin]]
+name = "deck-chat"
+path = "src/bin/deck-chat.rs"
+
 [dependencies]
 deck-core = { version = "0.8.0", path = "../deck-core" }
 deck-win = { version = "0.8.0", path = "../deck-win" }

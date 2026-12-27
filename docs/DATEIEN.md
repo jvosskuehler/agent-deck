@@ -516,6 +516,12 @@ Laptop nichts an), `seen.json` (Checkouts, die ein Chat holte). `asks/<remote_de
 `ports.json`. In den Repos dort: `refs/agent-deck/in…` (kam vom Laptop) und
 `refs/agent-deck/out/<branch>` (wartet auf ihn), hier `refs/remotes/server/<branch>`.
 
+**Post zwischen den Chats** (`deck_core::chats::post`), auf dem Laptop in `<App-Ordner>\chats`, auf
+dem Server in `chats/<remote_deck_id>/`: `out/<id>.json` wartet auf die Verbindung, `out/<id>.late`
+heißt, dass der Absender nicht mehr wartet, `done/<id>.json` ist das Ergebnis, `there.json` die Chats
+der anderen Seite, `got.json` die zuletzt angenommenen Ids (nichts kommt doppelt an) und `up` das
+Lebenszeichen der Verbindung.
+
 Was über die ständige Verbindung läuft, steht in `deck_core::remote::proto` (je Zeile ein
 JSON-Objekt); ändert sich dort etwas unverträglich, steigt `VERSION`.
 

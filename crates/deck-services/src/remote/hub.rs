@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use deck_core::paths::{load_json, save_json};
+use deck_core::chats::exchange::Mail;
 use deck_core::remote::Remote;
 use deck_core::remote::accounts::{AccountLogin, LoginState, ServerAccount};
 use deck_core::remote::launch::{retry_after, server_program};
@@ -28,6 +29,7 @@ use super::sync::files::Layout;
 
 mod budget;
 mod call;
+mod chats;
 mod link;
 mod sessions;
 mod synced;
@@ -90,6 +92,10 @@ struct Inner {
     runs_as: BTreeMap<String, Option<String>>,
     /// Arbeiter auf dem Server, die noch nicht zu Ende sind.
     workers: Vec<ServerWorker>,
+    /// Von den Chats dort, noch nicht bearbeitet.
+    mail: Vec<Mail>,
+    /// Steigt mit jeder Verbindung, die steht.
+    links: u64,
     /// Plugins, nach denen der Server zuletzt gefragt wurde.
     plugins: Option<deck_core::remote::sync::Plugins>,
     /// Zuletzt geschickter Verbrauch ([`ToServer::Budget`]).
@@ -174,6 +180,8 @@ impl Hub {
     pub fn start(&self) -> std::thread::JoinHandle<()> {
         let (s, hub) = (self.shared.clone(), self.clone());
         std::thread::spawn(move || hub.shared.sync.serve(&hub));
+        let chats = self.shared.clone();
+        std::thread::spawn(move || chats.serve_chats());
         std::thread::spawn(move || s.serve())
     }
 

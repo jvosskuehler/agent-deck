@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::accounts::{AccountLogin, ServerAccount};
 use super::sync::ask::{Ask, Port};
+use crate::chats::exchange::Mail;
 use crate::worker::record::{Owner, Phase};
 
 /// Steigt, wenn sich eine Nachricht unverträglich ändert.
@@ -83,6 +84,8 @@ pub enum ToDeck {
     Ports { all: Vec<Port> },
     /// Verbrauch aus allen Transcripts dort, auch von Arbeitern und Chats ohne dieses Deck.
     Costs { pieces: Vec<CostPiece> },
+    /// Nachrichten zwischen den Chats beider Seiten.
+    Mail { mail: Mail },
     /// Ein Fehler auf dem Server fürs Protokoll des Decks.
     Note { text: String },
     Ping,
@@ -107,6 +110,8 @@ pub enum ToServer {
     Titles { titles: BTreeMap<String, SessionTitle> },
     /// Kachel je Sitzung, für ihre Statuszeile: Inhalt von `refs.json` samt `slot`.
     Tiles { tiles: BTreeMap<String, Value> },
+    /// Nachrichten zwischen den Chats beider Seiten.
+    Mail { mail: Mail },
     /// Die Anmeldungen jetzt neu prüfen.
     CheckLogin,
     /// Ist der Abgleich an? Ohne ihn meldet der Server Erinnerungen, Arbeit und Ports nicht.

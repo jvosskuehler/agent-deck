@@ -6,7 +6,7 @@ Baut das Installationspaket dist\agent-deck-<version>-win-x64.zip.
 Läuft unter Windows PowerShell 5.1 und PowerShell 7 (auch in GitHub Actions).
 
   1. baut die Release-Fassung (überspringen mit -SkipBuild: nimmt target\release)
-  2. legt die sechs Programme, install.ps1, uninstall.ps1, LICENSE und version.txt flach
+  2. legt die Programme, install.ps1, uninstall.ps1, LICENSE und version.txt flach
      in das Zip, dazu resources\papier (Schrift, Farben und Shader für den Papier-Look);
      Rechtsklick > Alle extrahieren ergibt genau einen Ordner
   3. legt install.ps1 zusätzlich einzeln nach dist\ (Release-Anhang für den Einzeiler)
@@ -30,7 +30,7 @@ $Release = Join-Path $Repo 'target\release'
 $LinuxTarget = 'x86_64-unknown-linux-musl'
 $LinuxRelease = Join-Path $Repo "target\$LinuxTarget\release"
 $LinuxHooks = @('deck-report', 'deck-statusline', 'deck-server')
-$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe', 'deck-remote.exe', 'deck-worker.exe')
+$Exes = @('agent-deck.exe', 'deck-report.exe', 'deck-statusline.exe', 'deck-console.exe', 'deck-setup.exe', 'deck-wsl.exe', 'deck-remote.exe', 'deck-worker.exe', 'deck-chat.exe')
 
 function Fail($text) { Write-Host "FEHLER: $text" -ForegroundColor Red; exit 1 }
 

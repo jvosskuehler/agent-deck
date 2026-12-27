@@ -35,6 +35,7 @@ pub mod account_dirs;
 pub mod apps_entry;
 pub mod autostart;
 pub mod background;
+pub mod chats;
 pub mod connect;
 pub mod costs;
 pub mod git_fs;

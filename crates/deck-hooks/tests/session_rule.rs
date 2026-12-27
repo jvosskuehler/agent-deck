@@ -121,3 +121,21 @@ fn a_chat_that_moved_to_the_server_hears_it_with_or_without_the_rule() {
     wanted(dir.path());
     assert_eq!(said(), format!("{}\n\nDer Chat läuft jetzt dort.", rule_text("deck-report")));
 }
+
+#[test]
+fn a_chat_hears_of_the_other_side_only_where_there_is_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = event("SessionStart", "startup");
+    let text = |app: &Path, cmd: &str| output(&env_in(app, Some("A1")), &start, cmd);
+    assert_eq!(text(dir.path(), "deck-report"), None);
+    deck_core::chats::post::Post::new(dir.path().join("chats")).set_there(&[]).unwrap();
+    let laptop = text(dir.path(), "C:/x/deck-report.exe").unwrap();
+    assert!(laptop.contains("`C:/x/deck-chat.exe list`") && laptop.contains("runs on the laptop"), "{laptop}");
+
+    // Auf dem Server liegt der Ordner neben denen der Sitzungen.
+    let server = dir.path().join("base/sessions/d1-A1-1");
+    std::fs::create_dir_all(&server).unwrap();
+    assert_eq!(text(&server, "deck-report"), None);
+    std::fs::create_dir_all(dir.path().join("base/chats/d1")).unwrap();
+    assert!(text(&server, "deck-report").unwrap().contains("`deck-chat list`"));
+}

@@ -12,6 +12,7 @@
 //! | `sync-look`, `sync-put`, `sync-plugins` | Regeln, Einstellungen und Erinnerungen abgleichen |
 //! | `repos` | dieselben Repos wie auf dem Laptop, auf dem Stand von origin |
 //! | `laptop <befehl>` | Arbeit vom Laptop holen, im Chat als `deck-laptop` |
+//! | `chat <befehl>` | Chats auf Laptop und Server schreiben einander, im Chat als `deck-chat` |
 //! | `bring <kennung>` | die Antwort des Laptops darauf |
 //! | `git <aufruf>` | git für das Aufräumen der worktrees |
 //! | `worker <befehl>` | Arbeiter ohne Fenster, im Chat als `deck-worker` |
@@ -24,6 +25,7 @@
 
 pub mod accounts;
 pub mod boot;
+pub mod chats;
 pub mod costs;
 pub mod feed;
 pub mod git;

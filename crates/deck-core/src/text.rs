@@ -3,6 +3,14 @@
 //! Kürzungen („…“ nach 42 Zeichen) sollen bei Umlauten und Emoji genauso lang ausfallen
 //! wie bei ASCII, und ein Schnitt in Bytes könnte mitten in einem Zeichen landen (Panik).
 
+/// Ein Programmpfad, wie er in bash UND PowerShell läuft. Mit Anführungszeichen bräuchte
+/// PowerShell ein `&` davor. Darum nur quoten, wenn der Pfad es verlangt.
+pub fn shell_path(path: &str) -> String {
+    let p = path.replace('\\', "/");
+    let plain = p.chars().all(|c| c.is_alphanumeric() || "/:._-~".contains(c));
+    if plain { p } else { format!("\"{p}\"") }
+}
+
 /// Länge in Zeichen.
 pub fn char_len(s: &str) -> usize {
     s.chars().count()
