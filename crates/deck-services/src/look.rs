@@ -4,7 +4,7 @@
 //!
 //! | Quelle | Ziel |
 //! |---|---|
-//! | `fonts\IBMPlexMono-*.ttf` | `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, angemeldet unter `HKCU\…\Fonts` |
+//! | `fonts\IBMPlexMono-*.ttf`, `fonts\AgentDeckSymbols-Regular.ttf` | `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, angemeldet unter `HKCU\…\Fonts` |
 //! | `claude-theme-papier.json` | `<Claude-Ordner>\themes\papier.json` (eigenes Theme `custom:papier`) |
 //! | `agent-deck-wt.settings.json` | `<Claude-Ordner>\agent-deck-wt.settings.json`; `wt_agent.ps1` gibt sie nur den Agenten des Decks mit |
 //! | `wt-faint-hell.hlsl` | `%LOCALAPPDATA%\claude-agent-deck\wt-faint-hell.hlsl` (Profil „Agent Deck“) |
@@ -24,14 +24,16 @@ use crate::report::{Grade, Report};
 use crate::user_system::{FONTS_KEY, RUN_ONCE_KEY, RegValue, UserSystem};
 
 /// (Datei, Name des Registrierungswerts).
-pub const FONTS: [(&str, &str); 4] = [
+pub const FONTS: [(&str, &str); 5] = [
     ("IBMPlexMono-Regular.ttf", "IBM Plex Mono (TrueType)"),
     ("IBMPlexMono-Italic.ttf", "IBM Plex Mono Italic (TrueType)"),
     ("IBMPlexMono-Bold.ttf", "IBM Plex Mono Bold (TrueType)"),
     ("IBMPlexMono-BoldItalic.ttf", "IBM Plex Mono Bold Italic (TrueType)"),
+    ("AgentDeckSymbols-Regular.ttf", "Agent Deck Symbols (TrueType)"),
 ];
-/// Mit Ersatzschriften für die Wolke in der Statuszeile (`deck-statusline`): Windows 11, dann 10.
-pub const FONT_FACES: &str = "IBM Plex Mono, Segoe Fluent Icons, Segoe MDL2 Assets";
+/// Mit Ersatzschriften für die Wolke in der Statuszeile (`deck-statusline`): die eigene
+/// (`tools/symbols_font.py`), sonst die von Windows 11 und 10, wo sie zu hoch sitzt.
+pub const FONT_FACES: &str = "IBM Plex Mono, Agent Deck Symbols, Segoe Fluent Icons, Segoe MDL2 Assets";
 const THEME: &str = "claude-theme-papier.json";
 const WT_SETTINGS: &str = "agent-deck-wt.settings.json";
 pub const SHADER: &str = "wt-faint-hell.hlsl";

@@ -47,14 +47,14 @@ fn a_fresh_install_brings_fonts_theme_agent_settings_and_shader_and_records_them
         assert!(dst.is_file(), "{file}");
         assert_eq!(g.font_value(name).as_deref(), Some(dst.to_string_lossy().as_ref()));
     }
-    assert_eq!(g.sys.session.borrow().len(), 4, "in der Sitzung geladen");
+    assert_eq!(g.sys.session.borrow().len(), FONTS.len(), "in der Sitzung geladen");
     assert_eq!(std::fs::read_to_string(g.p.theme()).unwrap(), "{\"name\": \"Papier\"}");
     assert_eq!(std::fs::read_to_string(g.p.wt_settings()).unwrap(), "{\"theme\": \"custom:papier\"}");
     assert!(g.p.shader().is_file());
-    assert_eq!((g.m.fonts.len(), g.m.files.len()), (4, 3));
+    assert_eq!((g.m.fonts.len(), g.m.files.len()), (FONTS.len(), 3));
     let again = g.install();
     assert!(!again.changed, "zweiter Lauf: nichts zu tun {again:?}");
-    assert_eq!(g.sys.session.borrow().len(), 4);
+    assert_eq!(g.sys.session.borrow().len(), FONTS.len());
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn a_font_that_already_exists_for_the_user_or_the_system_is_left_alone() {
     assert!(!g.p.fonts_dir.join("IBMPlexMono-Regular.ttf").exists());
     assert!(!g.p.fonts_dir.join("IBMPlexMono-Bold.ttf").exists(), "im System schon da");
     assert!(g.p.fonts_dir.join("IBMPlexMono-Italic.ttf").exists());
-    assert_eq!(g.m.fonts.len(), 2, "nur, was das Deck selbst installiert hat");
+    assert_eq!(g.m.fonts.len(), FONTS.len() - 2, "nur, was das Deck selbst installiert hat");
     g.remove();
     assert!(g.font_value("IBM Plex Mono (TrueType)").is_some(), "fremde Anmeldung bleibt");
 }
@@ -110,7 +110,7 @@ fn remove_takes_out_exactly_what_install_added_and_only_if_unchanged() {
         assert!(g.font_value(name).is_none(), "{name}");
         assert!(!g.p.fonts_dir.join(file).exists());
     }
-    assert!(g.sys.session.borrow().iter().filter(|(_, load)| !load).count() == 4, "aus der Sitzung entladen");
+    assert!(g.sys.session.borrow().iter().filter(|(_, load)| !load).count() == FONTS.len(), "aus der Sitzung entladen");
     assert!(!g.p.theme().exists() && !themes.exists(), "Theme und leerer Ordner weg");
     assert!(!g.p.shader().exists());
     assert!(g.p.wt_settings().exists(), "geändert: gehört jetzt dem Menschen");
