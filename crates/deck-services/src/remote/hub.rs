@@ -17,6 +17,8 @@ use deck_core::remote::launch::{retry_after, server_program};
 use deck_core::remote::proto::{ServerWorker, SessionTitle, ToServer};
 use deck_core::remote::slots::{FILE, RemoteSlots, fresh_name};
 
+use serde_json::Value;
+
 use super::bundle::Bundle;
 use super::costs::CostStore;
 use super::mirror::Mirror;
@@ -94,6 +96,8 @@ struct Inner {
     budget: Option<ToServer>,
     /// Zuletzt geschickte Titel ([`ToServer::Titles`]).
     titles: BTreeMap<String, SessionTitle>,
+    /// Zuletzt geschickte Kacheln ([`ToServer::Tiles`]).
+    tiles: BTreeMap<String, Value>,
     /// Sitzung → verlangter Neustart (`ServerSpec::renew`).
     renews: BTreeMap<String, u64>,
     /// Fassung der Programme auf dem Server.

@@ -266,7 +266,7 @@ pub fn run(env: &HookEnv, stdin: Option<&[u8]>) -> String {
             note_rate_limits(env, &data);
         }
         refs = tile_refs(&slot, env);
-        shown_slot = slot.clone();
+        shown_slot = refs.slot.clone().unwrap_or_else(|| slot.clone());
         // Arbeitet der Agent, kein Timer (`prompt_cache::working`). Nur die Anzeige:
         // live.json behält die Ablaufzeit, das Deck entscheidet selbst.
         let st = load_json(&state_path(&env.state_dir, &slot));

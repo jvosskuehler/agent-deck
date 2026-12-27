@@ -62,6 +62,7 @@ impl Shared {
             i.workers.clear();
             i.budget = None;
             i.titles.clear();
+            i.tiles.clear();
         }
         let mut input = link.input;
         std::thread::spawn(move || {
@@ -130,6 +131,7 @@ impl Shared {
                 i.status.link = LinkState::Up;
                 self.send_budget(i);
                 self.send_titles(i);
+                self.send_tiles(i);
                 self.sync.tell(Event::Up);
             }
             // Ohne Slot liest es niemand; beim Anhängen kommt alles noch einmal.
@@ -180,6 +182,7 @@ impl Shared {
                 mirror.save();
                 self.send_budget(i);
                 self.send_titles(i);
+                self.send_tiles(i);
             }
         }
         true

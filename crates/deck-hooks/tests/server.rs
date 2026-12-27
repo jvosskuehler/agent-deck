@@ -5,7 +5,7 @@ mod server_support;
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use deck_core::remote::launch::{EXIT_BUSY, GitCall, encode};
@@ -107,6 +107,71 @@ fn a_title_of_the_deck_lands_where_the_status_line_of_its_session_looks() {
 }
 
 #[test]
+fn the_status_line_of_a_session_shows_the_tile_as_the_deck_does() {
+    let b = Box_::new();
+    let _win = b.attach(&b.spec("d1-A1-1", &[]));
+    let state = b.home().join(".local/share/agent-deck/sessions/d1-A1-1/state");
+    wait("Sitzung", || state.exists());
+    let mut f = Feed::open(&b, start(&b));
+    f.until("Begrüßung", |m| matches!(m, ToDeck::Hello { .. }));
+    let tile = serde_json::json!({"slot": "B7", "ticket": "DEMO-4116", "ticket_source": "branch", "pr": "#347", "pr_source": "chat"});
+    f.send(ToServer::Tiles { tiles: [("d1-A1-1".into(), tile)].into() });
+    wait("Kachel", || state.join("A1.refs.json").exists());
+    let mut c = Command::new(env!("CARGO_BIN_EXE_deck-statusline"));
+    c.env("HOME", b.home()).env("AGENT_SLOT", "A1").env("AGENT_DECK_STATE", &state).stdin(Stdio::null());
+    let line = String::from_utf8(c.output().unwrap().stdout).unwrap();
+    assert!(line.contains("B7 · DEMO-4116 · PR #347"), "{line:?}");
+}
+
+/// Das Fenster eines Chats, der aufschreibt, was bei ihm ankommt.
+fn listening(b: &Box_) -> (Child, PathBuf) {
+    b.play("#!/bin/bash\n[ \"$1\" = auth ] && exit 0\nstty raw -echo; printf '\\e[?2004h\\e[?1003h\\e[?1006h'; touch \"$HOME/ready\"; while IFS= read -r -t 30 -d '' -n 1 c; do printf '%s %q\\n' \"${EPOCHREALTIME//[.,]/}\" \"$c\" >> \"$HOME/keys.txt\"; done\n");
+    let win = b.attach(&b.spec("d1-A1-1", &[]));
+    wait("Eingabe", || b.home().join("ready").exists());
+    // Bis dahin wartet tmux selbst länger, weil Antworten des Terminals ausstehen.
+    std::thread::sleep(Duration::from_secs(6));
+    (win, b.home().join("keys.txt"))
+}
+
+#[test]
+fn a_line_that_stalls_inside_a_key_sequence_does_not_turn_it_into_text() {
+    let b = Box_::new();
+    let (mut win, keys) = listening(&b);
+    let mut stdin = win.stdin.take().unwrap();
+    for part in ["\x1b[20", "0~Größe\x1b[2", "01~"] {
+        stdin.write_all(part.as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+    }
+    let read = || std::fs::read_to_string(&keys).unwrap_or_default();
+    wait("Ende des Einfügens", || read().matches('~').count() == 2);
+    let at: Vec<u64> = read().lines().filter_map(|l| l.split(' ').next()?.parse().ok()).collect();
+    let start = &at[..6];
+    assert!(start[5] - start[0] < 300_000, "der Anfang kam zerteilt an: {}", read());
+}
+
+#[test]
+fn the_window_size_reaches_the_chat_and_a_closed_window_leaves_it_running() {
+    let b = Box_::new();
+    let (mut win, _) = listening(&b);
+    let size = || b.tmux(&["list-clients", "-F", "#{client_width}x#{client_height}"]);
+    let tty = std::fs::read_dir("/proc").unwrap().flatten().find_map(|p| {
+        let line = std::fs::read(p.path().join("cmdline")).ok()?;
+        let here = std::fs::read_link(p.path().join("fd/0")).ok()?;
+        let env = std::fs::read(p.path().join("environ")).ok()?;
+        let ours = String::from_utf8_lossy(&line).starts_with(EXE) && String::from_utf8_lossy(&env).contains(&*b.home().to_string_lossy());
+        (ours && String::from_utf8_lossy(&line).contains("attach")).then_some(here)
+    });
+    let ok = Command::new("stty").arg("-F").arg(tty.expect("Fenster")).args(["cols", "77", "rows", "19"]).status().unwrap().success();
+    assert!(ok);
+    wait("neue Größe", || size().trim() == "77x19");
+    win.kill().unwrap();
+    win.wait().unwrap();
+    wait("kein Betrachter", || size().trim().is_empty());
+    assert_eq!(b.tmux(&["list-sessions", "-F", "#{session_name}"]).trim(), "d1-A1-1");
+}
+
+#[test]
 fn the_feed_ends_with_its_connection() {
     let b = Box_::new();
     let mut f = Feed::open(&b, start(&b));
@@ -190,4 +255,16 @@ fn typing_after_scrolling_up_reaches_claude_and_no_menu_of_tmux_ever_opens() {
     assert_eq!(mode(), "1");
     win.stdin.as_mut().unwrap().write_all("ä geht an".as_bytes()).unwrap();
     wait("getippt", || mode() == "0" && b.tmux(&["capture-pane", "-p", "-t", "d1-A1-1"]).contains("ä geht an"));
+}
+
+#[test]
+fn the_window_shows_links_and_claude_does_not_notice_tmux() {
+    let b = Box_::new();
+    b.play("#!/bin/bash\necho \"tmux=[$TMUX$TMUX_PANE] in=[$TERM_PROGRAM]\" > \"$HOME/env.txt\"\nprintf '\\033]8;;https://example.com/x\\033\\\\Doku\\033]8;;\\033\\\\\\n'\nread -r _\n");
+    let screen = b.home().join("screen.txt");
+    let _win = b.attach_to(&b.spec("d1-A1-1", &[]), std::fs::File::create(&screen).unwrap().into());
+    let drawn = || String::from_utf8_lossy(&std::fs::read(&screen).unwrap()).into_owned();
+    wait("Link im Fenster", || drawn().contains(";https://example.com/x"));
+    assert!(drawn().contains("\x1b[?2026h"), "ganze Bilder statt halber");
+    assert_eq!(std::fs::read_to_string(b.home().join("env.txt")).unwrap(), "tmux=[] in=[tmux]\n");
 }

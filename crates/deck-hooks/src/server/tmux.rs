@@ -13,6 +13,7 @@ const SOCKET: &str = "agent-deck";
 /// Wer hochgeblättert hat und tippt, schreibt Claude und landet wieder unten (`Any`), wie in
 /// jedem Terminal; Klicks lassen die Stelle stehen. Ohne `focus-events off` zählte auch ein
 /// Fensterwechsel als Taste. Der Rechtsklick öffnete sonst ein Menü von `tmux`.
+/// `hyperlinks`, `sync`: sonst fehlen Links, und das Fenster zeigt halb gezeichnete Bilder.
 /// `escape-time`: Windows schickt Tastenfolgen in Stücken; zu kurz, und aus Shift+Tab wird Esc.
 const CONF: &str = r#"set -g status off
 set -g prefix None
@@ -26,7 +27,7 @@ set -g set-clipboard on
 set -g default-terminal "tmux-256color"
 set -gq allow-passthrough on
 set -sq extended-keys on
-set -asq terminal-features ",*:RGB:clipboard:extkeys:focus:title"
+set -asq terminal-features ",*:RGB:clipboard:extkeys:focus:title:hyperlinks:sync"
 set -g window-size latest
 set -g destroy-unattached off
 set -g detach-on-destroy on

@@ -71,11 +71,16 @@ impl Box_ {
 
     /// Anhängen wie über `ssh -tt`; `script` spielt das Terminal.
     pub fn attach(&self, spec: &ServerSpec) -> Child {
+        self.attach_to(spec, Stdio::null())
+    }
+
+    /// `screen` bekommt, was das Terminal gezeichnet bekäme.
+    pub fn attach_to(&self, spec: &ServerSpec, screen: Stdio) -> Child {
         let line = format!("{EXE} attach {}", encode(spec));
         let mut c = self.server(&[]);
         let envs: Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> = c.get_envs().map(|(k, v)| (k.into(), v.map(Into::into))).collect();
         c = Command::new("script");
-        c.args(["-qefc", &line, "/dev/null"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        c.args(["-qefc", &line, "/dev/null"]).stdin(Stdio::piped()).stdout(screen).stderr(Stdio::null());
         for (k, v) in envs {
             match v {
                 Some(v) => c.env(k, v),

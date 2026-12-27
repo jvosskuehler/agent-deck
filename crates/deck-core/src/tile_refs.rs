@@ -8,7 +8,8 @@
 //!
 //! Felder (snake_case, alle dürfen fehlen): `ticket` („DEMO-4116“), `ticket_source`
 //! (`RefSource` wie in der Oberfläche: `assigned`, `branch` …), `ticket_detected` (nur
-//! geraten: gedimmt zeigen), `pr` („#347“), `pr_source`, `pr_detected`.
+//! geraten: gedimmt zeigen), `pr` („#347“), `pr_source`, `pr_detected`. Nur auf einem Server
+//! dazu `slot`: wie der Agent im Deck heißt (`remote::slots::server_slot` bleibt der alte).
 
 use std::path::{Path, PathBuf};
 
@@ -41,6 +42,7 @@ pub struct RefEntry {
 pub struct TileRefs {
     pub ticket: Option<RefEntry>,
     pub pr: Option<RefEntry>,
+    pub slot: Option<String>,
 }
 
 fn entry(v: Option<&RefView>) -> Option<RefEntry> {
@@ -64,25 +66,29 @@ fn read_entry(data: &Value, key: &str) -> Option<RefEntry> {
 impl TileRefs {
     /// Aus Ticket und PR der Kachel.
     pub fn from_views(ticket: Option<&RefView>, pr: Option<&RefView>) -> TileRefs {
-        TileRefs { ticket: entry(ticket), pr: entry(pr) }
+        TileRefs { ticket: entry(ticket), pr: entry(pr), slot: None }
     }
 
     /// Inhalt der Datei, Felder in fester Reihenfolge.
     pub fn to_json(&self) -> Value {
         let (t, p) = (self.ticket.as_ref(), self.pr.as_ref());
-        json!({
+        let mut v = json!({
             "ticket": t.map(|e| e.text.clone()),
             "ticket_source": source_name(t.and_then(|e| e.source)),
             "ticket_detected": t.is_some_and(|e| e.detected),
             "pr": p.map(|e| e.text.clone()),
             "pr_source": source_name(p.and_then(|e| e.source)),
             "pr_detected": p.is_some_and(|e| e.detected),
-        })
+        });
+        if let Some(s) = &self.slot {
+            v["slot"] = s.as_str().into();
+        }
+        v
     }
 
     /// Tolerant lesen: ein Feld mit falschem Typ gilt als fehlend, nie ein Fehler.
     pub fn parse(data: &Value) -> TileRefs {
-        TileRefs { ticket: read_entry(data, "ticket"), pr: read_entry(data, "pr") }
+        TileRefs { ticket: read_entry(data, "ticket"), pr: read_entry(data, "pr"), slot: text(data.get("slot")).map(String::from) }
     }
 }
 

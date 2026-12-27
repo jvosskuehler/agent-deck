@@ -573,6 +573,10 @@ dürfen `null` sein, Quellen wie `RefSource` (`assigned`, `branch` …).
 freigegeben · Titel“; nur Geratenes gedimmt, der PR aus dem stdin vor dem des Decks, der
 Titel wird um Ticket und PR gekürzt (`TITLE_MAX`). Fehlt die Datei: kein Ticket.
 
+Für Agenten auf einem Server schickt das Deck denselben Inhalt hin (`ToServer::Tiles`: beim
+Verbinden, danach bei Änderung höchstens alle 20 s), dazu `slot`: der Name der Kachel, denn die
+Dateien dort heißen weiter nach dem Slot aus dem Sitzungsnamen.
+
 ## Woher Ticket und PR einer Kachel kommen
 
 Quellen mit fester Reihenfolge (`deck_core::ref_sources`): zugewiesen, Branch

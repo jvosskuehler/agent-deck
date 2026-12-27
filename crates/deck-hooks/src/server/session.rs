@@ -20,7 +20,7 @@ use crate::env::unix_now;
 
 use super::processes::{self, Process};
 use super::tmux::Tmux;
-use super::{Dirs, accounts, moving, own_bin, workers};
+use super::{Dirs, accounts, moving, own_bin, relay, workers};
 
 const SPEC: &str = "spec.json";
 pub const SETTINGS: &str = "settings.json";
@@ -257,6 +257,7 @@ pub fn attach(dirs: &Dirs, spec: &ServerSpec) -> i32 {
         cmd.env("TERM", "xterm-256color");
     }
     // `-d`: nach einem Netzausfall hängt oft noch die alte Verbindung an der Sitzung.
-    let _ = cmd.args(["attach-session", "-d", "-t", &format!("={}", spec.name)]).status();
+    cmd.args(["attach-session", "-d", "-t", &format!("={}", spec.name)]);
+    let _ = relay::run(cmd);
     if tmux.has(&spec.name) || ended(dirs, &spec.name) || !dirs.session(&spec.name).exists() { 0 } else { EXIT_LOST }
 }

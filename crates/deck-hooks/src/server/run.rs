@@ -17,6 +17,10 @@ use deck_workers::places::HOME_ENV;
 use super::{Dirs, accounts, own_bin, workers};
 use super::session::{SETTINGS, deck_of, load_spec, mark_ended};
 
+/// Sieht `claude` sein `tmux`, gibt es Ratschläge zu dessen Konfiguration und kopiert in dessen
+/// Puffer; im Fenster soll es aussehen wie auf dem Laptop. `TERM_PROGRAM` bleibt: ohne es gibt es keine Links.
+const HIDDEN_ENV: [&str; 2] = ["TMUX", "TMUX_PANE"];
+
 /// Fährt der Server gerade herunter? Dann endete `claude` nicht, weil der Nutzer es wollte.
 fn shutting_down() -> bool {
     let out = Command::new("systemctl").arg("is-system-running").stdin(Stdio::null()).stderr(Stdio::null()).output();
@@ -33,7 +37,8 @@ fn needs_utf8() -> bool {
 fn sign_in_as(c: &mut Command, dirs: &Dirs, spec: &ServerSpec) {
     let Some(a) = &spec.account else { return };
     c.env(ENV_ID, &a.id);
-    if !a.label.is_empty() {
+    // Wie auf dem Laptop: ein einziges Konto braucht keinen Namen in der Statuszeile.
+    if !a.only && !a.label.is_empty() {
         c.env(ENV_LABEL, &a.label);
     }
     if let Some(dir) = accounts::place_of(dirs, a).and_then(|p| accounts::config_dir(dirs, &p)) {
@@ -65,7 +70,7 @@ fn claude(dirs: &Dirs, spec: &ServerSpec) -> Command {
         c.arg("--remote-control").arg(&spec.remote_control);
     }
     c.args(&spec.args);
-    for k in DROPPED_ENV {
+    for k in DROPPED_ENV.into_iter().chain(HIDDEN_ENV) {
         c.env_remove(k);
     }
     c.env("AGENT_SLOT", &spec.slot).env(ENV_STATE, dirs.state(&spec.name)).env(ENV_CLAUDE_DIR, &dir).env("COLORTERM", "truecolor");

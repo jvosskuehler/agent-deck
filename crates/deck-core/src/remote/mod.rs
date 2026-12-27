@@ -6,6 +6,7 @@
 //!
 //! * [`accounts`]: die Claude-Konten des Laptops auf dem Server.
 //! * [`host`]: Adresse des Servers und die Argumente für `ssh`.
+//! * [`keys`]: zerteilt angekommene Tasten wieder zusammensetzen.
 //! * [`launch`]: was Fenster und Server zum Start bekommen.
 //! * [`moving`]: ein Chat zieht vom Laptop auf den Server um.
 //! * [`slots`]: welche Sitzung auf dem Server zu welchem Slot gehört.
@@ -21,6 +22,7 @@
 pub mod accounts;
 pub mod choice;
 pub mod host;
+pub mod keys;
 pub mod launch;
 pub mod crew;
 pub mod moving;

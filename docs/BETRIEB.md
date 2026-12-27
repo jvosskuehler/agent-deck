@@ -316,7 +316,9 @@ Server das Entfernen, solange dort irgendein Prozess oder eine andere Sitzung da
 
 **Im Fenster** läuft `tmux`: Ziehen mit der Maus kopiert auf den Laptop, das Mausrad blättert,
 Tippen springt wieder nach unten. Rechtsklick fügt nur mit gedrückter Umschalttaste ein. Wer
-hochgeblättert hat, muss vor dem Einfügen mit Strg+V erst wieder nach unten.
+hochgeblättert hat, muss vor dem Einfügen mit Strg+V erst wieder nach unten. Zwischen ssh und
+`tmux` steht `deck-server attach` (`server/relay.rs`) und setzt zerteilt angekommene Tastenfolgen
+zusammen: stockte die Leitung mitten in einer, stand sonst `200~…` oder `<35;47;12M` im Eingabefeld.
 
 **Konten.** Die Konten des Laptops gelten auch dort, ohne dass jemand etwas anlegt: das Deck
 schickt seine Liste (Id, Name, Besitzer) mit jeder Verbindung und nach jeder Änderung, der

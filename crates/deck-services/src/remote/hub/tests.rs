@@ -161,7 +161,12 @@ impl Far {
         let ToServer::Costs { seen } = self.hear() else { panic!("Stand der Kosten fehlt") };
         (start, seen)
     }
+    /// Die nächste Nachricht außer den Kacheln: die gehen bei jedem Verbinden mit.
     fn hear(&self) -> ToServer {
+        std::iter::repeat_with(|| self.hear_any()).find(|m| !matches!(m, ToServer::Tiles { .. })).unwrap()
+    }
+
+    fn hear_any(&self) -> ToServer {
         decode(&String::from_utf8(self.heard.recv_timeout(Duration::from_secs(10)).unwrap()).unwrap()).unwrap()
     }
 }
@@ -378,22 +383,5 @@ fn workers_on_the_server_get_the_laptops_usage_and_limits_and_show_up_here() {
     assert!(matches!(far.hear(), ToServer::Budget { live, .. } if live["zwei"]["session"]["percent"] == 77));
 }
 
-#[test]
-fn the_server_learns_the_deck_titles_of_its_chats_and_each_change_once() {
-    let w = World::new(true);
-    let name = w.hub.open("A1", Some("s1"), None);
-    let title = |t: &str| save_json(&w.state("summaries/s1.json"), &serde_json::json!({"title": t})).unwrap();
-    title("Mails: Spam");
-    let far = w.far();
-    let _ = far.start();
-    far.say(ToDeck::Hello { v: 1, now: 0.0 });
-    let told = |t: &str| ToServer::Titles { titles: BTreeMap::from([(name.clone(), SessionTitle { session_id: "s1".into(), title: t.into() })]) };
-    assert_eq!(far.hear(), told("Mails: Spam"));
-    far.say(ToDeck::Ping);
-    std::thread::sleep(Duration::from_millis(50));
-    title("Mails: DMARC");
-    far.say(ToDeck::Ping);
-    assert_eq!(far.hear(), told("Mails: DMARC"), "unverändert blieb es still");
-}
-
+mod statusline;
 mod synced;

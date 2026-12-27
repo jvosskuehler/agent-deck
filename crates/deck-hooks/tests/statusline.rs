@@ -36,7 +36,7 @@ fn none() -> TileRefs {
 /// Ticket (und PR) wie vom Deck geschrieben; `detected` = nur geraten.
 fn refs(ticket: Option<(&str, bool)>, pr: Option<(&str, bool)>) -> TileRefs {
     let e = |(t, d): (&str, bool)| RefEntry { text: t.into(), source: None, detected: d };
-    TileRefs { ticket: ticket.map(e), pr: pr.map(e) }
+    TileRefs { ticket: ticket.map(e), pr: pr.map(e), slot: None }
 }
 
 #[test]

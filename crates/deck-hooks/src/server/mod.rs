@@ -34,6 +34,7 @@ pub mod outbox;
 pub mod paste;
 pub mod ports;
 pub mod processes;
+mod relay;
 pub mod repos;
 pub mod run;
 pub mod session;

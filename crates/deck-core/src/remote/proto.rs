@@ -105,6 +105,8 @@ pub enum ToServer {
     Costs { seen: BTreeMap<String, u64> },
     /// Titel je Sitzung, für ihre Statuszeile.
     Titles { titles: BTreeMap<String, SessionTitle> },
+    /// Kachel je Sitzung, für ihre Statuszeile: Inhalt von `refs.json` samt `slot`.
+    Tiles { tiles: BTreeMap<String, Value> },
     /// Die Anmeldungen jetzt neu prüfen.
     CheckLogin,
     /// Ist der Abgleich an? Ohne ihn meldet der Server Erinnerungen, Arbeit und Ports nicht.
