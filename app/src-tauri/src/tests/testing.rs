@@ -189,7 +189,14 @@ impl Desktop for FakeDesktop {
     fn class_windows(&self, _: &str) -> Vec<ClassWindow> {
         self.0.lock().unwrap().wt.iter().map(|(w, _)| w.clone()).collect()
     }
+    /// Ein maximiertes Fenster füllt die Arbeitsfläche der Hauptanzeige.
     fn window_rect(&self, hwnd: Hwnd) -> Option<Rect> {
+        if self.0.lock().unwrap().maximized.contains(&hwnd) {
+            return self.work_area(0, 0);
+        }
+        self.resting_rect(hwnd)
+    }
+    fn resting_rect(&self, hwnd: Hwnd) -> Option<Rect> {
         self.0.lock().unwrap().wt.iter().find(|(w, _)| w.hwnd == hwnd).map(|(_, r)| *r)
     }
     fn monitors(&self) -> Vec<Monitor> {

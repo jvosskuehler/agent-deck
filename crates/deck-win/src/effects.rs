@@ -26,7 +26,7 @@ pub trait Desktop: Send + Sync {
     fn is_minimized(&self, hwnd: Hwnd) -> bool;
     fn class_windows(&self, class: &str) -> Vec<ClassWindow>;
     fn window_rect(&self, hwnd: Hwnd) -> Option<Rect>;
-    /// Wie `window_rect`, für ein minimiertes Fenster aber der Platz, an den es
+    /// Wie `window_rect`, für ein minimiertes oder maximiertes Fenster aber der Platz, an den es
     /// zurückkehrt.
     fn resting_rect(&self, hwnd: Hwnd) -> Option<Rect> {
         self.window_rect(hwnd)

@@ -68,7 +68,8 @@ pub fn hwnd_of(desktop: &dyn Desktop, slot: &str) -> Option<Hwnd> {
 }
 
 /// Lage der (nicht minimierten) Fenster dieser Agenten als Reihen von oben nach unten,
-/// je Reihe von links nach rechts. Minimierte und nicht gefundene fehlen.
+/// je Reihe von links nach rechts. Minimierte und nicht gefundene fehlen. Ein maximiertes
+/// zählt an seinem Platz im Raster, sonst gälte es als das erste links oben.
 pub fn screen_rows(desktop: &dyn Desktop, slots: &[String]) -> Vec<Vec<String>> {
     let mut wins: Vec<(String, arrange::Rect)> = Vec::new();
     for w in desktop.class_windows(WINDOW_CLASS) {
@@ -76,7 +77,7 @@ pub fn screen_rows(desktop: &dyn Desktop, slots: &[String]) -> Vec<Vec<String>> 
         if w.minimized || !slots.contains(&slot) || wins.iter().any(|(s, _)| *s == slot) {
             continue;
         }
-        if let Some(r) = desktop.window_rect(w.hwnd) {
+        if let Some(r) = desktop.resting_rect(w.hwnd) {
             wins.push((slot, (i64::from(r.left), i64::from(r.top), i64::from(r.width()), i64::from(r.height()))));
         }
     }

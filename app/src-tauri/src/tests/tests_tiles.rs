@@ -51,6 +51,31 @@ fn a_new_resolution_retiles_the_block_on_the_same_monitor() {
 }
 
 #[test]
+fn a_maximized_agent_keeps_its_place_when_the_block_is_retiled() {
+    let mut r = rig();
+    r.wt_block("A", "repo");
+    for (n, slot) in ["A1", "A2", "A3"].iter().enumerate() {
+        r.wt_agent(slot, 4242 + n as u32);
+    }
+    r.desk.add_wt(Hwnd(31), "A1", Rect::new(2, 2, 638, 1038), false);
+    r.desk.add_wt(Hwnd(32), "A2", Rect::new(642, 2, 1278, 1038), false);
+    r.desk.add_wt(Hwnd(33), "A3", Rect::new(1282, 2, 1918, 1038), false);
+    for _ in 0..8 {
+        r.deck.wt.terminals("A");
+    }
+    r.desk.set_foreground(Hwnd(33), "A3", deck_core::wt::WINDOW_CLASS);
+    r.deck.toggle_fullscreen();
+    assert_eq!(r.desk.maximized(), vec![Hwnd(33)]);
+
+    r.wt_agent("A4", 4250);
+    r.desk.add_wt(Hwnd(34), "A4", Rect::new(100, 100, 900, 700), false);
+    r.deck.wt.terminals("A");
+    let placed = r.desk.placed();
+    let last = |h: isize| placed.iter().rev().find(|(x, _)| *x == Hwnd(h)).unwrap().1;
+    assert_eq!((last(33).left, last(33).top), (2, 522), "A3 bleibt der dritte, auch aus dem Vollbild");
+}
+
+#[test]
 fn a_reordered_block_reports_the_new_order_in_its_old_rows_before_the_windows_moved() {
     fn still() -> f64 {
         1_000.0

@@ -86,10 +86,10 @@ pub fn window_rect(hwnd: Hwnd) -> Option<Rect> {
     Some(r.into())
 }
 
-/// Wo das Fenster liegt oder, ist es minimiert, wieder liegen wird (der Platz, den Windows
-/// sich für das Wiederherstellen merkt). Damit hat auch ein verstecktes Fenster eine Lage.
+/// Wo das Fenster liegt oder, ist es minimiert oder maximiert, wieder liegen wird (der
+/// Platz, den Windows sich für das Wiederherstellen merkt).
 pub fn resting_rect(hwnd: Hwnd) -> Option<Rect> {
-    if !is_minimized(hwnd) {
+    if !is_minimized(hwnd) && !is_maximized(hwnd) {
         return window_rect(hwnd);
     }
     let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
