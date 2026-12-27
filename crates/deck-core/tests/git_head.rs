@@ -47,23 +47,32 @@ fn head_names_the_branch_and_a_detached_head_has_none() {
     assert_eq!(parse_head(""), None);
 }
 
+/// Was als absoluter Pfad gilt, hängt vom System ab; `deck-server` liest unter Linux.
+const ROOT: &str = if cfg!(windows) { "C:/" } else { "/" };
+
+fn at(rest: &str) -> String {
+    format!("{ROOT}{rest}")
+}
+
 #[test]
 fn a_worktree_points_to_its_head_by_gitdir_absolute_or_relative() {
-    assert_eq!(parse_gitdir("gitdir: C:/Repos/api/.git/worktrees/4116-api\n", Path::new("C:/x")), Some(PathBuf::from("C:/Repos/api/.git/worktrees/4116-api")));
-    assert_eq!(parse_gitdir("gitdir: ../.git/worktrees/a", Path::new("C:/x")), Some(Path::new("C:/x").join("../.git/worktrees/a")));
-    assert_eq!(parse_gitdir("kein gitdir", Path::new("C:/x")), None);
+    let (here, target) = (PathBuf::from(at("x")), at("Repos/api/.git/worktrees/4116-api"));
+    assert_eq!(parse_gitdir(&format!("gitdir: {target}\n"), &here), Some(PathBuf::from(&target)));
+    assert_eq!(parse_gitdir("gitdir: ../.git/worktrees/a", &here), Some(here.join("../.git/worktrees/a")));
+    assert_eq!(parse_gitdir("kein gitdir", &here), None);
 }
 
 #[test]
 fn the_branch_is_found_upwards_from_a_subfolder_in_a_repo_and_in_a_worktree() {
     let fs = FakeFs::default()
-        .dir("C:/Repos/api/.git")
-        .file("C:/Repos/api/.git/HEAD", "ref: refs/heads/main\n")
-        .file("C:/Repos/wt/4116-api/.git", "gitdir: C:/Repos/api/.git/worktrees/4116-api\n")
-        .file("C:/Repos/api/.git/worktrees/4116-api/HEAD", "ref: refs/heads/feature/DEMO-4116\n");
-    assert_eq!(find_branch(Path::new("C:/Repos/api/src/Deep"), &fs).as_deref(), Some("main"));
-    assert_eq!(find_branch(Path::new("C:/Repos/wt/4116-api/src"), &fs).as_deref(), Some("feature/DEMO-4116"));
-    assert_eq!(find_branch(Path::new("C:/Elsewhere"), &fs), None);
+        .dir(&at("Repos/api/.git"))
+        .file(&at("Repos/api/.git/HEAD"), "ref: refs/heads/main\n")
+        .file(&at("Repos/wt/4116-api/.git"), &format!("gitdir: {}\n", at("Repos/api/.git/worktrees/4116-api")))
+        .file(&at("Repos/api/.git/worktrees/4116-api/HEAD"), "ref: refs/heads/feature/DEMO-4116\n");
+    let branch = |p: &str| find_branch(Path::new(&at(p)), &fs);
+    assert_eq!(branch("Repos/api/src/Deep").as_deref(), Some("main"));
+    assert_eq!(branch("Repos/wt/4116-api/src").as_deref(), Some("feature/DEMO-4116"));
+    assert_eq!(branch("Elsewhere"), None);
 }
 
 #[test]
@@ -82,6 +91,8 @@ fn a_folder_is_read_at_most_every_few_seconds() {
     assert_eq!(NoGit.read_text(Path::new("C:/r/.git/HEAD")), None);
 }
 
+/// Nur das Deck unter Windows liest über die Freigabe.
+#[cfg(windows)]
 #[test]
 fn a_worktree_made_by_git_in_wsl_finds_its_head_over_the_wsl_share() {
     let base = r"\\wsl.localhost\Ubuntu\home\dev\repos";

@@ -137,14 +137,16 @@ fn a_session_start_prints_the_rule_only_for_a_deck_agent_when_the_app_asks_for_i
     assert!(run(REPORT, &["thinking"], local.path(), Some("Q8"), br#"{"hook_event_name": "UserPromptSubmit"}"#).stdout.is_empty());
     assert!(run(REPORT, &["waiting"], local.path(), Some("Q8"), br#"{"hook_event_name": "PermissionRequest"}"#).stdout.is_empty());
 
-    // cargo legt den Ordner der Testprogramme auf den PATH; ein Agent hat ihn dort nicht.
-    let mut cmd = Command::new(REPORT);
-    cmd.arg("idle").env("LOCALAPPDATA", local.path()).env("AGENT_SLOT", "Q6").env("PATH", "");
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let _ = child.stdin.take().unwrap().write_all(start);
-    let out = child.wait_with_output().unwrap();
+    let with_path = |path: &Path| {
+        let mut cmd = Command::new(REPORT);
+        cmd.arg("idle").env("LOCALAPPDATA", local.path()).env("AGENT_SLOT", "Q6").env("PATH", path);
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let _ = child.stdin.take().unwrap().write_all(start);
+        child.wait_with_output().unwrap()
+    };
+    let out = with_path(Path::new(""));
     assert_eq!(out.status.code(), Some(0));
-    let on_path = run(REPORT, &["idle"], local.path(), Some("Q6"), start);
+    let on_path = with_path(Path::new(REPORT).parent().unwrap());
     assert!(String::from_utf8_lossy(&on_path.stdout).contains("`deck-report progress plan"), "auf dem PATH reicht der Name");
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
     let text = v["hookSpecificOutput"]["additionalContext"].as_str().unwrap();

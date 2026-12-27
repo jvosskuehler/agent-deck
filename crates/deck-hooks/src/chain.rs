@@ -183,23 +183,29 @@ mod tests {
         assert_eq!(saved_command(d.path()), None);
     }
 
+    /// [`Shell::Cmd`] ist unter Linux `sh`.
+    fn native(cmd: &'static str, sh: &'static str) -> &'static str {
+        if cfg!(windows) { cmd } else { sh }
+    }
+
     #[test]
     fn the_old_command_gets_the_same_input_and_loses_its_trailing_newline() {
         // Großzügige Frist: hier geht es um Eingabe und Zeilenende, nicht ums Tempo. Auf dem
         // GitHub-Runner braucht schon der Start von cmd mal über eine Sekunde (18.11.2026).
         let slow_ok = Duration::from_secs(15);
-        let out = run_command(&Shell::Cmd, "findstr meine", b"andere\r\nmeine-zeile\r\n", slow_ok);
+        let out = run_command(&Shell::Cmd, native("findstr meine", "grep meine"), b"andere\r\nmeine-zeile\r\n", slow_ok);
         assert_eq!(out.as_deref(), Some("meine-zeile"));
-        let out = run_command(&Shell::Cmd, "cmd /c echo meine-zeile", b"", slow_ok);
+        let out = run_command(&Shell::Cmd, native("cmd /c echo meine-zeile", "echo meine-zeile"), b"", slow_ok);
         assert_eq!(out.as_deref(), Some("meine-zeile"));
     }
 
     #[test]
     fn a_failing_silent_or_slow_command_is_dropped() {
         assert_eq!(run_command(&Shell::Cmd, "exit 3", b"", TIMEOUT), None);
-        assert_eq!(run_command(&Shell::Cmd, "rem nichts", b"", TIMEOUT), None);
+        assert_eq!(run_command(&Shell::Cmd, native("rem nichts", ":"), b"", TIMEOUT), None);
         let t = Instant::now();
-        assert_eq!(run_command(&Shell::Cmd, "ping -n 6 127.0.0.1 >nul & echo spaet", b"", Duration::from_millis(300)), None);
+        let slow = native("ping -n 6 127.0.0.1 >nul & echo spaet", "sleep 5; echo spaet");
+        assert_eq!(run_command(&Shell::Cmd, slow, b"", Duration::from_millis(300)), None);
         assert!(t.elapsed() < Duration::from_secs(3), "nicht auf das Ende gewartet: {:?}", t.elapsed());
         assert_eq!(run_command(&Shell::Bash(PathBuf::from(r"C:\gibt\es\nicht\bash.exe")), "echo x", b"", TIMEOUT), None);
     }
