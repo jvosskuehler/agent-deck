@@ -110,7 +110,7 @@ mod tests {
         let g = Grant { from: Place::Laptop, repos_root: d.path().into() };
         let start = Do::Start { cwd: ".".into(), prompt: "--böse \"x\"".into(), model: None, effort: None };
         let seen = d.path().join("seen");
-        let script: &'static str = Box::leak(format!("echo Willkommen; echo ={}=; echo \"$@\" $CLAUDE_CODE_SESSION_ID > {s}; shift 5; cat \"$1\" >> {s}; (sleep 30 &)", "deck-worker", s = seen.display()).into_boxed_str());
+        let script: &'static str = Box::leak(format!("echo Willkommen; echo ={}=; echo \"$@\" $CLAUDE_CODE_SESSION_ID > {s}; shift 7; cat \"$1\" >> {s}; (sleep 30 &)", "deck-worker", s = seen.display()).into_boxed_str());
         let r = execute(&task(start), Some(&g), &d.path().join("s"), &|| sh(script));
         assert_eq!((r.code, r.text.as_str()), (0, "Started bau."), "ein weiterlaufender Aufseher hält nichts auf");
         let seen = fs::read_to_string(seen).unwrap();

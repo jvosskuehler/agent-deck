@@ -93,6 +93,9 @@ pub fn guest_name(place: Place, full: &str) -> Option<&str> {
     full.strip_prefix(place.name())?.strip_prefix('-').filter(|n| !n.is_empty())
 }
 
+/// Fest statt aus settings.json: dort steht, was zuletzt mit `/model` für einen Chat gewählt wurde.
+pub const DEFAULT_MODEL: &str = "opus";
+
 impl Grant {
     fn folder(&self, cwd: &str) -> Result<String, String> {
         let bad = |why: &str| format!("WORKER_FOLDER_REFUSED: {cwd} {why}. --cwd is a folder below the repos folder of the {}, e.g. wt/4500-api.", self.from.other().name());
@@ -123,9 +126,8 @@ impl Grant {
             }
             Do::Start { cwd, prompt: text, model, effort } => {
                 let mut a = words(&["start", &name, "--cwd", &self.folder(cwd)?]);
-                if let Some(m) = model {
-                    a.extend(words(&["--model", valid_model(m).ok_or("WORKER_MODEL_INVALID")?]));
-                }
+                let model = model.as_deref().unwrap_or(DEFAULT_MODEL);
+                a.extend(words(&["--model", valid_model(model).ok_or("WORKER_MODEL_INVALID")?]));
                 if let Some(e) = effort {
                     a.extend(words(&["--effort", valid_effort(e).ok_or("WORKER_EFFORT_INVALID")?]));
                 }
@@ -200,6 +202,13 @@ mod tests {
             std::os::unix::fs::symlink(d.path().join("privat"), d.path().join("repos/raus")).unwrap();
             assert!(g.call(&task("bau", start("raus", None), Some(true))).unwrap_err().contains("leads out"));
         }
+    }
+
+    #[test]
+    fn a_worker_without_a_model_does_not_take_the_one_from_the_settings() {
+        let (_d, g) = grant();
+        let args = g.call(&task("bau", start("wt/a", None), Some(true))).unwrap().args;
+        assert_eq!(args[args.len() - 2..], ["--model", "opus"]);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::command::Desk;
 use super::post::fresh_id;
-use super::task::{Do, Report, Task};
+use super::task::{Do, Report, Task, DEFAULT_MODEL};
 use crate::orphans::marker::MARKER_VAR;
 
 /// Bis dahin hat die andere Seite den Auftrag ausgeführt oder abgelehnt.
@@ -22,7 +22,8 @@ pub fn usage(desk: &Desk) -> String {
     let (c, there) = (&desk.command, desk.place.other().name());
     format!(
         "{c} worker start <name> --cwd <folder> (--prompt \"<text>\" | --prompt-file <path>) [--model <m>] [--effort <e>]\n\
-         \x20                               a new worker on the {there}; <folder> is below its repos folder, e.g. wt/4500-api\n\
+         \x20                               a new worker on the {there}; <folder> is below its repos folder, e.g. wt/4500-api;\n\
+         \x20                               without --model it runs on {DEFAULT_MODEL}\n\
          {c} worker wait <name> [--timeout <seconds>]   its result, as soon as it is done (run it in the background)\n\
          {c} worker list                 the workers started from here on the {there}\n\
          {c} worker send <name> \"<text>\"  another message to a running one\n\
