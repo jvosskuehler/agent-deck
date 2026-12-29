@@ -110,5 +110,17 @@ export const register: Register = on => {
     )
   })
 
+  // Esc hielte einen laufenden Subagent an, statt zurückzuführen.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (!e.props.view.agentId) return next(e)
+    const { Box, Button } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {await next(e)}
+        <Button key="hauptchat" plain action="app:cycleDiffBase" onPress={() => $.ui.view({})}>{'← Zurück zum Hauptchat (Strg+X B)'}</Button>
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'AgentRow' }, ($, e, next) => next({ ...e, props: { ...e.props, isHidden: true } }))
 }

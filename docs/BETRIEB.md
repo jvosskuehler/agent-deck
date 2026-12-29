@@ -653,7 +653,9 @@ sein Chat endet. Unterschiede:
 
 **Unter der Eingabe**, hinter dem Hinweis auf den Modus, zeigt jeder Chat, wie viele Arbeiter
 und Subagents er hat. Bei leerer Eingabe klappt ↓ die Liste auf und geht durch die Subagents,
-Enter öffnet einen, ↑ führt zurück und klappt zu. Das ist eine Mod von Claude Code (`resources/mod/arbeiter-zeile`),
+Enter öffnet einen, ↑ führt zurück und klappt zu. Ist ein Subagent offen, steht über der Eingabe
+„Zurück zum Hauptchat“: Klick oder Strg+X B; Esc hielte ihn an. Eine eigene Taste dafür bindet
+`~/.claude/keybindings.json` an `app:cycleDiffBase`. Das ist eine Mod von Claude Code (`resources/mod/arbeiter-zeile`),
 in die App eingebaut, beim Start nach `mod\arbeiter-zeile` geschrieben und von `wt_agent.ps1`
 über `CLAUDE_CODE_PLUGIN_DIRS` geladen; auf dem Server liegt sie neben den Programmen, und
 `deck-server run` nennt sie. Offene Chats laden sie erst, wenn sie neu starten.

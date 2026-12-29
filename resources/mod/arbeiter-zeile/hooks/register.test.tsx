@@ -113,3 +113,25 @@ test('↓ klappt auf und geht durch die Subagents, Enter öffnet einen, ↑ füh
   expect(move('up', true, '', subs)).toEqual({ isOpen: false, picked: '' })
   expect(move('down', true, 'beendet', [])).toBeNull()
 })
+
+test('nur bei offenem Subagent steht über der Eingabe der Weg zurück, er zeigt den Hauptchat', async ($, on) => {
+  const shown: unknown[] = []
+  on('ui.view', (_, e) => {
+    shown.push(e.agentId)
+    return { value: {} }
+  })
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>band</Text>
+  })
+  const props = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 } }
+  const band = { plugin: 'arbeiter-zeile', component: 'AbovePrompt', surface: 'terminal' } as const
+  const main = await $.ui.mount({ ...band, props: { ...props, view: {} } })
+  expect(JSON.stringify(await main.drawn())).not.toContain('Hauptchat')
+  await main.unmount()
+  const sub = await $.ui.mount({ ...band, props: { ...props, view: { agentId: 'a' } } })
+  expect(JSON.stringify(await sub.drawn())).toContain('band')
+  await sub.press({ key: 'hauptchat' })
+  expect(shown).toEqual([undefined])
+  await sub.unmount()
+})
