@@ -16,6 +16,7 @@ use deck_win::{Hwnd, Rect};
 
 use crate::applog::note;
 use crate::group_shadow::{Plan, Ring, ShadowWatch, statuses};
+use crate::seen_by_use::UseWatch;
 use crate::status_glow::GlowLayer;
 use crate::wt_host::{FrameHold, HostMap};
 
@@ -81,6 +82,7 @@ pub fn start(desktop: Arc<dyn Desktop>, hosts: HostMap, hold: FrameHold) {
         let mut follow_until = Instant::now();
         let mut was_held = false;
         let mut seen_fg = None;
+        let mut using = UseWatch::default();
         // Weckt die Schleife, sobald ein Klick ein Terminal über seinen Schein holt: so liegt
         // der Schein wieder davor, bevor die DWM das nächste Bild zeigt.
         let woken = ForegroundWatch::new(deck_core::wt::WINDOW_CLASS).map_err(|e| note(format!("Vordergrund-Haken fehlt, Schein folgt im Takt: {e}"))).ok();
@@ -108,6 +110,13 @@ pub fn start(desktop: Arc<dyn Desktop>, hosts: HostMap, hold: FrameHold) {
                 let z = desktop.z_order();
                 rings.keep_behind(&z);
                 shadows.keep_behind(&z);
+            }
+            let unread = watch.unread(fg).map(str::to_string);
+            if using.look(fg.filter(|_| unread.is_some()))
+                && let Some(slot) = unread
+            {
+                now_seen |= watch.saw(fg);
+                crate::seen_by_use::report(slot);
             }
             // Solange das Deck Fenster umlegt, wird gewartet; danach sofort nachgezogen.
             let held = hold.load(Ordering::SeqCst);

@@ -155,7 +155,9 @@ fn a_done_agent_brought_to_the_front_glows_as_seen_until_the_deck_takes_over() {
     assert_eq!(w.glows[0].strength, strength(Status::Done));
     assert!(!w.saw(Some(Hwnd(13))), "nur ein fertiger Agent gilt als gesehen");
     assert!(!w.saw(Some(Hwnd(99))), "fremde Fenster zählen nicht");
+    assert_eq!((w.unread(Some(Hwnd(12))), w.unread(Some(Hwnd(13)))), (Some("A2"), None));
     assert!(w.saw(Some(Hwnd(12))));
+    assert_eq!(w.unread(Some(Hwnd(12))), None, "schon gesehen");
     assert!(w.step(), "ohne auf den Takt des Decks zu warten");
     assert_eq!((w.glows[0].rgb, w.glows[0].strength), (ring_rgb(Status::Idle, true), strength(Status::Idle)));
     w.statuses.write().unwrap().insert("A2".into(), Status::Idle);

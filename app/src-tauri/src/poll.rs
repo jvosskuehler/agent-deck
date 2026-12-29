@@ -52,6 +52,9 @@ pub fn tick(app: &AppHandle, beater: &mut Beater) {
     let (mut view, app_dir, ext, notes, settings, costs) = {
         let mut d = lock(&s.deck);
         d.modal = modal;
+        for slot in crate::seen_by_use::take() {
+            d.mark_read_at(&slot, now);
+        }
         let v = d.tick(now);
         // Anmeldung eines Kontos durch oder neue Zahlen: das Einstellungsfenster zieht nach.
         let settings = d.accounts_changed().then(|| d.settings_view());

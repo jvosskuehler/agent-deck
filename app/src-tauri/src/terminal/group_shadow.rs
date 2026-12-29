@@ -142,6 +142,13 @@ impl ShadowWatch {
         done
     }
 
+    /// Der Agent im Fenster `fg`, wenn sein Schein gerade „fertig“ zeigt.
+    pub fn unread(&self, fg: Option<Hwnd>) -> Option<&str> {
+        let (_, slot) = self.slots.iter().find(|(w, _)| Some(*w) == fg)?;
+        let status = *self.statuses.read().ok()?.get(slot)?;
+        (self.shown(slot, status) == Status::Done).then_some(slot.as_str())
+    }
+
     /// Der Zustand, den der Schein zeigt: ein eben gesehener fertiger Agent ruht schon.
     fn shown(&self, slot: &str, status: Status) -> Status {
         if status == Status::Done && self.seen.get(slot).is_some_and(|at| at.elapsed() < SEEN_HOLD) { Status::Idle } else { status }

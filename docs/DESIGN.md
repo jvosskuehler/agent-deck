@@ -124,6 +124,8 @@ geht oder die Farbe wechselt, etwa von Grün auf Grau nach dem Klick in einen fe
 Agenten; ein harter Wechsel wirkte wie ein Ruckeln. Die Blende beginnt mit dem Klick, nicht
 erst mit dem nächsten Takt des Decks, und läuft im Takt des Bildschirms. Der stärkere Schein
 liegt dabei immer oben, sonst dunkelte der Rand mitten in der Blende ein.
+Wird ein Chat fertig, während sein Fenster schon vorn ist, bleibt er grün, bis dort jemand
+tippt, klickt oder scrollt, mindestens aber eine Sekunde. Die Maus nur zu bewegen reicht nicht.
 
 Unter dem Standbild (alle verstecken, alle holen) blendet nichts: dort stehen Rand und Schein
 schon fertig, wenn das Bild geht. Verschiebt sich eine Kachel nur um ein paar Pixel, wird im

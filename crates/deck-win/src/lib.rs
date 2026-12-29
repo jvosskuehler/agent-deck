@@ -51,6 +51,7 @@ pub mod thumbs;
 pub mod time_zone;
 pub mod tcp_listen;
 pub mod together;
+pub mod typed;
 pub mod veil;
 pub mod wheel_cover;
 pub mod which;

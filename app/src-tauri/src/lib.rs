@@ -35,6 +35,8 @@ pub mod group_shadow;
 pub mod launcher;
 #[path = "terminal/reserve_agent.rs"]
 pub mod reserve_agent;
+#[path = "terminal/seen_by_use.rs"]
+pub mod seen_by_use;
 #[path = "terminal/status_glow.rs"]
 pub mod status_glow;
 #[path = "terminal/window_sync.rs"]

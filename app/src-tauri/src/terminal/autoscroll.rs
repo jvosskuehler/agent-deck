@@ -85,6 +85,9 @@ impl State {
         {
             crate::status_glow::lift_before(hwnd);
         }
+        if button != Button::MiddleUp {
+            crate::seen_by_use::on_mouse(at);
+        }
         if let Button::Wheel(delta) = button {
             return crate::peek_scroll::on_wheel(delta, at);
         }
