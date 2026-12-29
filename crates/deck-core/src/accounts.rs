@@ -30,6 +30,8 @@ pub const DEFAULT: &str = "default_account";
 pub const LABEL_MAX: usize = 8;
 /// Ordner der weiteren Konten unter dem App-Ordner.
 pub const DIR_NAME: &str = "accounts";
+/// Ordner der Arbeiter daneben: je Arbeiter eine Verknüpfung auf den Ordner seines Kontos.
+pub const WORKER_SLOTS: &str = "slots";
 /// Umgebungsvariable mit dem Kontonamen im Fenster des Agenten (für die Statuszeile).
 pub const ENV_LABEL: &str = "AGENT_DECK_ACCOUNT";
 /// Umgebungsvariable mit der Konto-Id im Fenster des Agenten; ohne sie gilt [`MAIN`].
@@ -162,13 +164,13 @@ pub fn dir_for(app_dir: &Path, id: &str) -> PathBuf {
     app_dir.join(DIR_NAME).join(id)
 }
 
-/// Liegt `dir` im Ordner der weiteren Konten? Daran erkennt das Deck beim Start einen
-/// geerbten `CLAUDE_CONFIG_DIR` (es wurde aus dem Fenster eines Agenten gestartet): der
-/// ist nicht der Ordner des Hauptkontos.
+/// Liegt `dir` im Ordner der weiteren Konten oder in dem der Arbeiter? Daran erkennt das
+/// Deck beim Start einen geerbten `CLAUDE_CONFIG_DIR` (ein Agent oder ein Arbeiter hat es
+/// gestartet): der ist nicht der Ordner des Hauptkontos.
 pub fn is_account_dir(dir: &Path, app_dir: &Path) -> bool {
     let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
-    let root = format!("{}\\", norm(&app_dir.join(DIR_NAME)));
-    norm(dir).starts_with(&root)
+    let dir = norm(dir);
+    [DIR_NAME, WORKER_SLOTS].iter().any(|name| dir.starts_with(&format!("{}\\", norm(&app_dir.join(name)))))
 }
 
 fn list_mut(settings: &mut Map<String, Value>) -> &mut Vec<Value> {

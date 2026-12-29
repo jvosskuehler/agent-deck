@@ -2,11 +2,11 @@
 //! `workers\<name>.*` unter `%LOCALAPPDATA%\claude-agent-deck`, oder unter dem Ordner aus
 //! [`HOME_ENV`]: Tests und Probeläufe, und auf dem Server der Ordner des jeweiligen Decks.
 //!
-//! `slots` liegt bewusst nicht unter `accounts`: sonst hielte `accounts::is_account_dir`
-//! eine Slot-Junction für ein Konto.
+//! `slots` liegt bewusst nicht unter `accounts`: eine Slot-Junction ist kein Konto.
 
 use std::path::{Path, PathBuf};
 
+use deck_core::accounts::WORKER_SLOTS;
 use deck_core::worker::limits::LIMITS_FILE;
 
 pub const HOME_ENV: &str = "AGENT_DECK_WORKER_HOME";
@@ -26,7 +26,7 @@ impl Places {
     }
 
     pub fn under(root: &Path) -> Places {
-        Places { slots: root.join("slots"), workers: root.join("workers"), limits: root.join(LIMITS_FILE) }
+        Places { slots: root.join(WORKER_SLOTS), workers: root.join("workers"), limits: root.join(LIMITS_FILE) }
     }
 
     pub fn slot(&self, name: &str) -> PathBuf {

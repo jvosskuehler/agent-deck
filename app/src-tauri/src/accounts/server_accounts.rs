@@ -25,6 +25,8 @@ use crate::deck::Deck;
 const FREED: &str = "server_accounts";
 /// So lange (s) bei stehender Verbindung darf der Server einen Umzug noch nicht melden.
 const CONFIRM_S: f64 = 90.0;
+/// So lange (s) kein neuer Versuch, wenn er ausblieb: jeder öffnet den Chat neu.
+pub(crate) const RETRY_UNCONFIRMED_S: f64 = 600.0;
 
 /// Ein Umzug, den der Server noch nicht bestätigt hat. Bis dahin meldet er das alte Konto.
 #[derive(Debug, Clone)]
@@ -192,6 +194,7 @@ impl Deck {
                 self.acc.unconfirmed.remove(slot);
             }
             if !done {
+                self.acc.retry_after.insert(slot.to_string(), now + RETRY_UNCONFIRMED_S);
                 note(format!("Agent {slot}: REMOTE_MOVE_UNCONFIRMED, der Server meldet weiter das alte Konto"));
             }
         }

@@ -328,8 +328,8 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     // Agenten (`deck_core::orphans::marker`) und würde mit ihm beendet.
     // SAFETY: ganz am Anfang, bevor irgendein anderer Thread läuft.
     unsafe { std::env::remove_var(deck_core::orphans::MARKER_VAR) };
-    // Ebenso das Konto dieses Agenten: zeigt `CLAUDE_CONFIG_DIR` in den Ordner eines
-    // weiteren Kontos, hielte das Deck den für den des Hauptkontos.
+    // Ebenso das Konto dieses Agenten oder Arbeiters: zeigt `CLAUDE_CONFIG_DIR` in den Ordner
+    // eines weiteren Kontos, hielte das Deck den für den des Hauptkontos.
     let inherited = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| deck_core::accounts::is_account_dir(std::path::Path::new(d), &deck_core::paths::app_dir()));
     // SAFETY: wie oben, noch läuft kein anderer Thread.
     unsafe {
@@ -354,7 +354,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extensions: Vec<Box<dyn ext
     let alive = beat.as_ref().is_some_and(|b| instance_guard::deck_process(b.pid).is_some());
     note(deck_services::heartbeat::last_run(beat.as_ref(), alive));
     if inherited.is_some() {
-        note("CLAUDE_CONFIG_DIR zeigte auf den Ordner eines weiteren Kontos (aus einem Agentenfenster gestartet): nicht übernommen");
+        note("CLAUDE_CONFIG_DIR zeigte auf den Ordner eines weiteren Kontos (von einem Agenten oder Arbeiter gestartet): nicht übernommen");
     }
     // Agenten in WSL: Claudes Ordner (Einstellungen, Transcripts) liegt in der Distro.
     let env = agent_env::resolve(&paths.app_dir, &deck_services::wsl_cli::WslExe);

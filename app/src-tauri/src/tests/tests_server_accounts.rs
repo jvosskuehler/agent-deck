@@ -169,6 +169,21 @@ fn a_window_that_comes_late_still_gets_its_time_to_be_confirmed() {
 }
 
 #[test]
+fn a_move_the_server_never_confirms_is_not_repeated_at_once() {
+    let mut w = World::new(ALL);
+    w.agent();
+    w.r.deck.set_default_account("a2").unwrap();
+    w.settle(T0 + 1.0);
+    w.new_window(41, T0 + 5.0);
+    for i in 0..300 {
+        w.r.deck.tick(T0 + 7.0 + f64::from(i));
+    }
+    assert_eq!(launches(&w.r).len(), 2, "der Server meldet weiter das alte Konto");
+    w.settle(T0 + 7.0 + 90.0 + crate::server_accounts::RETRY_UNCONFIRMED_S + 5.0);
+    assert_eq!(launches(&w.r).len(), 3, "nach der Pause ein neuer Versuch");
+}
+
+#[test]
 fn a_new_agent_in_the_slot_inherits_no_open_switch() {
     let mut w = World::new(ALL);
     w.agent();

@@ -126,6 +126,14 @@ fn an_inherited_config_dir_inside_the_accounts_folder_is_recognised() {
 }
 
 #[test]
+fn an_inherited_config_dir_of_a_worker_is_recognised_too() {
+    let app = Path::new("C:\\Users\\name\\AppData\\Local\\claude-agent-deck");
+    assert!(accounts::is_account_dir(Path::new("c:/users/name/appdata/local/claude-agent-deck/slots/server-deck-installieren/"), app));
+    assert!(!accounts::is_account_dir(&app.join("slots"), app));
+    assert!(!accounts::is_account_dir(&app.join("slots-alt").join("a2"), app));
+}
+
+#[test]
 fn an_agent_follows_the_default_unless_it_is_pinned() {
     let list = three();
     let a = agent_account(None, "a2", &list);
