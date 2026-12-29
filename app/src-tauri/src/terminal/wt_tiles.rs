@@ -28,7 +28,7 @@ pub(crate) fn tile_rect((x, y, w, h): arrange::Rect, scale: f64) -> Rect {
 /// Vor dem Legen eines Rasters: den Fenstern den eigenen Schatten nehmen. Ohne ihn
 /// zeichnet Windows sie ein paar Pixel kleiner; wer erst legt und dann abstellt, bekommt
 /// statt der Naht eine breite Fuge. Ein einzelnes Fenster behält seinen Schatten.
-fn flatten(desktop: &dyn Desktop, hwnds: &[Hwnd]) {
+pub(crate) fn flatten(desktop: &dyn Desktop, hwnds: &[Hwnd]) {
     if hwnds.len() > 1 {
         for h in hwnds {
             let _ = desktop.set_shadow(*h, false);

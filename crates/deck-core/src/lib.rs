@@ -66,6 +66,7 @@ pub mod remote;
 pub mod reserve;
 pub mod restore;
 pub mod restore_plan;
+pub mod screen_memory;
 pub mod shortcuts;
 pub mod slot_state;
 pub mod standby;

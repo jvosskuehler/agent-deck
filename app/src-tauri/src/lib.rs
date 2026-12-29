@@ -294,6 +294,9 @@ mod tests_second_env;
 #[path = "tests/tests_standby.rs"]
 mod tests_standby;
 #[cfg(test)]
+#[path = "tests/tests_screens.rs"]
+mod tests_screens;
+#[cfg(test)]
 #[path = "tests/tests_tiles.rs"]
 mod tests_tiles;
 

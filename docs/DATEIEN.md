@@ -169,6 +169,12 @@ einer zu einem laufenden Agenten (vor dieser Datei geöffnet), trägt die App ih
 `side`, `lain_s` (Liegezeit in Sekunden) und `cache` (Cache-Stand der Kachel in dem
 Moment). Nur zum Auswerten, das Deck liest sie nie.
 
+`screen_places.json` (App-Ordner): `{"sets": [[<Monitorsatz>, {"places": {"<slot>": {"rect": [x, y, b, h],
+"shown": "open"|"minimized"|"maximized", "flat": bool}}, "front": bool}], …]}`, wo die Agentenfenster je
+Monitorsatz zuletzt lagen (`deck_core::screen_memory`). Der Satz heißt nach Arbeitsflächen und
+Skalierung seiner Monitore, höchstens acht, der zuletzt benutzte hinten. Nur die App schreibt
+sie; fehlt sie oder ist sie unlesbar, fängt das Merken neu an.
+
 ## `standby.json`: die Standby-Ablage
 
 Liegt im App-Ordner neben `wt_hosts.json`. Nur die App schreibt sie (`deck_core::standby::Parked`,

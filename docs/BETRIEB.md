@@ -734,7 +734,15 @@ Oberfläche öffnet das Deck mit `AGENT_DECK_DEVTOOLS_PORT=<port>` den DevTools-
 WebView2 (nur im Messstand gesetzt).
 
 Ändert ein Monitor Auflösung oder Skalierung, kachelt das Deck die Blöcke neu (Log:
-„Anzeige geändert …“); kommt ein Monitor dazu oder fällt einer weg, bleibt alles liegen.
+„Anzeige geändert …“).
+
+Kommt ein Monitor dazu oder fällt einer weg (KVM, Dock, Aufwachen), wartet das Deck, bis die
+Monitore 2 s lang gleich bleiben, und legt dann die Chats (`deck_core::screen_memory`,
+`wt_screens.rs`; Log: „Monitore gewechselt …“): auf einem bekannten Monitorsatz jeden an
+seinen Platz von damals, sonst als Raster auf das, was übrig ist. Weggelegte und vorher
+minimierte bleiben weg; lag vor dem Wechsel ein anderes Fenster über den Chats, werden sie
+nicht nach vorn geholt. Ein nie gesehener Satz mit mehr Monitoren bleibt unangetastet, bis
+man die Fenster dort einmal selbst gelegt hat. Die Plätze stehen in `screen_places.json`.
 
 ## Hell/Dunkel
 

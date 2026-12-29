@@ -18,29 +18,6 @@ impl WtHost {
         self.alive_ts = -1.0;
     }
 
-    /// Hat ein Monitor eine neue Auflösung oder Skalierung, liegen die Fenster an ihren
-    /// alten Pixeln: dann jeden Block gleich einmal nachkacheln (unter dem Vorhang, wie
-    /// jeder Umzug). Ein Monitor mehr oder weniger zählt nicht ([`resized_in_place`]).
-    ///
-    /// [`resized_in_place`]: deck_core::arrange::resized_in_place
-    pub(super) fn watch_screens(&mut self, now: f64) {
-        let screens: Vec<deck_core::arrange::Screen> = self
-            .fx
-            .desktop
-            .monitors()
-            .into_iter()
-            .map(|m| (m.device, (i64::from(m.work.left), i64::from(m.work.top), i64::from(m.work.right), i64::from(m.work.bottom)), m.scale))
-            .collect();
-        if deck_core::arrange::resized_in_place(&self.screens, &screens) {
-            note("Anzeige geändert (Auflösung oder Skalierung): Blöcke werden neu gekachelt");
-            for win in self.hosts().into_keys() {
-                self.settle.retain(|(w, _)| *w != win);
-                self.settle.push((win, now));
-            }
-        }
-        self.screens = screens;
-    }
-
     /// Fällige Nachlege-Durchgänge: jeden Block in seiner jetzigen Reihenfolge noch einmal
     /// kacheln. Wer schon liegt, wo er soll, bleibt unberührt liegen (gleiche Lage).
     pub(super) fn settle_due(&mut self, now: f64, names: &[String]) {

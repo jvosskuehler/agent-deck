@@ -49,6 +49,8 @@ mod front;
 #[path = "wt_grid.rs"]
 mod grid;
 use grid::SETTLE_AFTER_S;
+#[path = "wt_screens.rs"]
+mod screens;
 #[path = "wt_start.rs"]
 mod start;
 use start::OPEN_WAIT;
@@ -118,8 +120,8 @@ pub struct WtHost {
     /// Farbschema neuer Agentenfenster bei festem Hell/Dunkel (`--colorScheme`); `None` =
     /// das Profil wählt nach dem Thema von Windows Terminal.
     scheme: Option<&'static str>,
-    /// Monitore beim letzten Blick ([`deck_core::arrange::resized_in_place`]).
-    screens: Vec<deck_core::arrange::Screen>,
+    /// Lage der Fenster je Monitorsatz (`wt_screens.rs`).
+    memory: deck_core::screen_memory::ScreenMemory,
     /// Der versteckt wartende Reserve-Agent (`wt_reserve.rs`). Er zählt nirgends als
     /// lebender Slot, bis [`Self::create_agent`] ihn übernimmt.
     reserve: ReserveState,
@@ -174,6 +176,7 @@ impl WtHost {
             .unwrap_or(wt::CELL_DIP_DEFAULT);
         let reserve = ReserveState::load(&setup.hosts_file);
         let envs = env::SlotEnvs::load(&setup.hosts_file);
+        let memory = screens::load(&setup);
         let ender = Arc::new(worker.beside("wt-close"));
         WtHost {
             setup,
@@ -199,7 +202,7 @@ impl WtHost {
             scanned: false,
             settle: Vec::new(),
             scheme: None,
-            screens: Vec::new(),
+            memory,
             reserve,
             parked: BTreeSet::new(),
             next_order: HashMap::new(),

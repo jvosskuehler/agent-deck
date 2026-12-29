@@ -209,8 +209,7 @@ pub type Screen = (String, Area, f64);
 /// dieselben Monitore sind und einer eine andere Arbeitsfläche oder Skalierung hat
 /// (Auflösung, Skalierung, Taskleiste umgestellt). Sonst blieben die Fenster an ihren
 /// alten Pixeln stehen, mit Lücken oder übereinander (gemessen 24.11.2026 in der Test-VM).
-/// Kommt ein Monitor dazu oder fällt einer weg (KVM, Dock), bleibt alles liegen: dann
-/// entscheidet der Mensch mit „alle holen“, wohin der Block soll.
+/// Kommt ein Monitor dazu oder fällt einer weg (KVM, Dock), legt [`crate::screen_memory`].
 pub fn resized_in_place(before: &[Screen], after: &[Screen]) -> bool {
     let names = |s: &[Screen]| {
         let mut n: Vec<String> = s.iter().map(|(d, _, _)| d.clone()).collect();

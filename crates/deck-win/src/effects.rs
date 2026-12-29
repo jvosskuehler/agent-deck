@@ -24,6 +24,9 @@ pub trait Desktop: Send + Sync {
     // ── lesen ──
     fn foreground(&self) -> Option<WindowInfo>;
     fn is_minimized(&self, hwnd: Hwnd) -> bool;
+    fn is_maximized(&self, _hwnd: Hwnd) -> bool {
+        false
+    }
     fn class_windows(&self, class: &str) -> Vec<ClassWindow>;
     fn window_rect(&self, hwnd: Hwnd) -> Option<Rect>;
     /// Wie `window_rect`, für ein minimiertes oder maximiertes Fenster aber der Platz, an den es
@@ -59,6 +62,10 @@ pub trait Desktop: Send + Sync {
     fn place(&self, hwnd: Hwnd, visible: Rect) -> Result<()>;
     /// Minimiertes Fenster wiederherstellen, ohne es zu aktivieren.
     fn restore(&self, hwnd: Hwnd) -> Result<bool>;
+    /// Wohin ein minimiertes Fenster zurückkehrt, ohne es zu zeigen.
+    fn rest_at(&self, _hwnd: Hwnd, _visible: Rect) -> Result<()> {
+        Ok(())
+    }
     /// Fenster minimieren; die Tastatur bleibt, wo sie ist, außer es war selbst vorn.
     fn minimize(&self, hwnd: Hwnd) -> Result<bool>;
     /// Maximiert zurück an seinen Platz (nur mit `may_restore`), sonst maximieren
@@ -95,6 +102,10 @@ pub trait Desktop: Send + Sync {
             self.minimize(*h)?;
         }
         Ok(())
+    }
+    /// Hat das Deck dem Fenster den Schatten genommen ([`Self::set_shadow`])?
+    fn is_flat(&self, _hwnd: Hwnd) -> bool {
+        false
     }
     /// Den Schatten von Windows ab- oder anstellen; `Ok(false)` = geht hier nicht.
     fn set_shadow(&self, _hwnd: Hwnd, _on: bool) -> Result<bool> {
@@ -172,6 +183,9 @@ impl Desktop for Win32Desktop {
     fn is_minimized(&self, hwnd: Hwnd) -> bool {
         window::is_minimized(hwnd)
     }
+    fn is_maximized(&self, hwnd: Hwnd) -> bool {
+        window::is_maximized(hwnd)
+    }
     fn class_windows(&self, class: &str) -> Vec<ClassWindow> {
         arrange::class_windows(class)
     }
@@ -217,6 +231,9 @@ impl Desktop for Win32Desktop {
     fn restore(&self, hwnd: Hwnd) -> Result<bool> {
         arrange::restore_window(hwnd)
     }
+    fn rest_at(&self, hwnd: Hwnd, visible: Rect) -> Result<()> {
+        arrange::rest_at(hwnd, visible)
+    }
     fn minimize(&self, hwnd: Hwnd) -> Result<bool> {
         arrange::minimize_window(hwnd)
     }
@@ -231,6 +248,9 @@ impl Desktop for Win32Desktop {
     }
     fn hide_together(&self, hwnds: &[Hwnd], back: Option<Hwnd>, before_lift: crate::together::BeforeLift) -> Result<()> {
         crate::together::hide_together(hwnds, back, before_lift)
+    }
+    fn is_flat(&self, hwnd: Hwnd) -> bool {
+        arrange::is_shadowless(hwnd)
     }
     fn set_shadow(&self, hwnd: Hwnd, on: bool) -> Result<bool> {
         arrange::set_shadow(hwnd, on)

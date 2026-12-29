@@ -163,6 +163,10 @@ impl FakeDesktop {
             m.work = work;
         }
     }
+    /// Der zuletzt dazugestellte Monitor ist weg.
+    pub fn drop_monitor(&self) {
+        self.0.lock().unwrap().monitors.pop();
+    }
     /// Einen weiteren Monitor dazustellen (ohne Aufruf gibt es nur den 1920er bei 0,0).
     pub fn add_monitor(&self, rect: Rect, work: Rect, scale: f64) {
         let mut d = self.0.lock().unwrap();
@@ -185,6 +189,9 @@ impl Desktop for FakeDesktop {
     }
     fn is_minimized(&self, hwnd: Hwnd) -> bool {
         self.0.lock().unwrap().wt.iter().any(|(w, _)| w.hwnd == hwnd && w.minimized)
+    }
+    fn is_maximized(&self, hwnd: Hwnd) -> bool {
+        self.0.lock().unwrap().maximized.contains(&hwnd)
     }
     fn class_windows(&self, _: &str) -> Vec<ClassWindow> {
         self.0.lock().unwrap().wt.iter().map(|(w, _)| w.clone()).collect()
@@ -278,6 +285,9 @@ impl Desktop for FakeDesktop {
     fn set_corners(&self, hwnd: Hwnd, _: Corners) -> Result<bool> {
         self.0.lock().unwrap().corners.push(hwnd);
         Ok(true)
+    }
+    fn is_flat(&self, hwnd: Hwnd) -> bool {
+        self.0.lock().unwrap().shadows.iter().rev().find(|(h, _)| *h == hwnd).is_some_and(|(_, on)| !on)
     }
     fn set_shadow(&self, hwnd: Hwnd, on: bool) -> Result<bool> {
         self.0.lock().unwrap().shadows.push((hwnd, on));

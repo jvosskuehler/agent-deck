@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
     HWND_NOTOPMOST, HWND_TOPMOST, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
     SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_EX_TOPMOST,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT,
 };
 
@@ -131,7 +131,7 @@ pub(crate) fn no_transitions(hwnd: Hwnd) {
 /// Client-Fläche als sichtbarer Rahmen.
 static SHADOWLESS: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
 
-fn is_shadowless(hwnd: Hwnd) -> bool {
+pub fn is_shadowless(hwnd: Hwnd) -> bool {
     SHADOWLESS.lock().is_ok_and(|s| s.as_ref().is_some_and(|s| s.contains(&hwnd.0)))
 }
 
@@ -279,6 +279,23 @@ pub fn restore_window(hwnd: Hwnd) -> Result<bool> {
     // SAFETY: Handle als Wert; Windows prüft es selbst.
     let _ = unsafe { ShowWindow(hwnd.h(), SW_SHOWNOACTIVATE) };
     Ok(true)
+}
+
+/// Einem minimierten Fenster einen neuen Platz für seine Rückkehr geben, ohne es zu zeigen.
+pub fn rest_at(hwnd: Hwnd, visible: Rect) -> Result<()> {
+    guard::check("rest_at")?;
+    if !is_minimized(hwnd) {
+        return Ok(());
+    }
+    let o = outer_for_visible(visible, remembered_insets(hwnd));
+    let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    // SAFETY: Zeiger auf lokale Variable mit gesetzter Länge; Handle als Wert.
+    unsafe {
+        GetWindowPlacement(hwnd.h(), &mut p).map_err(|e| Error::win("GetWindowPlacement", e))?;
+        p.rcNormalPosition = RECT { left: o.left, top: o.top, right: o.right, bottom: o.bottom };
+        p.showCmd = SW_SHOWMINNOACTIVE.0 as u32;
+        SetWindowPlacement(hwnd.h(), &p).map_err(|e| Error::win("SetWindowPlacement", e))
+    }
 }
 
 /// Vollbild-Taste: ein maximiertes Fenster zurück an seinen Platz (nur mit `may_restore`),
