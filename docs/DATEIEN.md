@@ -327,6 +327,12 @@ beigemischt). Jedes weitere angemeldete Konto hat `…\claude-usage\accounts\<id
 (samt eigenem `poller.log`) und den Mutex `claude_usage_poller_v1_<id>`, Tokens nur aus
 seinem Ordner (`deck_services::usage::per_account`). Format und Backoff sind dieselben.
 
+Das Access-Token eines Kontos gilt acht Stunden, und nur Claude Code erneuert es. Ist es
+abgelaufen, die Anmeldung aber noch gültig (`refreshTokenExpiresAt`), ruft das Deck darum
+einmal unsichtbar `claude -p` mit `/usage` unter diesem Konto (`usage::renew`; kein Modell,
+kein Verbrauch). Die `.credentials.json` schreibt dabei nur Claude Code. Im `poller.log` steht
+„Anmeldung erneuert“ oder `USAGE_RENEW_FAILED` mit Grund.
+
 `state\usage-live\<konto-id>.json` (`deck_core::claude::usage_live`, atomar): die
 Auslastung aus der letzten Antwort, `{"ts": <unix>, "session": {"percent", "resets_at"},
 "week": {…}}` (`resets_at` in Unix-Sekunden). `deck-statusline` schreibt sie aus

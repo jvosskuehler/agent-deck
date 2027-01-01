@@ -122,10 +122,14 @@ impl Services {
             );
             deck_services::resume_title::start(titles, Arc::new(crate::applog::note));
         }
-        let cli_files = wsl.and_then(|w| {
-            Some((std::path::PathBuf::from(w.claude_dir()?).join(".credentials.json"), std::path::PathBuf::from(w.claude_json()?)))
+        let wsl_login = wsl.and_then(|w| {
+            Some(deck_services::usage::WslLogin {
+                distro: w.distro.clone(),
+                credentials: PathBuf::from(w.claude_dir()?).join(".credentials.json"),
+                claude_json: PathBuf::from(w.claude_json()?),
+            })
         });
-        let usage = UsageService::system_in(lang, cli_files);
+        let usage = UsageService::system_in(lang, wsl_login);
         let w = wake.clone();
         usage.start(Box::new(move |_| w()));
         let orphans = Arc::new(OrphanWatch::new(Arc::new(Win32Source), &paths.app_dir, &paths.state_dir));

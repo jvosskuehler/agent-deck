@@ -63,6 +63,25 @@ fn missing_tokens_point_to_the_cli_login() {
 }
 
 #[test]
+fn an_old_number_never_stands_next_to_the_bare_error_name() {
+    let data = json!({"limits": []});
+    for (err, text) in [(shared::NO_TOKEN, "Nicht angemeldet, bitte 'claude auth login'"), (RENEWING, "Anmeldung wird erneuert…")] {
+        let mut snap = UsageSnapshot::default();
+        let v = SharedView { data: Some(data.clone()), error: Some(err.into()), data_ts: Some(1.0), ..Default::default() };
+        apply_view(&mut snap, &v, 2.0, Lang::German);
+        assert_eq!(snap.error.as_deref(), Some(text));
+    }
+}
+
+#[test]
+fn a_sign_in_that_is_being_renewed_keeps_the_last_number() {
+    let mut snap = UsageSnapshot { session_percent: Some(40), ..Default::default() };
+    let v = SharedView { error: Some(RENEWING.into()), ..Default::default() };
+    apply_view(&mut snap, &v, 0.0, Lang::German);
+    assert_eq!(snap.session_percent, Some(40));
+}
+
+#[test]
 fn texts_for_the_surface_have_no_dashes() {
     for (err, lang) in [
         ("Token ungueltig", Lang::German),
@@ -118,7 +137,7 @@ fn service(dir: &std::path::Path, http: Arc<ScriptHttp>) -> UsageService {
         Arc::new(now_unix),
         Arc::new(|| 0.0),
     );
-    UsageService::new(poller, Lang::German, 120.0)
+    UsageService::new(poller, None, Lang::German, 120.0)
 }
 
 #[test]

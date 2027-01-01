@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use deck_core::i18n::Lang;
 
+use super::renew::{ClaudeOf, Renewal};
 use super::shared::{CACHE_FILE, MUTEX_NAME, NamedMutexAs, SharedPoller, default_dir};
 use super::token::{DiskTokens, TokenFiles};
 use super::{UsageService, account::TokenAccounts, fetch};
@@ -41,6 +42,8 @@ pub fn mutex_name(id: &str) -> String {
 /// Konfigurationsordner.
 pub fn system(lang: Lang, id: &str, credentials: PathBuf, claude_json: PathBuf) -> UsageService {
     let http: Arc<dyn fetch::UsageHttp> = Arc::new(fetch::UreqHttp::new());
+    let claude = credentials.parent().map_or(ClaudeOf::Main, |dir| ClaudeOf::Dir(dir.to_path_buf()));
+    let renewal = Renewal::new(credentials.clone(), Box::new(claude), cache_dir(&default_dir(), id));
     let tokens = DiskTokens::new(TokenFiles::account_in(credentials, claude_json), TokenAccounts::new(http.clone()));
     let poller = SharedPoller::new(
         cache_dir(&default_dir(), id),
@@ -50,7 +53,7 @@ pub fn system(lang: Lang, id: &str, credentials: PathBuf, claude_json: PathBuf) 
         Arc::new(now_unix),
         Arc::new(random_unit),
     );
-    UsageService::new(poller, lang, f64::from(deck_core::config::USAGE_POLL_SECONDS))
+    UsageService::new(poller, Some(renewal), lang, f64::from(deck_core::config::USAGE_POLL_SECONDS))
 }
 
 /// Den Cache eines entfernten Kontos wegräumen (nur dessen eigener Unterordner).

@@ -39,6 +39,8 @@ use crate::logfile::{LogFile, Rotate};
 pub const MUTEX_NAME: &str = "claude_usage_poller_v1";
 pub const CACHE_FILE: &str = "usage.json";
 pub const LOG_FILE: &str = "poller.log";
+/// Fehler im Cache, wenn keine Quelle ein gültiges Token hat; derselbe Wortlaut wie im Tray.
+pub const NO_TOKEN: &str = "NoTokenError";
 /// Wartezeit auf den Mutex beim manuellen Refresh (ms): der Klick soll nicht ins Leere
 /// laufen, nur weil gerade ein anderer Prozess pollt.
 const FORCE_WAIT_MS: u32 = 2000;
@@ -343,10 +345,10 @@ impl SharedPoller {
         let mut note = |i: usize, code: u16| {
             details.push(format!("  {}-Token -> HTTP {code}, naechste Quelle", src_name(i)));
         };
-        let tokens = self.tokens.tokens(force).map_err(|_| FetchError::Other("NoTokenError".into()))?;
+        let tokens = self.tokens.tokens(force).map_err(|_| FetchError::Other(NO_TOKEN.into()))?;
         match fetch_usage(self.http.as_ref(), &tokens, &mut note) {
             Err(FetchError::Http { code: 401 | 403, .. }) => {
-                let fresh = self.tokens.tokens(true).map_err(|_| FetchError::Other("NoTokenError".into()))?;
+                let fresh = self.tokens.tokens(true).map_err(|_| FetchError::Other(NO_TOKEN.into()))?;
                 fetch_usage(self.http.as_ref(), &fresh, &mut note)
             }
             other => other,

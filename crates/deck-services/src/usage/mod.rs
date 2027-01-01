@@ -15,6 +15,7 @@ pub mod account;
 pub mod fetch;
 pub mod per_account;
 pub mod policy;
+pub mod renew;
 pub mod shared;
 pub mod token;
 
@@ -28,10 +29,31 @@ use deck_core::i18n::Lang;
 use deck_core::view::UsageView;
 
 use crate::fsutil::{now_unix, random_unit};
-use shared::{NamedMutex, SharedPoller, SharedView};
+use renew::{ClaudeOf, Login, Renewal};
+use shared::{NO_TOKEN, NamedMutex, SharedPoller, SharedView};
 
 /// Rückruf bei jedem neuen Stand (aus dem Hintergrund-Thread).
 pub type UsageCallback = Box<dyn Fn(&UsageSnapshot) + Send + Sync>;
+
+/// Steht statt [`NO_TOKEN`], solange die Anmeldung noch gilt und sich erneuern lässt.
+const RENEWING: &str = "Anmeldung wird erneuert";
+
+/// Die Anmeldung der Agenten in WSL: Distro und ihre beiden Dateien.
+pub struct WslLogin {
+    pub distro: String,
+    pub credentials: PathBuf,
+    pub claude_json: PathBuf,
+}
+
+fn token_error(err: &str, lang: Lang) -> Option<&'static str> {
+    match err {
+        // Der Hinweis zeigt auf die CLI: die hat jeder Deck-Nutzer, ein Login dort ist
+        // der kürzere Weg als über Claude Desktop.
+        NO_TOKEN => Some(lang.l("Nicht angemeldet, bitte 'claude auth login'", "Not signed in, run 'claude auth login'")),
+        RENEWING => Some(lang.l("Anmeldung wird erneuert…", "Renewing sign-in…")),
+        _ => None,
+    }
+}
 
 /// Gemeinsamen Stand in den Snapshot übernehmen (Python `poll_once`, Zweig mit
 /// gemeinsamem Poller). Ohne Daten entscheidet der Fehlertext, ob die Zahl verschwindet
@@ -44,10 +66,8 @@ pub fn apply_view(snap: &mut UsageSnapshot, v: &SharedView, now: f64, lang: Lang
         let low = err.to_lowercase();
         if low.contains("ungueltig") {
             fail(snap, lang.l("Token ungültig, bitte 'claude auth login'", "Token invalid, run 'claude auth login'"), true);
-        } else if low.contains("notokenerror") {
-            // Weder CLI noch Desktop haben ein Token. Der Hinweis zeigt auf die CLI:
-            // die hat jeder Deck-Nutzer, ein Login dort ist der kürzere Weg.
-            fail(snap, lang.l("Nicht angemeldet, bitte 'claude auth login'", "Not signed in, run 'claude auth login'"), true);
+        } else if let Some(text) = token_error(&err, lang) {
+            fail(snap, text, err == NO_TOKEN);
         } else if low.contains("kontowechsel") {
             fail(snap, lang.l("Kontowechsel, lade neu…", "Account switched, reloading…"), false);
         } else if low.contains("rate") {
@@ -59,7 +79,8 @@ pub fn apply_view(snap: &mut UsageSnapshot, v: &SharedView, now: f64, lang: Lang
         }
         return;
     };
-    apply(snap, data, v.data_ts, v.error.clone().filter(|e| !e.is_empty()), now, lang);
+    let error = v.error.clone().filter(|e| !e.is_empty()).map(|e| token_error(&e, lang).map_or(e, String::from));
+    apply(snap, data, v.data_ts, error, now, lang);
 }
 
 /// Pause bis zum nächsten Blick (Python `_loop`): mit Zahl ~30 s ± 8 (gegen Gleichschritt),
@@ -85,6 +106,7 @@ struct Control {
 
 struct State {
     poller: SharedPoller,
+    renewal: Option<Renewal>,
     snap: Mutex<UsageSnapshot>,
     lang: Mutex<Lang>,
     ctl: Mutex<Control>,
@@ -102,10 +124,11 @@ pub struct UsageService {
 impl UsageService {
     /// Mit eigenem Poller (Tests, oder ein anderer Cache-Ordner). `poll_seconds` wie
     /// `config::USAGE_POLL_SECONDS` (mindestens 30).
-    pub fn new(poller: SharedPoller, lang: Lang, poll_seconds: f64) -> UsageService {
+    pub fn new(poller: SharedPoller, renewal: Option<Renewal>, lang: Lang, poll_seconds: f64) -> UsageService {
         UsageService {
             state: Arc::new(State {
                 poller,
+                renewal,
                 snap: Mutex::new(UsageSnapshot::default()),
                 lang: Mutex::new(lang),
                 ctl: Mutex::new(Control::default()),
@@ -124,14 +147,14 @@ impl UsageService {
         UsageService::system_in(lang, None)
     }
 
-    /// Wie [`UsageService::system`]; `cli_files` = (`.credentials.json`, `.claude.json`)
-    /// an anderer Stelle (Agenten in WSL: in der Distro), `None` = die von Windows.
-    pub fn system_in(lang: Lang, cli_files: Option<(PathBuf, PathBuf)>) -> UsageService {
+    /// Wie [`UsageService::system`], bei Agenten in WSL mit der Anmeldung der Distro.
+    pub fn system_in(lang: Lang, wsl: Option<WslLogin>) -> UsageService {
         let http: Arc<dyn fetch::UsageHttp> = Arc::new(fetch::UreqHttp::new());
-        let tokens = match cli_files {
-            Some((cred, acc)) => token::DiskTokens::system_in(http.clone(), cred, acc),
-            None => token::DiskTokens::system(http.clone()),
+        let (tokens, credentials, claude) = match wsl {
+            Some(w) => (token::DiskTokens::system_in(http.clone(), w.credentials.clone(), w.claude_json), w.credentials, ClaudeOf::Wsl(w.distro)),
+            None => (token::DiskTokens::system(http.clone()), token::cli_credentials_path(), ClaudeOf::Main),
         };
+        let renewal = Renewal::new(credentials, Box::new(claude), shared::default_dir());
         let poller = SharedPoller::new(
             shared::default_dir(),
             Arc::new(NamedMutex),
@@ -140,7 +163,7 @@ impl UsageService {
             Arc::new(now_unix),
             Arc::new(random_unit),
         );
-        UsageService::new(poller, lang, f64::from(deck_core::config::USAGE_POLL_SECONDS))
+        UsageService::new(poller, Some(renewal), lang, f64::from(deck_core::config::USAGE_POLL_SECONDS))
     }
 
     /// Thread starten; ein zweiter Aufruf ersetzt nur den Rückruf.
@@ -155,7 +178,7 @@ impl UsageService {
         *t = std::thread::Builder::new().name("usage-poll".into()).spawn(move || run(&st, generation)).ok();
     }
 
-    /// Anhalten (wartet nicht auf einen laufenden Abruf, der endet nach höchstens 20 s).
+    /// Anhalten (wartet nicht auf einen laufenden Abruf oder eine laufende Erneuerung).
     pub fn stop(&self) {
         lock(&self.state.ctl).generation += 1;
         self.state.wake.notify_all();
@@ -201,7 +224,13 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn poll(st: &State, force: bool) -> UsageSnapshot {
-    let v = st.poller.get_usage(force);
+    if let Some(r) = &st.renewal {
+        r.ensure(&now_unix, force);
+    }
+    let mut v = st.poller.get_usage(force);
+    if v.error.as_deref() == Some(NO_TOKEN) && st.renewal.as_ref().is_some_and(|r| r.login(now_unix()) == Login::Expired) {
+        v.error = Some(RENEWING.into());
+    }
     let lang = *lock(&st.lang);
     let mut snap = lock(&st.snap);
     apply_view(&mut snap, &v, now_unix(), lang);
