@@ -360,6 +360,9 @@ deck-chat worker list | send bau "…" | stop bau
 Laptops, kopiert es in den Ordner der Sitzung (`pictures/`) und fügt Claude den Pfad ein
 (`remote_picture.rs`, `deck-server paste`). Ohne Bild in der Zwischenablage geht die Taste
 unberührt weiter. Klappt es nicht, kommt der Warnton, der Grund steht im Protokoll.
+PowerToys („Grab and Move“) hält Alt zurück, bis die nächste Taste kommt; der Haken merkt sich
+Alt darum selbst (`key_hook.rs`). Nachstellen nur mit echter Tastatur (`virsh send-key`), PowerToys
+lässt simulierte Tasten durch, und nur, wenn das Deck nach PowerToys gestartet ist.
 
 **Worktrees** aus „Ticket zuweisen“ räumt das Deck auch dort ab, nach denselben Regeln wie
 auf dem Laptop; git läuft dafür auf dem Server (`deck-server git`). Zusätzlich verweigert der

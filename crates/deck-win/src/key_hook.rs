@@ -8,9 +8,12 @@
 //! an einen anderen Thread geben.
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, VK_CONTROL, VK_LMENU, VK_LWIN, VK_MENU, VK_RMENU, VK_RWIN, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
@@ -18,6 +21,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::guard;
 use crate::hotkey::Combo;
 use crate::types::{Error, Hwnd, Result};
+
+/// Gehalten meldet sich Alt ständig neu. Bleibt das so lange aus, ging sein Loslassen verloren
+/// (etwa am Sperrbildschirm).
+const ALT_REPEAT_GAP: Duration = Duration::from_millis(1500);
 
 type Handler = Box<dyn FnMut(u32, bool) -> bool>;
 
@@ -48,6 +55,23 @@ fn modifiers() -> u32 {
     m
 }
 
+/// Alt, wie der Haken es selbst gesehen hat. PowerToys („Grab and Move“) hält das Drücken
+/// zurück, bis die nächste Taste kommt: bei ihr weiß Windows noch nichts von Alt.
+#[derive(Default)]
+struct AltSeen(Option<Instant>);
+
+impl AltSeen {
+    fn note(&mut self, vk: u32, is_down: bool, now: Instant) {
+        if [VK_MENU, VK_LMENU, VK_RMENU].iter().any(|k| u32::from(k.0) == vk) {
+            self.0 = is_down.then_some(now);
+        }
+    }
+
+    fn bits(&self, now: Instant) -> u32 {
+        if self.0.is_some_and(|at| now.duration_since(at) < ALT_REPEAT_GAP) { MOD_ALT.0 } else { 0 }
+    }
+}
+
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let is_down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
@@ -68,13 +92,16 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
 pub fn run(combo: Combo, mut wanted: impl FnMut(Option<Hwnd>) -> bool + 'static, mut on_press: impl FnMut() + 'static) -> Result<()> {
     guard::check("key_hook")?;
     let mut held = false;
+    let mut alt = AltSeen::default();
     HANDLER.with(|h| {
         *h.borrow_mut() = Some(Box::new(move |vk, is_down| {
+            let now = Instant::now();
+            alt.note(vk, is_down, now);
             if vk == combo.vk && !is_down {
                 held = false;
                 return false;
             }
-            if !is_down || vk != combo.vk || modifiers() != combo.modifiers {
+            if !is_down || vk != combo.vk || modifiers() | alt.bits(now) != combo.modifiers {
                 held = false;
                 return false;
             }
@@ -100,4 +127,32 @@ pub fn run(combo: Combo, mut wanted: impl FnMut(Option<Hwnd>) -> bool + 'static,
     // SAFETY: der eben gesetzte Haken.
     let _ = unsafe { UnhookWindowsHookEx(handle) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const V: u32 = 0x56;
+
+    #[test]
+    fn alt_counts_from_its_press_to_its_release() {
+        let (mut alt, t) = (AltSeen::default(), Instant::now());
+        assert_eq!(alt.bits(t), 0);
+        alt.note(u32::from(VK_LMENU.0), true, t);
+        alt.note(V, true, t);
+        alt.note(V, false, t);
+        assert_eq!(alt.bits(t), MOD_ALT.0);
+        alt.note(u32::from(VK_LMENU.0), false, t);
+        assert_eq!(alt.bits(t), 0);
+    }
+
+    #[test]
+    fn a_lost_release_does_not_hold_alt_forever() {
+        let (mut alt, t) = (AltSeen::default(), Instant::now());
+        alt.note(u32::from(VK_LMENU.0), true, t);
+        assert_eq!(alt.bits(t + ALT_REPEAT_GAP), 0);
+        alt.note(u32::from(VK_LMENU.0), true, t + ALT_REPEAT_GAP);
+        assert_eq!(alt.bits(t + ALT_REPEAT_GAP), MOD_ALT.0);
+    }
 }
