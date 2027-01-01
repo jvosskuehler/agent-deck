@@ -105,8 +105,9 @@ pub fn tile(desktop: &dyn Desktop, slots: &[String], room: usize) -> usize {
     let hwnds: Vec<Hwnd> = plan.iter().map(|(h, _)| *h).collect();
     flatten(desktop, &hwnds);
     // Wer schon liegt, wird nicht angefasst: jedes Legen wartet auf das Terminal, und so
-    // lange warten Ränder und Schein der umziehenden Fenster mit.
-    plan.iter().filter(|(h, r)| !needs_moving(desktop, &[(*h, *r)]) || desktop.place(*h, *r).is_ok()).count()
+    // lange warten Ränder und Schein der umziehenden Fenster mit. Hier zählt jeder Pixel:
+    // ohne Schatten ist ein Fenster 1 bis 2 px kleiner als mit, und das ergäbe eine Lücke.
+    plan.iter().filter(|(h, r)| desktop.frame_rect(*h) == Some(*r) || desktop.place(*h, *r).is_ok()).count()
 }
 
 /// Wohin [`tile`] die (nicht minimierten) Fenster dieser Agenten legen würde.
@@ -135,7 +136,8 @@ pub fn tile_plan(desktop: &dyn Desktop, slots: &[String], room: usize) -> Vec<(H
     order.into_iter().zip(grid).map(|(h, cell)| (h, tile_rect(cell, scale))).collect()
 }
 
-/// Liegt eines der Fenster sichtbar woanders als geplant? Bis auf zwei Pixel genau.
+/// Liegt eines der Fenster sichtbar woanders als geplant, sodass sich ein Vorhang lohnt?
+/// Bis auf zwei Pixel genau; [`tile`] selbst legt auf den Pixel.
 pub fn needs_moving(desktop: &dyn Desktop, plan: &[(Hwnd, Rect)]) -> bool {
     plan.iter().any(|(h, t)| {
         desktop.frame_rect(*h).is_none_or(|v| {
@@ -372,6 +374,17 @@ mod tests {
         d.add_wt(Hwnd(12), "A2", Rect::new(0, 0, 10, 10), false);
         tile(&d, &["A1".into(), "A2".into()], 0);
         assert_eq!(d.shadows(), vec![(Hwnd(11), false), (Hwnd(12), false)]);
+    }
+
+    #[test]
+    fn a_window_a_pixel_or_two_off_is_laid_exactly_and_one_in_place_is_left_alone() {
+        let d = FakeDesktop::default();
+        d.add_wt(Hwnd(11), "A1", Rect::new(2, 2, 958, 1038), false);
+        d.add_wt(Hwnd(12), "A2", Rect::new(964, 2, 1916, 1036), false);
+        let slots: Vec<String> = vec!["A1".into(), "A2".into()];
+        assert!(!needs_moving(&d, &tile_plan(&d, &slots, 0)), "dafür braucht es keinen Vorhang");
+        tile(&d, &slots, 0);
+        assert_eq!(d.placed(), [(Hwnd(12), Rect::new(962, 2, 1918, 1038))]);
     }
 
     #[test]

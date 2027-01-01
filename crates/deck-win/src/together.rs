@@ -84,8 +84,11 @@ pub fn show_together(moves: &[(Hwnd, Option<Rect>)], before_lift: BeforeLift) ->
     }
 
     for round in 0..MAX_ROUNDS {
+        // Der erste Zug legt auf den Pixel: 2 px daneben sieht man als Lücke. Danach genügt
+        // SLACK, sonst wartete das Foto auf ein Terminal, das nie genau trifft.
+        let slack = if round == 0 { 0 } else { SLACK };
         let off: Vec<(Hwnd, Option<Rect>)> =
-            moves.iter().filter(|(h, t)| t.is_some_and(|t| !hits(*h, t))).copied().collect();
+            moves.iter().filter(|(h, t)| t.is_some_and(|t| !hits(*h, t, slack))).copied().collect();
         if off.is_empty() {
             break;
         }
@@ -190,14 +193,14 @@ fn place_async(moves: &[(Hwnd, Option<Rect>)]) {
     }
 }
 
-/// Liegt der sichtbare Rahmen des Fensters auf `target` (bis auf [`SLACK`])?
-fn hits(hwnd: Hwnd, target: Rect) -> bool {
+/// Liegt der sichtbare Rahmen des Fensters auf `target` (bis auf `slack` Pixel)?
+fn hits(hwnd: Hwnd, target: Rect, slack: i32) -> bool {
     !is_minimized(hwnd)
         && visible_rect(hwnd).is_some_and(|v| {
-            (v.left - target.left).abs() <= SLACK
-                && (v.top - target.top).abs() <= SLACK
-                && (v.right - target.right).abs() <= SLACK
-                && (v.bottom - target.bottom).abs() <= SLACK
+            (v.left - target.left).abs() <= slack
+                && (v.top - target.top).abs() <= slack
+                && (v.right - target.right).abs() <= slack
+                && (v.bottom - target.bottom).abs() <= slack
         })
 }
 

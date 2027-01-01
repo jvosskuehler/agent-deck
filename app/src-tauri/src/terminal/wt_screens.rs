@@ -131,9 +131,13 @@ fn place_quietly(d: &dyn Desktop, moves: &[(Hwnd, Option<Rect>)], hold: &FrameHo
     for (h, _) in moves {
         let _ = d.restore(*h);
     }
-    for _ in 0..QUIET_ROUNDS {
-        let off: Vec<(Hwnd, Rect)> =
-            moves.iter().filter_map(|(h, t)| Some((*h, (*t)?))).filter(|m| wt_tiles::needs_moving(d, &[*m])).collect();
+    for round in 0..QUIET_ROUNDS {
+        // Der erste Zug legt auf den Pixel, wie `wt_tiles::tile`.
+        let off: Vec<(Hwnd, Rect)> = moves
+            .iter()
+            .filter_map(|(h, t)| Some((*h, (*t)?)))
+            .filter(|(h, t)| if round == 0 { d.frame_rect(*h) != Some(*t) } else { wt_tiles::needs_moving(d, &[(*h, *t)]) })
+            .collect();
         if off.is_empty() {
             break;
         }
